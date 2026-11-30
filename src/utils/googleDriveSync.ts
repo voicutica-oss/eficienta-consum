@@ -45,9 +45,11 @@ export function isValidEmail(email: string): boolean {
 
 export function loadSavedTargetDriveEmail(): string {
   try {
-    return localStorage.getItem(TARGET_EMAIL_STORAGE_KEY) || '';
+    const stored = localStorage.getItem(TARGET_EMAIL_STORAGE_KEY);
+    if (stored !== null) return stored;
+    return 'voicutica@gmail.com';
   } catch {
-    return '';
+    return 'voicutica@gmail.com';
   }
 }
 
@@ -140,12 +142,29 @@ export async function googleDriveSignIn(
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       throw new Error('Autentificarea Google a fost anulată.');
     }
-    if (code === 'auth/popup-blocked') {
-      throw new Error('Fereastra Google a fost blocată de browser. Permite ferestrele pop-up pentru acest site.');
+    if (code === 'auth/popup-blocked' || code === 'auth/web-storage-unsupported' || msg.toLowerCase().includes('invalid')) {
+      // Fallback redirect method or clear explanatory message for Capacitor native / restrictive WebViews
+      try {
+        const provider = new GoogleAuthProvider();
+        for (const scope of SCOPES) {
+          provider.addScope(scope);
+        }
+        const result = await signInWithPopup(auth, provider);
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        if (credential?.accessToken) {
+          cachedAccessToken = credential.accessToken;
+          return { user: result.user, accessToken: cachedAccessToken };
+        }
+      } catch {
+        // ignore fallback failure
+      }
+      throw new Error(
+        'Pe unele telefoane ferestrele pop-up Google sunt blocate. Folosește butonul „Descarcă Backup Criptat” din Securitate & 2FA sau deschide aplicația în browser.'
+      );
     }
     if (msg.toLowerCase().includes('disallowed_useragent') || code === 'auth/operation-not-supported-in-this-environment') {
       throw new Error(
-        'Conectarea Google Drive nu este permisă în WebView nativ. Folosește versiunea web/PWA sau exportul criptat (.cfbackup.json).'
+        'Conectarea Google Drive necesită browserul web (Chrome / Safari) pe telefon.'
       );
     }
     throw new Error(msg || 'Nu s-a putut realiza conectarea la Google Drive.');
