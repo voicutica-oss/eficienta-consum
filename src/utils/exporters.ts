@@ -1101,4 +1101,69 @@ export function exportAnalizaPivotToPdf(
   void saveJsPdf(doc, `ANALIZA_Parametri_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
+export function exportCamioaneToExcel(fleet: FleetTruckMap, plates: string[]): void {
+  const aoa: (string | number)[][] = [
+    ['LISTĂ CAMIOANE FLOTĂ', '', '', '', '', '', ''],
+    [
+      'Nr. Înmatriculare',
+      'An Fabricație',
+      'Consum Normat',
+      'Departament',
+      'Alt Consum',
+      'Vândută',
+      'Exclus din calcul',
+    ],
+    ...plates.map((p) => {
+      const m = fleet[p] || {};
+      return [
+        p,
+        m.y ?? '',
+        m.n ?? '',
+        m.d ?? 'EXTERN',
+        m.altConsum ? 'Da' : 'Nu',
+        m.vanduta ? 'Da' : 'Nu',
+        m.exclusDinCalcul ? 'Da' : 'Nu',
+      ];
+    }),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }];
+  ws['!cols'] = [
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 12 },
+    { wch: 11 },
+    { wch: 18 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Camioane');
+  void saveExcelWorkbook(wb, `Lista_Camioane_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+export function exportSoferiToExcel(
+  dept: DriverDeptMap,
+  liquidatedDrivers: LiquidatedDriverMap,
+  excludedDrivers: ExcludedDriverMap,
+  drivers: string[]
+): void {
+  const aoa: (string | number)[][] = [
+    ['LISTĂ ȘOFERI FLOTĂ', '', '', ''],
+    ['Nume Prenume', 'Departament', 'Lichidat', 'Exclus din calcul'],
+    ...drivers.map((d) => [
+      d,
+      dept[d] || 'EXTERN',
+      liquidatedDrivers[d] ? 'Da' : 'Nu',
+      excludedDrivers[d] ? 'Da' : 'Nu',
+    ]),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
+  ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 12 }, { wch: 18 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Soferi');
+  void saveExcelWorkbook(wb, `Lista_Soferi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
 

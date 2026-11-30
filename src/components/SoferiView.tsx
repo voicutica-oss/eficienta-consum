@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FileText, History, Plus, Search, Upload, Users, X } from 'lucide-react';
+import { Download, FileText, History, Plus, Search, Upload, Users, X } from 'lucide-react';
 import {
   DriverDeptMap,
   ExcludedDriverMap,
@@ -14,7 +14,7 @@ import {
   normalizeDeptName,
   swap,
 } from '../utils/fleetEngine';
-import { exportSoferiToPdf } from '../utils/exporters';
+import { exportSoferiToExcel, exportSoferiToPdf } from '../utils/exporters';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
@@ -100,6 +100,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   const [newDeptName, setNewDeptName] = useState('');
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'active' | 'history'>('active');
+  const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
 
   const defaultDeptSet = useMemo(() => new Set<string>(DEFAULT_DEPARTMENTS), []);
   const customDepartments = useMemo(
@@ -147,11 +148,13 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   const displayedDrivers = useMemo(() => {
     const base = viewMode === 'active' ? activeDrivers : liquidatedList;
     const q = search.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (k) => k.toLowerCase().includes(q) || (dept[k] || '').toLowerCase().includes(q)
-    );
-  }, [viewMode, activeDrivers, liquidatedList, search, dept]);
+    return base.filter((k) => {
+      const d = dept[k] || 'EXTERN';
+      if (deptFilter !== 'ALL' && d !== deptFilter) return false;
+      if (q && !k.toLowerCase().includes(q) && !d.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [viewMode, activeDrivers, liquidatedList, search, dept, deptFilter]);
 
   const handleAddNew = () => {
     const nk = norm(newDriver);
@@ -212,6 +215,28 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
             <span>Export PDF</span>
+          </button>
+          <select
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            aria-label="Filtru departament șoferi"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+          >
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                Dept: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
+              </option>
+            ))}
+            <option value="ALL">Toate departamentele</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => exportSoferiToExcel(dept, liquidatedDrivers, excludedDrivers, displayedDrivers)}
+            disabled={displayedDrivers.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-emerald-700" />
+            <span>Export Excel</span>
           </button>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap">
             <Upload className="h-3.5 w-3.5" />

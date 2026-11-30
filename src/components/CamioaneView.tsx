@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Download,
   FileText,
   Plus,
   Search,
@@ -34,7 +35,7 @@ import {
   plate,
 } from '../utils/fleetEngine';
 import { useResizableColumns } from '../hooks/useResizableColumns';
-import { exportCamioaneToPdf } from '../utils/exporters';
+import { exportCamioaneToExcel, exportCamioaneToPdf } from '../utils/exporters';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
@@ -176,7 +177,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   const [newPlate, setNewPlate] = useState('');
   const [newDeptName, setNewDeptName] = useState('');
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<TruckFilter>('ALL');
+  const [filter, setFilter] = useState<TruckFilter>('EXTERN');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [newYearInput, setNewYearInput] = useState('2027');
   const [page, setPage] = useState(1);
