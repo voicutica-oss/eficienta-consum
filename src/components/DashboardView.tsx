@@ -71,6 +71,7 @@ interface DashboardViewProps {
   onToggleHideCharts: () => void;
   onNavigate: (tab: SheetTab) => void;
   onExportBoth: () => void;
+  departments: string[];
 }
 
 const TABLE_COLS = [
@@ -116,8 +117,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onToggleHideCharts,
   onNavigate,
   onExportBoth,
+  departments,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | RowStatus>('ALL');
+  const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
   const [exportingPdf, setExportingPdf] = useState<'dashboard' | 'dept' | null>(null);
   const captureContainerRef = useRef<HTMLDivElement>(null);
   const deptPerfRef = useRef<HTMLElement>(null);
@@ -355,13 +358,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     });
 
-    const list =
-      statusFilter === 'ALL'
-        ? withMeta
-        : withMeta.filter((x) => x.status === statusFilter);
+    const list = withMeta.filter((x) => {
+      if (statusFilter !== 'ALL' && x.status !== statusFilter) return false;
+      if (deptFilter !== 'ALL' && x.row.c.dep !== deptFilter) return false;
+      return true;
+    });
 
     return list.sort((a, b) => (b.row.r.d ?? 0) - (a.row.r.d ?? 0));
-  }, [activeComputedVolvo, fleet, settings.overLimitThreshold, statusFilter]);
+  }, [activeComputedVolvo, fleet, settings.overLimitThreshold, statusFilter, deptFilter]);
 
   const isDefaultSettings =
     Math.abs(settings.tonnageCoeff - DEFAULT_SETTINGS.tonnageCoeff) < 0.001 &&
@@ -962,6 +966,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <select
+                  value={deptFilter}
+                  onChange={(e) => setDeptFilter(e.target.value)}
+                  aria-label="Filtru departament status șoferi și camioane"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+                >
+                  {departments.map((d) => (
+                    <option key={d} value={d}>
+                      Dept: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
+                    </option>
+                  ))}
+                  <option value="ALL">Toate departamentele</option>
+                </select>
+
                 {(
                   [
                     { key: 'ALL', label: `Toate (${activeComputedVolvo.length})` },

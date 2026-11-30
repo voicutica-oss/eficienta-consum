@@ -212,8 +212,8 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
 
   // 3 distinct slicers above the table
   const [filterAn, setFilterAn] = useState<string>('ALL');
-  const [filterDeptCamion, setFilterDeptCamion] = useState<string>('ALL');
-  const [filterDeptSofer, setFilterDeptSofer] = useState<string>('ALL');
+  const [filterDeptCamion, setFilterDeptCamion] = useState<string>('EXTERN');
+  const [filterDeptSofer, setFilterDeptSofer] = useState<string>('EXTERN');
 
   // Column filters, sorting & expand state
   const [colFilters, setColFilters] = useState<ColumnFilterMap>({});

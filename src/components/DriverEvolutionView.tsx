@@ -148,7 +148,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   departments,
   onGoToImport,
 }) => {
-  const [deptFilter, setDeptFilter] = useState<DeptFilter>('ALL');
+  const [deptFilter, setDeptFilter] = useState<DeptFilter>('EXTERN');
   const [metric, setMetric] = useState<CompareMetric>('avgGol');
   const [search, setSearch] = useState('');
   const [includeLiquidated, setIncludeLiquidated] = useState(false);

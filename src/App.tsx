@@ -1501,6 +1501,7 @@ export default function App() {
                     onToggleHideCharts={handleToggleHideCharts}
                     onNavigate={setActiveTab}
                     onExportBoth={handleExportBoth}
+                    departments={allDepartments}
                   />
                 )}
 

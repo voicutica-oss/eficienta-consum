@@ -135,7 +135,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
       ? currentCalendarYear
       : availableYears[0] || currentCalendarYear
   );
-  const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
   const [showCriteria, setShowCriteria] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
