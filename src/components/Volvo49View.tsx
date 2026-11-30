@@ -1,0 +1,767 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, FileText, RotateCcw, Truck, Upload } from 'lucide-react';
+import {
+  ColumnFilterMap,
+  ComputedVolvoRow,
+  DriverDeptMap,
+  FleetTruckMap,
+  GitsRecord,
+  LiquidatedDriverMap,
+} from '../types/fleet';
+import {
+  colLetter,
+  computeMonthlyTruckBreakdown,
+  fmtCell,
+  getDriverState,
+  getTruckState,
+  norm,
+  plate,
+  swap,
+  VOLVO_49_HEADERS,
+} from '../utils/fleetEngine';
+import {
+  exportMonthlyTruckBreakdownToPdf,
+  exportVolvo49ToPdf,
+} from '../utils/exporters';
+import { useResizableColumns } from '../hooks/useResizableColumns';
+import { ColumnResizeHandle } from './ColumnResizeHandle';
+import { DualScrollContainer } from './DualScrollContainer';
+import { ColumnFilterHeader, matchColumnFilter } from './ColumnFilterHeader';
+
+interface Volvo49ViewProps {
+  rows: ComputedVolvoRow[];
+  allGits: GitsRecord[];
+  fleet: FleetTruckMap;
+  dept: DriverDeptMap;
+  departments: string[];
+  liquidatedDrivers: LiquidatedDriverMap;
+  comunitateMinDays: number;
+  searchQuery: string;
+  onExportExcel: (filtered: ComputedVolvoRow[]) => void;
+  onGoToImport: () => void;
+}
+
+const STRING_COL_INDICES = new Set([0, 1, 2, 25, 45]);
+const PAGE_SIZE = 80;
+
+const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
+  VOLVO_49_HEADERS.map((h, i) => [
+    `c${i}`,
+    i === 0 || i === 1 ? 180 : i === 2 ? 115 : Math.max(96, Math.min(180, h.length * 7 + 34)),
+  ])
+);
+
+export const Volvo49View: React.FC<Volvo49ViewProps> = ({
+  rows,
+  allGits,
+  fleet,
+  dept,
+  departments,
+  liquidatedDrivers,
+  comunitateMinDays,
+  searchQuery,
+  onExportExcel,
+  onGoToImport,
+}) => {
+  const [colFilters, setColFilters] = useState<ColumnFilterMap>({});
+  const [sortColIdx, setSortColIdx] = useState<number | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [showMonthlyBreakdown, setShowMonthlyBreakdown] = useState(true);
+  const [expandedMonthKey, setExpandedMonthKey] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [showAllRows, setShowAllRows] = useState(false);
+
+  const { getWidth, startResize, resetWidth } = useResizableColumns(
+    'cf_cols_volvo49_v1',
+    DEFAULT_WIDTHS,
+    60
+  );
+
+  const volvoTruckStats = useMemo(() => {
+    const plateDeptWeights = new Map<string, Record<string, number>>();
+    for (const r of rows) {
+      const pl = plate(r.r.c);
+      if (!pl) continue;
+      let w = plateDeptWeights.get(pl);
+      if (!w) {
+        w = {};
+        plateDeptWeights.set(pl, w);
+      }
+      const km = r.r.d != null && r.r.d > 0 ? r.r.d : 1;
+      const d = (r.c.dep || 'EXTERN').trim().toUpperCase();
+      w[d] = (w[d] || 0) + km;
+    }
+
+    const deptCounts: Record<string, number> = {};
+    let soldCount = 0;
+
+    for (const [pl, w] of plateDeptWeights.entries()) {
+      let bestDept = 'EXTERN';
+      let bestW = -1;
+      for (const [d, val] of Object.entries(w)) {
+        if (val > bestW) {
+          bestW = val;
+          bestDept = d;
+        }
+      }
+      deptCounts[bestDept] = (deptCounts[bestDept] || 0) + 1;
+
+      if (fleet[pl]?.vanduta) soldCount++;
+    }
+
+    return {
+      total: plateDeptWeights.size,
+      deptCounts,
+      soldCount,
+      unsoldInVolvo: plateDeptWeights.size - soldCount,
+    };
+  }, [rows, fleet]);
+
+  const monthlyTruckRows = useMemo(
+    () =>
+      computeMonthlyTruckBreakdown(
+        {
+          gits: allGits,
+          volvo: [],
+          fleet,
+          dept,
+        },
+        comunitateMinDays
+      ),
+    [allGits, fleet, dept, comunitateMinDays]
+  );
+
+  const activeDeptsForDisplay = useMemo(() => {
+    const list: string[] = ['EXTERN', 'INTERN', 'COMUNITATE'];
+    const seen = new Set<string>(list);
+    const customPresent = new Set<string>();
+    for (const d of departments) {
+      if (!seen.has(d)) customPresent.add(d);
+    }
+    for (const d of Object.keys(volvoTruckStats.deptCounts)) {
+      if (!seen.has(d)) customPresent.add(d);
+    }
+    for (const row of monthlyTruckRows) {
+      for (const d of Object.keys(row.deptCounts || {})) {
+        if (!seen.has(d)) customPresent.add(d);
+      }
+    }
+    return [...list, ...Array.from(customPresent).sort()];
+  }, [departments, volvoTruckStats.deptCounts, monthlyTruckRows]);
+
+  const fleetSummary = useMemo(() => {
+    const startedPlates = new Set<string>();
+    for (const g of allGits) {
+      const pl = plate(g.a);
+      if (pl) startedPlates.add(pl);
+    }
+    const allFleetPlates = Object.keys(fleet);
+    let totalUnsold = 0;
+    let totalSold = 0;
+    let excludedSold = 0;
+    let startedFleetCount = 0;
+    let notStartedYetCount = 0;
+    for (const pl of allFleetPlates) {
+      const meta = fleet[pl];
+      if (meta?.vanduta) {
+        totalSold++;
+        if (meta.exclusDinCalcul) excludedSold++;
+      } else {
+        totalUnsold++;
+      }
+      if (startedPlates.has(pl)) startedFleetCount++;
+      else notStartedYetCount++;
+    }
+    return {
+      totalFleet: allFleetPlates.length,
+      totalUnsold,
+      totalSold,
+      excludedSold,
+      startedFleetCount,
+      notStartedYetCount,
+    };
+  }, [fleet, allGits]);
+
+  const uniqueSets = useMemo(() => {
+    const map: Record<number, string[]> = {};
+    for (const idx of STRING_COL_INDICES) {
+      const s = new Set<string>();
+      for (const r of rows) {
+        s.add(String(r.cells[idx] ?? ''));
+      }
+      map[idx] = Array.from(s).sort();
+    }
+    return map;
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const q = norm(searchQuery);
+    const out = rows.filter((row) => {
+      if (q && !norm(`${row.c.name} ${row.r.c} ${row.r.b}`).includes(q)) {
+        return false;
+      }
+      for (const [k, flt] of Object.entries(colFilters)) {
+        const colIdx = Number(k.slice(1));
+        const val = row.cells[colIdx] as string | number | null | undefined;
+        if (!matchColumnFilter(val, flt)) return false;
+      }
+      return true;
+    });
+
+    if (sortColIdx !== null) {
+      out.sort((a, b) => {
+        const va = a.cells[sortColIdx];
+        const vb = b.cells[sortColIdx];
+        if (STRING_COL_INDICES.has(sortColIdx)) {
+          const sa = String(va ?? '');
+          const sb = String(vb ?? '');
+          return sortDir === 'asc' ? sa.localeCompare(sb) : sb.localeCompare(sa);
+        }
+        const na = typeof va === 'number' ? va : -Infinity;
+        const nb = typeof vb === 'number' ? vb : -Infinity;
+        return sortDir === 'asc' ? na - nb : nb - na;
+      });
+    }
+    return out;
+  }, [rows, searchQuery, colFilters, sortColIdx, sortDir]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, colFilters, sortColIdx, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visibleRows = useMemo(() => {
+    if (showAllRows || filteredRows.length <= PAGE_SIZE) return filteredRows;
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredRows.slice(start, start + PAGE_SIZE);
+  }, [filteredRows, showAllRows, safePage]);
+
+  const handleColFilter = (colKey: string, next: ColumnFilterMap[string] | undefined) => {
+    setColFilters((prev) => {
+      const copy = { ...prev };
+      if (!next) delete copy[colKey];
+      else copy[colKey] = next;
+      return copy;
+    });
+  };
+
+  const handleSort = (colKey: string) => {
+    const idx = Number(colKey.slice(1));
+    if (sortColIdx === idx) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortColIdx(idx);
+      setSortDir(STRING_COL_INDICES.has(idx) ? 'asc' : 'desc');
+    }
+  };
+
+  const activeFilterCount = Object.keys(colFilters).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            IMPORT VOLVO — Toate cele 49 coloane (A–AW)
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            {filteredRows.length} din {rows.length} rânduri · Roșu = șofer/camion negăsit · Galben = date camion incomplete · Coloane redimensionabile
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setColFilters({})}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Resetează filtre ({activeFilterCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onExportExcel(filteredRows)}
+            disabled={filteredRows.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-700" />
+            <span>Export Excel (A–AW)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              exportVolvo49ToPdf(filteredRows, monthlyTruckRows, activeDeptsForDisplay)
+            }
+            disabled={filteredRows.length === 0 && monthlyTruckRows.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>Export PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Total Camioane Summary Strip (Volvo + CAMIOANE list) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <span>Total Camioane în Volvo</span>
+            <Truck className="h-4 w-4 text-slate-400" />
+          </div>
+          <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+            {volvoTruckStats.total}{' '}
+            <span className="text-xs font-normal text-slate-500">camioane</span>
+          </div>
+          <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+            {volvoTruckStats.unsoldInVolvo} active · {volvoTruckStats.soldCount} vândute cu activitate
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Distribuție Volvo pe Flote
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num text-xs">
+            {activeDeptsForDisplay.map((d) => {
+              const colorCls =
+                d === 'EXTERN'
+                  ? 'text-sky-700'
+                  : d === 'INTERN'
+                    ? 'text-amber-700'
+                    : d === 'COMUNITATE'
+                      ? 'text-emerald-700'
+                      : 'text-violet-700';
+              return (
+                <div key={d} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 min-w-0">
+                  <div className={`text-[10px] font-sans font-semibold truncate ${colorCls}`}>
+                    {d === 'COMUNITATE' ? 'COMUN.' : d}
+                  </div>
+                  <div className="text-base font-bold text-slate-900">
+                    {volvoTruckStats.deptCounts[d] || 0}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Listă CAMIOANE (cu prima cursă)
+          </div>
+          <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+            {fleetSummary.startedFleetCount}{' '}
+            <span className="text-xs font-normal text-slate-500">
+              din {fleetSummary.totalFleet} total
+            </span>
+          </div>
+          <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+            {fleetSummary.totalUnsold} active · {fleetSummary.totalSold} vândute
+            {fleetSummary.excludedSold > 0 ? ` (${fleetSummary.excludedSold} excluse)` : ''} · {fleetSummary.notStartedYetCount} fără cursă
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Ultima Lună — Curse vs. Parcare
+          </div>
+          {monthlyTruckRows.length > 0 ? (
+            (() => {
+              const latest = monthlyTruckRows[monthlyTruckRows.length - 1];
+              return (
+                <>
+                  <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+                    {latest.totalTrucks}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      ({latest.shortLabel})
+                    </span>
+                  </div>
+                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+                    {latest.activeTrucks} cu curse · {latest.parkedCount} pe parcare · {latest.soldWithTripsCount} vândute
+                  </div>
+                </>
+              );
+            })()
+          ) : (
+            <div className="mt-2 text-xs text-slate-400">Fără curse GITS</div>
+          )}
+        </div>
+      </div>
+
+      {/* Monthly Truck Breakdown Section */}
+      {monthlyTruckRows.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowMonthlyBreakdown((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 text-left hover:bg-slate-50/70 transition-colors"
+          >
+            <div>
+              <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                Situație Camioane pe Luni — Active, Vândute cu Curse, Flote &amp; Pe Parcare
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Un camion este numărat începând cu luna primei sale curse. Totalul lunar include camioanele vândute care au efectuat curse în luna respectivă.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  exportMonthlyTruckBreakdownToPdf(monthlyTruckRows, activeDeptsForDisplay);
+                }}
+                title="Exportă Situația Camioanelor pe Luni ca PDF"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <FileText className="h-3 w-3 text-red-700" />
+                <span>PDF</span>
+              </button>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 shrink-0">
+                {showMonthlyBreakdown ? (
+                  <>
+                    <ChevronDown className="h-4 w-4" />
+                    <span className="hidden sm:inline">Ascunde</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronRight className="h-4 w-4" />
+                    <span className="hidden sm:inline">Arată ({monthlyTruckRows.length} luni)</span>
+                  </>
+                )}
+              </span>
+            </div>
+          </button>
+
+          {showMonthlyBreakdown && (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-semibold whitespace-nowrap">Lună</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Total Camioane</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Cu Curse</th>
+                    {activeDeptsForDisplay.map((d) => {
+                      const thColor =
+                        d === 'EXTERN'
+                          ? 'text-sky-800'
+                          : d === 'INTERN'
+                            ? 'text-amber-800'
+                            : d === 'COMUNITATE'
+                              ? 'text-emerald-800'
+                              : 'text-violet-800';
+                      return (
+                        <th key={d} className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${thColor}`}>
+                          {d}
+                        </th>
+                      );
+                    })}
+                    <th className="px-3 py-2 text-right font-semibold text-slate-700 whitespace-nowrap">Pe Parcare</th>
+                    <th className="px-4 py-2 text-right font-semibold text-slate-500 whitespace-nowrap">Vândute (cu curse)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono-num">
+                  {monthlyTruckRows.map((m) => {
+                    const hasDetails =
+                      m.parkedPlates.length > 0 || m.soldActivePlates.length > 0;
+                    const isExpanded = expandedMonthKey === m.monthKey;
+                    const colCount = 5 + activeDeptsForDisplay.length;
+                    return (
+                      <React.Fragment key={m.monthKey}>
+                        <tr
+                          onClick={() => {
+                            if (hasDetails) {
+                              setExpandedMonthKey((prev) =>
+                                prev === m.monthKey ? null : m.monthKey
+                              );
+                            }
+                          }}
+                          className={`hover:bg-slate-50 ${hasDetails ? 'cursor-pointer' : ''}`}
+                        >
+                          <td className="px-4 py-2 font-sans font-semibold text-slate-900 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {hasDetails && (
+                                isExpanded ? (
+                                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                )
+                              )}
+                              <span>{m.label}</span>
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold text-slate-900">
+                            {m.totalTrucks}
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold text-slate-700">
+                            {m.activeTrucks}
+                          </td>
+                          {activeDeptsForDisplay.map((d) => {
+                            const tdColor =
+                              d === 'EXTERN'
+                                ? 'text-sky-800'
+                                : d === 'INTERN'
+                                  ? 'text-amber-800'
+                                  : d === 'COMUNITATE'
+                                    ? 'text-emerald-800'
+                                    : 'text-violet-800';
+                            return (
+                              <td key={d} className={`px-3 py-2 text-right font-semibold ${tdColor}`}>
+                                {m.deptCounts?.[d] ?? 0}
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-2 text-right font-semibold text-slate-700">
+                            {m.parkedCount}
+                          </td>
+                          <td className="px-4 py-2 text-right text-slate-500">
+                            {m.soldWithTripsCount}
+                          </td>
+                        </tr>
+                        {isExpanded && hasDetails && (
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={colCount} className="px-4 py-2.5 font-sans text-[11px] text-slate-700 space-y-1">
+                              {m.parkedPlates.length > 0 && (
+                                <div>
+                                  <span className="font-semibold text-slate-900">
+                                    Pe parcare ({m.parkedPlates.length}):{' '}
+                                  </span>
+                                  <span className="font-mono-num text-slate-700">
+                                    {m.parkedPlates.join(', ')}
+                                  </span>
+                                </div>
+                              )}
+                              {m.soldActivePlates.length > 0 && (
+                                <div>
+                                  <span className="font-semibold text-slate-900">
+                                    Vândute cu curse în {m.shortLabel} ({m.soldActivePlates.length}):{' '}
+                                  </span>
+                                  <span className="font-mono-num text-slate-700">
+                                    {m.soldActivePlates.join(', ')}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {rows.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm text-slate-600">
+            <span className="font-semibold">IMPORT VOLVO</span> este gol. Importă fișierul din tabul <span className="font-semibold">⚙ Import</span>.
+          </p>
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Importă Excel Volvo</span>
+          </button>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <DualScrollContainer>
+            <table className="w-max table-fixed border-separate border-spacing-0 text-xs font-mono-num">
+              <thead className="sticky top-0 z-30">
+                {/* Row 0: Excel column letters */}
+                <tr>
+                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500" />
+                  {VOLVO_49_HEADERS.map((_, i) => {
+                    const colKey = `c${i}`;
+                    const w = getWidth(colKey);
+                    return (
+                      <th
+                        key={i}
+                        style={{ width: `${w}px`, minWidth: `${w}px` }}
+                        className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 ${
+                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        }`}
+                      >
+                        {colLetter(i)}
+                      </th>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 1: Group headers VOLVO | CALCULE | GITS | CALCULE */}
+                <tr>
+                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                    1
+                  </th>
+                  <td
+                    colSpan={16}
+                    className="border-r border-b border-slate-300 bg-slate-300 px-3 py-1 font-sans text-xs font-bold text-slate-900"
+                  >
+                    VOLVO
+                  </td>
+                  <td
+                    colSpan={13}
+                    className="border-r border-b border-slate-300 bg-slate-200 px-3 py-1 font-sans text-xs font-bold text-slate-800"
+                  >
+                    CALCULE
+                  </td>
+                  <td
+                    colSpan={6}
+                    className="border-r border-b border-slate-300 bg-slate-300 px-3 py-1 font-sans text-xs font-bold text-slate-900"
+                  >
+                    GITS
+                  </td>
+                  <td
+                    colSpan={14}
+                    className="border-r border-b border-slate-300 bg-slate-200 px-3 py-1 font-sans text-xs font-bold text-slate-800"
+                  >
+                    CALCULE
+                  </td>
+                </tr>
+
+                {/* Row 2: 49 Column Headers with Filters & Resize Handles */}
+                <tr>
+                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2 text-center font-normal text-slate-500">
+                    2
+                  </th>
+                  {VOLVO_49_HEADERS.map((h, i) => {
+                    const isDarkVolvo = i < 16;
+                    const isSet = STRING_COL_INDICES.has(i);
+                    const colKey = `c${i}`;
+                    const w = getWidth(colKey);
+                    return (
+                      <th
+                        key={h}
+                        style={{ width: `${w}px`, minWidth: `${w}px` }}
+                        className={`relative border-r border-b border-slate-300 px-2.5 py-2 font-sans text-xs font-bold whitespace-nowrap ${
+                          isDarkVolvo
+                            ? 'bg-slate-700 text-slate-100'
+                            : 'bg-slate-50 text-slate-900'
+                        } ${i === 0 ? 'sticky left-[38px] z-40' : ''}`}
+                      >
+                        <div className="pr-2 overflow-hidden">
+                          <ColumnFilterHeader
+                            label={h}
+                            colKey={colKey}
+                            kind={isSet ? 'set' : 'range'}
+                            align={isSet ? 'left' : 'right'}
+                            tone={isDarkVolvo ? 'dark' : 'light'}
+                            uniqueValues={isSet ? uniqueSets[i] : undefined}
+                            activeFilter={colFilters[colKey]}
+                            onChangeFilter={handleColFilter}
+                            sortKey={sortColIdx !== null ? `c${sortColIdx}` : undefined}
+                            sortDir={sortDir}
+                            onSort={handleSort}
+                          />
+                        </div>
+                        <ColumnResizeHandle
+                          tone={isDarkVolvo ? 'dark' : 'light'}
+                          onStartResize={(x) => startResize(colKey, x)}
+                          onReset={() => resetWidth(colKey)}
+                        />
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row, rIdx) => {
+                  const driverKey = norm(swap(row.r.b));
+                  const isLiq = Boolean(liquidatedDrivers[driverKey]);
+                  const driverMissing = getDriverState(driverKey, dept, liquidatedDrivers) === 'mis';
+                  const pl = plate(row.r.c);
+                  const isSold = Boolean(fleet[pl]?.vanduta);
+                  const truckState = getTruckState(pl, fleet);
+                  const excelRowNum = (showAllRows ? 0 : (safePage - 1) * PAGE_SIZE) + rIdx + 3;
+
+                  return (
+                    <tr key={`${row.idx}-${row.c.pl}`} className="hover:bg-slate-50">
+                      <th className="sticky left-0 z-20 w-[38px] min-w-[38px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                        {excelRowNum}
+                      </th>
+                      {row.cells.map((val, cIdx) => {
+                        const isNum = typeof val === 'number';
+                        const w = getWidth(`c${cIdx}`);
+                        let cellBg = 'bg-white text-slate-900';
+                        if (cIdx === 0 && isLiq) {
+                          cellBg = 'bg-slate-100 text-slate-500';
+                        } else if (cIdx === 0 && driverMissing) {
+                          cellBg = 'bg-red-200 text-red-950 font-bold';
+                        } else if (cIdx === 2 && isSold) {
+                          cellBg = 'bg-slate-100 text-slate-500';
+                        } else if (cIdx === 2 && truckState === 'mis') {
+                          cellBg = 'bg-red-200 text-red-950 font-bold';
+                        } else if (cIdx === 2 && truckState === 'inc') {
+                          cellBg = 'bg-amber-200 text-amber-950 font-semibold';
+                        }
+                        return (
+                          <td
+                            key={cIdx}
+                            style={{ width: `${w}px`, minWidth: `${w}px` }}
+                            className={`border-r border-b border-slate-200 px-2.5 py-1 truncate ${
+                              isNum ? 'text-right' : 'text-left font-sans'
+                            } ${cellBg} ${cIdx === 0 ? 'sticky left-[38px] z-10' : ''}`}
+                          >
+                            {cIdx === 2 && isSold ? `${fmtCell(val)} (Vândută)` : fmtCell(val)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DualScrollContainer>
+
+          {filteredRows.length > PAGE_SIZE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-2 text-xs text-slate-600">
+              <span className="font-mono-num">
+                Afișate {visibleRows.length} din {filteredRows.length} rânduri
+                {!showAllRows && ` · Pagina ${safePage} din ${totalPages}`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {!showAllRows && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Înapoi</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <span>Înainte</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAllRows((v) => !v)}
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {showAllRows ? `Paginare (${PAGE_SIZE}/pag)` : 'Arată toate'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

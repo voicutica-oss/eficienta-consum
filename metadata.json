@@ -1,0 +1,6 @@
+{
+  "name": "ConsumFlotă — Analiză Consum & Import GITS / Volvo",
+  "description": "Aplicație pentru analiza automată a consumului de combustibil (Analiză și Analiză 2) cu import din GITS și Volvo și export în Excel sau PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

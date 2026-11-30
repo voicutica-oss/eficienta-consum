@@ -1,0 +1,8 @@
+{
+	"appId": "com.ovy.fleetapp",
+	"appName": "Fleet Management Ovy",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	}
+}

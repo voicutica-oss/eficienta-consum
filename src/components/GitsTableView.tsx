@@ -1,0 +1,482 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, FileText, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ColumnFilterMap, GitsRecord } from '../types/fleet';
+import { colLetter, fmtCell, GITS_HEADERS, norm, parseNum } from '../utils/fleetEngine';
+import { exportGitsToPdf } from '../utils/exporters';
+import { useResizableColumns } from '../hooks/useResizableColumns';
+import { ColumnResizeHandle } from './ColumnResizeHandle';
+import { DualScrollContainer } from './DualScrollContainer';
+import { ColumnFilterHeader, matchColumnFilter } from './ColumnFilterHeader';
+
+interface GitsTableViewProps {
+  gits: GitsRecord[];
+  searchQuery: string;
+  onAddTrip: (trip: GitsRecord) => void;
+  onDeleteTrip: (index: number) => void;
+  onExportExcel: () => void;
+  onResetSampleCsv: () => void;
+  onGoToImport: () => void;
+}
+
+const GITS_KEYS: (keyof GitsRecord)[] = ['a', 'b', 'c', 'dp', 'ds', 'km', 'l', 'full', 'emp', 't'];
+const STRING_COLS = new Set<keyof GitsRecord>(['a', 'b', 'c', 'dp', 'ds']);
+const PAGE_SIZE = 100;
+
+const DEFAULT_WIDTHS: Record<string, number> = {
+  a: 135,
+  b: 185,
+  c: 160,
+  dp: 115,
+  ds: 115,
+  km: 105,
+  l: 115,
+  full: 105,
+  emp: 105,
+  t: 120,
+  act: 48,
+};
+
+export const GitsTableView: React.FC<GitsTableViewProps> = ({
+  gits,
+  searchQuery,
+  onAddTrip,
+  onDeleteTrip,
+  onExportExcel,
+  onResetSampleCsv,
+  onGoToImport,
+}) => {
+  const [colFilters, setColFilters] = useState<ColumnFilterMap>({});
+  const [sortKey, setSortKey] = useState<keyof GitsRecord | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [page, setPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+
+  const { getWidth, startResize, resetWidth } = useResizableColumns(
+    'cf_cols_gits_v1',
+    DEFAULT_WIDTHS,
+    46
+  );
+
+  const [newTrip, setNewTrip] = useState({
+    a: '',
+    b: '',
+    c: '',
+    dp: '',
+    ds: '',
+    km: '',
+    l: '',
+    full: '',
+    emp: '',
+    t: '',
+  });
+
+  const indexedRows = useMemo(
+    () => gits.map((row, originalIndex) => ({ row, originalIndex })),
+    [gits]
+  );
+
+  const uniqueSets = useMemo(() => {
+    const out: Record<string, string[]> = {};
+    for (const k of STRING_COLS) {
+      const s = new Set<string>();
+      for (const g of gits) s.add(String(g[k] ?? ''));
+      out[k] = Array.from(s).sort();
+    }
+    return out;
+  }, [gits]);
+
+  const filtered = useMemo(() => {
+    const q = norm(searchQuery);
+    const out = indexedRows.filter(({ row }) => {
+      if (q && !norm(`${row.a} ${row.b} ${row.c}`).includes(q)) return false;
+      for (const [k, flt] of Object.entries(colFilters)) {
+        const val = row[k as keyof GitsRecord];
+        if (!matchColumnFilter(val, flt)) return false;
+      }
+      return true;
+    });
+
+    if (sortKey) {
+      out.sort((a, b) => {
+        const va = a.row[sortKey];
+        const vb = b.row[sortKey];
+        if (STRING_COLS.has(sortKey)) {
+          const sa = String(va ?? '');
+          const sb = String(vb ?? '');
+          return sortDir === 'asc' ? sa.localeCompare(sb) : sb.localeCompare(sa);
+        }
+        const na = typeof va === 'number' ? va : -Infinity;
+        const nb = typeof vb === 'number' ? vb : -Infinity;
+        return sortDir === 'asc' ? na - nb : nb - na;
+      });
+    }
+    return out;
+  }, [indexedRows, searchQuery, colFilters, sortKey, sortDir]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, colFilters, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visibleRows = useMemo(() => {
+    if (showAll || filtered.length <= PAGE_SIZE) return filtered;
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, showAll, safePage]);
+
+  const handleColFilter = (k: string, next: ColumnFilterMap[string] | undefined) => {
+    setColFilters((prev) => {
+      const copy = { ...prev };
+      if (!next) delete copy[k];
+      else copy[k] = next;
+      return copy;
+    });
+  };
+
+  const handleSort = (k: string) => {
+    const key = k as keyof GitsRecord;
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(STRING_COLS.has(key) ? 'asc' : 'desc');
+    }
+  };
+
+  const submitAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTrip.a.trim() || !newTrip.b.trim()) return;
+    onAddTrip({
+      a: newTrip.a.trim().toUpperCase(),
+      b: newTrip.b.trim(),
+      c: newTrip.c.trim(),
+      dp: newTrip.dp.trim(),
+      ds: newTrip.ds.trim(),
+      km: parseNum(newTrip.km) || 0,
+      l: parseNum(newTrip.l) || 0,
+      full: parseNum(newTrip.full),
+      emp: parseNum(newTrip.emp),
+      t: parseNum(newTrip.t) || 0,
+    });
+    setNewTrip({ a: '', b: '', c: '', dp: '', ds: '', km: '', l: '', full: '', emp: '', t: '' });
+    setShowAddForm(false);
+  };
+
+  const activeFilterCount = Object.keys(colFilters).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            Sheet GITS — Curse Brute ({gits.length})
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Afișate {filtered.length} curse · Coloane redimensionabile
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setColFilters({})}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Resetează filtre ({activeFilterCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Adaugă cursă</span>
+          </button>
+          <button
+            type="button"
+            onClick={onResetSampleCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Date inițiale CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={onExportExcel}
+            disabled={gits.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-700" />
+            <span>Export Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => exportGitsToPdf(filtered.map((x) => x.row))}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>Export PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {showAddForm && (
+        <form
+          onSubmit={submitAdd}
+          className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs"
+        >
+          <input
+            required
+            placeholder="Nr. înmatriculare *"
+            value={newTrip.a}
+            onChange={(e) => setNewTrip((p) => ({ ...p, a: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            required
+            placeholder="Șofer *"
+            value={newTrip.b}
+            onChange={(e) => setNewTrip((p) => ({ ...p, b: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Șofer rezervă"
+            value={newTrip.c}
+            onChange={(e) => setNewTrip((p) => ({ ...p, c: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Data plecare"
+            value={newTrip.dp}
+            onChange={(e) => setNewTrip((p) => ({ ...p, dp: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Data sosire"
+            value={newTrip.ds}
+            onChange={(e) => setNewTrip((p) => ({ ...p, ds: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="KM parcurși"
+            inputMode="decimal"
+            value={newTrip.km}
+            onChange={(e) => setNewTrip((p) => ({ ...p, km: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Litri consumați"
+            inputMode="decimal"
+            value={newTrip.l}
+            onChange={(e) => setNewTrip((p) => ({ ...p, l: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Consum plin"
+            inputMode="decimal"
+            value={newTrip.full}
+            onChange={(e) => setNewTrip((p) => ({ ...p, full: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <input
+            placeholder="Consum gol"
+            inputMode="decimal"
+            value={newTrip.emp}
+            onChange={(e) => setNewTrip((p) => ({ ...p, emp: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <div className="flex items-center gap-2">
+            <input
+              placeholder="Tonaj"
+              inputMode="decimal"
+              value={newTrip.t}
+              onChange={(e) => setNewTrip((p) => ({ ...p, t: e.target.value }))}
+              className="w-full rounded-md border border-slate-200 px-2.5 py-1.5"
+            />
+            <button
+              type="submit"
+              className="rounded-md bg-gradient-to-b from-slate-600 to-slate-700 px-3 py-1.5 font-semibold text-white hover:from-slate-700 hover:to-slate-800 shrink-0"
+            >
+              Salvează
+            </button>
+          </div>
+        </form>
+      )}
+
+      {gits.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm text-slate-600">
+            Foaia <span className="font-semibold">GITS</span> este goală. Importă fișierul din tabul <span className="font-semibold">⚙ Import</span>.
+          </p>
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Importă Excel GITS</span>
+          </button>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <DualScrollContainer>
+            <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs font-mono-num">
+              <thead className="sticky top-0 z-30">
+                <tr>
+                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500" />
+                  {GITS_KEYS.map((key, i) => {
+                    const w = getWidth(key);
+                    return (
+                      <th
+                        key={key}
+                        style={{ width: `${w}px`, minWidth: `${w}px` }}
+                        className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 ${
+                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        }`}
+                      >
+                        {colLetter(i)}
+                      </th>
+                    );
+                  })}
+                  <th
+                    style={{ width: `${getWidth('act')}px`, minWidth: `${getWidth('act')}px` }}
+                    className="border-b border-slate-300 bg-slate-100 px-2 py-1"
+                  />
+                </tr>
+                <tr>
+                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2 text-center font-normal text-slate-500">
+                    1
+                  </th>
+                  {GITS_HEADERS.map((h, i) => {
+                    const key = GITS_KEYS[i];
+                    const isStr = STRING_COLS.has(key);
+                    const w = getWidth(key);
+                    return (
+                      <th
+                        key={h}
+                        style={{ width: `${w}px`, minWidth: `${w}px` }}
+                        className={`relative border-r border-b border-slate-300 bg-slate-200 px-2.5 py-2 font-sans text-xs font-bold text-slate-900 whitespace-nowrap ${
+                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        }`}
+                      >
+                        <div className="pr-2 overflow-hidden">
+                          <ColumnFilterHeader
+                            label={h}
+                            colKey={key}
+                            kind={isStr ? 'set' : 'range'}
+                            align={isStr ? 'left' : 'right'}
+                            uniqueValues={isStr ? uniqueSets[key] : undefined}
+                            activeFilter={colFilters[key]}
+                            onChangeFilter={handleColFilter}
+                            sortKey={sortKey ?? undefined}
+                            sortDir={sortDir}
+                            onSort={handleSort}
+                          />
+                        </div>
+                        <ColumnResizeHandle
+                          onStartResize={(x) => startResize(key, x)}
+                          onReset={() => resetWidth(key)}
+                        />
+                      </th>
+                    );
+                  })}
+                  <th
+                    style={{ width: `${getWidth('act')}px`, minWidth: `${getWidth('act')}px` }}
+                    className="border-b border-slate-300 bg-slate-200 px-2 py-2"
+                  />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map(({ row, originalIndex }, rIdx) => {
+                  const excelRowNum = (showAll ? 0 : (safePage - 1) * PAGE_SIZE) + rIdx + 2;
+                  return (
+                    <tr key={`${originalIndex}-${row.a}`} className="hover:bg-slate-50">
+                      <th className="sticky left-0 z-20 w-[38px] min-w-[38px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                        {excelRowNum}
+                      </th>
+                      {GITS_KEYS.map((key, cIdx) => {
+                        const val = row[key];
+                        const isNum = typeof val === 'number';
+                        const w = getWidth(key);
+                        return (
+                          <td
+                            key={key}
+                            style={{ width: `${w}px`, minWidth: `${w}px` }}
+                            className={`border-r border-b border-slate-200 bg-white px-2.5 py-1 truncate ${
+                              isNum ? 'text-right' : 'text-left font-sans'
+                            } ${cIdx === 0 ? 'sticky left-[38px] z-10 font-semibold text-slate-900' : 'text-slate-800'}`}
+                          >
+                            {fmtCell(val)}
+                          </td>
+                        );
+                      })}
+                      <td
+                        style={{ width: `${getWidth('act')}px` }}
+                        className="border-b border-slate-200 bg-white px-2 py-1 text-center"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTrip(originalIndex)}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                          title="Șterge cursa"
+                          aria-label="Șterge cursa"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DualScrollContainer>
+
+          {filtered.length > PAGE_SIZE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-2 text-xs text-slate-600">
+              <span className="font-mono-num">
+                Afișate {visibleRows.length} din {filtered.length} curse
+                {!showAll && ` · Pagina ${safePage} din ${totalPages}`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {!showAll && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Înapoi</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <span>Înainte</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {showAll ? `Paginare (${PAGE_SIZE}/pag)` : 'Arată toate'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

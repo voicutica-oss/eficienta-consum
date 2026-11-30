@@ -1,0 +1,1013 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Area,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Check,
+  FileText,
+  Minus,
+  Search,
+  TrendingUp,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { DriverEvolutionSummary } from '../types/fleet';
+import { fmtRo } from '../utils/fleetEngine';
+import {
+  appendDriverEvolutionTableToDoc,
+  exportDriverEvolutionTableToPdf,
+} from '../utils/exporters';
+import {
+  exportDomSectionsToPdf,
+  exportSingleElementToPdf,
+} from '../utils/pdfExport';
+import { DualScrollContainer } from './DualScrollContainer';
+
+interface DriverEvolutionViewProps {
+  months: { monthKey: string; label: string; shortLabel: string }[];
+  drivers: DriverEvolutionSummary[];
+  departments: string[];
+  onGoToImport: () => void;
+}
+
+type DeptFilter = string;
+type CompareMetric = 'avgGol' | 'avgPlin' | 'diffFromNorm' | 'totalKm';
+
+const SERIES_COLORS = [
+  '#0284c7', // sky-600
+  '#334155', // slate-700
+  '#059669', // emerald-600
+  '#d97706', // amber-600
+  '#dc2626', // red-600
+  '#6366f1', // indigo-500
+];
+
+const METRIC_LABELS: Record<CompareMetric, string> = {
+  avgGol: 'Consum Gol (L/100)',
+  avgPlin: 'Consum Plin (L/100)',
+  diffFromNorm: 'Abatere vs. Normat (L/100)',
+  totalKm: 'Kilometri parcurși (km)',
+};
+
+interface SelectedChartPoint {
+  monthKey: string;
+  shortLabel: string;
+  label: string;
+  avgGol: number | null;
+  avgPlin: number | null;
+  avgNormat: number | null;
+  diffFromNorm: number | null;
+  deltaGolPrev: number | null;
+  totalKm: number;
+  tripsCount: number;
+  avgTon: number | null;
+}
+
+const SelectedDriverTooltip: React.FC<{
+  active?: boolean;
+  payload?: { payload?: SelectedChartPoint }[];
+}> = ({ active, payload }) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const pt = payload[0]?.payload;
+  if (!pt) return null;
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs space-y-1.5 min-w-[215px]">
+      <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
+        {pt.label}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-600">Consum Gol:</span>
+        <span className="font-mono-num font-bold text-sky-700">
+          {pt.avgGol != null ? `${fmtRo(pt.avgGol, 2)} L/100` : '—'}
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-600">Consum Plin:</span>
+        <span className="font-mono-num font-semibold text-slate-800">
+          {pt.avgPlin != null ? `${fmtRo(pt.avgPlin, 2)} L/100` : '—'}
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-600">Consum Normat:</span>
+        <span className="font-mono-num font-semibold text-emerald-700">
+          {pt.avgNormat != null ? `${fmtRo(pt.avgNormat, 2)} L/100` : '—'}
+        </span>
+      </div>
+      {pt.diffFromNorm != null && (
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
+          <span className="text-slate-600">Față de normat:</span>
+          <span
+            className={`font-mono-num font-bold ${
+              pt.diffFromNorm <= 0 ? 'text-emerald-700' : 'text-red-700'
+            }`}
+          >
+            {pt.diffFromNorm > 0 ? `+${fmtRo(pt.diffFromNorm, 2)}` : fmtRo(pt.diffFromNorm, 2)} L/100
+          </span>
+        </div>
+      )}
+      {pt.deltaGolPrev != null && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600">Față de luna ant.:</span>
+          <span
+            className={`font-mono-num font-semibold ${
+              pt.deltaGolPrev < -0.05
+                ? 'text-emerald-700'
+                : pt.deltaGolPrev > 0.05
+                  ? 'text-red-700'
+                  : 'text-slate-600'
+            }`}
+          >
+            {pt.deltaGolPrev > 0 ? `+${fmtRo(pt.deltaGolPrev, 2)}` : fmtRo(pt.deltaGolPrev, 2)} L/100
+          </span>
+        </div>
+      )}
+      <div className="text-[10px] text-slate-400 font-mono-num pt-0.5">
+        {pt.tripsCount} curse · {pt.totalKm.toLocaleString('ro-RO')} km
+        {pt.avgTon != null ? ` · ${fmtRo(pt.avgTon, 1)} t` : ''}
+      </div>
+    </div>
+  );
+};
+
+export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
+  months,
+  drivers,
+  departments,
+  onGoToImport,
+}) => {
+  const [deptFilter, setDeptFilter] = useState<DeptFilter>('ALL');
+  const [metric, setMetric] = useState<CompareMetric>('avgGol');
+  const [search, setSearch] = useState('');
+  const [includeLiquidated, setIncludeLiquidated] = useState(false);
+  const [selectedDriverKey, setSelectedDriverKey] = useState<string>('');
+  const [compareKeys, setCompareKeys] = useState<string[]>([]);
+  const [exportingPdf, setExportingPdf] = useState<'all' | 'profile' | 'multi' | null>(null);
+  const profileCardRef = useRef<HTMLElement>(null);
+  const multiCardRef = useRef<HTMLElement>(null);
+
+  const filteredDrivers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return drivers.filter((d) => {
+      if (!includeLiquidated && d.isLiquidated) return false;
+      if (deptFilter !== 'ALL' && d.dept !== deptFilter) return false;
+      if (q && !d.displayName.toLowerCase().includes(q) && !d.driverKey.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [drivers, includeLiquidated, deptFilter, search]);
+
+  // Keep selectedDriverKey valid
+  useEffect(() => {
+    if (filteredDrivers.length === 0) {
+      setSelectedDriverKey('');
+      return;
+    }
+    if (!filteredDrivers.some((d) => d.driverKey === selectedDriverKey)) {
+      const multiMonthFirst = filteredDrivers.find((d) => d.activeMonthsCount > 1);
+      setSelectedDriverKey((multiMonthFirst || filteredDrivers[0]).driverKey);
+    }
+  }, [filteredDrivers, selectedDriverKey]);
+
+  // Initialize comparison set with top 5 multi-month drivers when data loads/changes
+  useEffect(() => {
+    if (filteredDrivers.length === 0) {
+      setCompareKeys([]);
+      return;
+    }
+    setCompareKeys((prev) => {
+      const stillValid = prev.filter((k) => filteredDrivers.some((d) => d.driverKey === k));
+      if (stillValid.length > 0) return stillValid;
+      return filteredDrivers.slice(0, Math.min(5, filteredDrivers.length)).map((d) => d.driverKey);
+    });
+  }, [filteredDrivers]);
+
+  const selectedDriver = useMemo(
+    () =>
+      filteredDrivers.find((d) => d.driverKey === selectedDriverKey) ||
+      filteredDrivers[0] ||
+      null,
+    [filteredDrivers, selectedDriverKey]
+  );
+
+  const selectedChartData = useMemo<SelectedChartPoint[]>(() => {
+    if (!selectedDriver) return [];
+    return months.map((m) => {
+      const pt = selectedDriver.monthsMap[m.monthKey];
+      return {
+        monthKey: m.monthKey,
+        shortLabel: m.shortLabel,
+        label: m.label,
+        avgGol: pt?.avgGol != null ? Math.round(pt.avgGol * 100) / 100 : null,
+        avgPlin: pt?.avgPlin != null ? Math.round(pt.avgPlin * 100) / 100 : null,
+        avgNormat: pt?.avgNormat != null ? Math.round(pt.avgNormat * 100) / 100 : null,
+        diffFromNorm: pt?.diffFromNorm != null ? Math.round(pt.diffFromNorm * 100) / 100 : null,
+        deltaGolPrev: pt?.deltaGolPrev != null ? Math.round(pt.deltaGolPrev * 100) / 100 : null,
+        totalKm: pt?.totalKm ?? 0,
+        tripsCount: pt?.tripsCount ?? 0,
+        avgTon: pt?.avgTon ?? null,
+      };
+    });
+  }, [selectedDriver, months]);
+
+  const comparedDrivers = useMemo(
+    () =>
+      compareKeys
+        .map((k) => filteredDrivers.find((d) => d.driverKey === k))
+        .filter((d): d is DriverEvolutionSummary => Boolean(d)),
+    [compareKeys, filteredDrivers]
+  );
+
+  const multiChartData = useMemo(() => {
+    return months.map((m) => {
+      const row: Record<string, string | number | null> = {
+        monthKey: m.monthKey,
+        shortLabel: m.shortLabel,
+        label: m.label,
+      };
+      for (const drv of comparedDrivers) {
+        const pt = drv.monthsMap[m.monthKey];
+        const raw = pt ? pt[metric] : null;
+        row[drv.driverKey] =
+          raw != null && Number.isFinite(raw)
+            ? metric === 'totalKm'
+              ? Math.round(raw)
+              : Math.round(raw * 100) / 100
+            : null;
+      }
+      return row;
+    });
+  }, [months, comparedDrivers, metric]);
+
+  const toggleCompareDriver = (driverKey: string) => {
+    setCompareKeys((prev) => {
+      if (prev.includes(driverKey)) {
+        return prev.filter((k) => k !== driverKey);
+      }
+      if (prev.length >= 6) {
+        return [...prev.slice(1), driverKey];
+      }
+      return [...prev, driverKey];
+    });
+  };
+
+  const applyPreset = (preset: 'top_km' | 'best_save' | 'worst_over') => {
+    const pool = [...filteredDrivers].filter((d) => d.activeMonthsCount >= 1);
+    if (preset === 'top_km') {
+      setCompareKeys(pool.sort((a, b) => b.totalKm - a.totalKm).slice(0, 5).map((d) => d.driverKey));
+    } else if (preset === 'best_save') {
+      const ranked = pool
+        .filter((d) => d.overallDiffNorm != null || d.overallSlopeGol != null)
+        .sort(
+          (a, b) =>
+            (a.overallDiffNorm ?? a.overallSlopeGol ?? 0) -
+            (b.overallDiffNorm ?? b.overallSlopeGol ?? 0)
+        );
+      setCompareKeys(ranked.slice(0, 5).map((d) => d.driverKey));
+    } else {
+      const ranked = pool
+        .filter((d) => d.overallDiffNorm != null || d.overallSlopeGol != null)
+        .sort(
+          (a, b) =>
+            (b.overallDiffNorm ?? b.overallSlopeGol ?? 0) -
+            (a.overallDiffNorm ?? a.overallSlopeGol ?? 0)
+        );
+      setCompareKeys(ranked.slice(0, 5).map((d) => d.driverKey));
+    }
+  };
+
+  if (months.length === 0 || drivers.length === 0) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            Evoluție Șoferi pe Luni
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Urmărește evoluția consumului de la o lună la alta pentru fiecare șofer
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm text-slate-600">
+            Nu există suficiente curse GITS cu date calendaristice pentru a genera graficul lunar pe șoferi.
+          </p>
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Importă date GITS</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Page Header & Filter Controls */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            Evoluție Șoferi pe Luni
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {filteredDrivers.length} șoferi · {months.length} {months.length === 1 ? 'lună analizată' : 'luni analizate'} · comparație consum gol, plin și normat
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            {['ALL', ...departments].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDeptFilter(d)}
+                className={`rounded-md px-2.5 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                  deptFilter === d
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {d === 'ALL' ? 'Toți' : d}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-48 sm:w-56">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Caută șofer..."
+              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                aria-label="Șterge căutarea"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={includeLiquidated}
+              onChange={(e) => setIncludeLiquidated(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-700"
+            />
+            <span className="whitespace-nowrap">Include lichidați</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={async () => {
+              if (exportingPdf) return;
+              setExportingPdf('all');
+              try {
+                const blocks = [profileCardRef.current, multiCardRef.current].filter(
+                  (el): el is HTMLElement => Boolean(el && el.offsetHeight > 0)
+                );
+                await exportDomSectionsToPdf({
+                  blocks,
+                  title: 'Evolutie Soferi pe Luni — Grafice & Tabel Comparativ',
+                  subtitle: `Departament: ${deptFilter === 'ALL' ? 'Toti' : deptFilter} · ${filteredDrivers.length} soferi · ${months.length} luni`,
+                  filename: `Evolutie_Soferi_${new Date().toISOString().slice(0, 10)}.pdf`,
+                  afterBlocks: (doc) => {
+                    appendDriverEvolutionTableToDoc(
+                      doc,
+                      null,
+                      filteredDrivers,
+                      months,
+                      deptFilter
+                    );
+                  },
+                });
+              } finally {
+                setExportingPdf(null);
+              }
+            }}
+            disabled={exportingPdf !== null}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>{exportingPdf === 'all' ? 'Se generează...' : 'Export PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Focal Anchor 1: Individual Driver Month-over-Month Evolution Chart */}
+      <section
+        ref={profileCardRef}
+        data-pdf-block="true"
+        className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+      >
+        <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <TrendingUp className="h-4 w-4 text-slate-600 shrink-0" />
+            <div className="min-w-0">
+              <h3 className="font-display text-sm font-bold text-slate-900 truncate">
+                Profil Șofer — Evoluție Lunară Consum
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Selectează un șofer din listă sau din tabelul de mai jos pentru analiza detaliată pe luni
+              </p>
+            </div>
+          </div>
+
+          {filteredDrivers.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={selectedDriver?.driverKey || ''}
+                onChange={(e) => setSelectedDriverKey(e.target.value)}
+                aria-label="Selectează șofer pentru grafic"
+                className="max-w-[260px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+              >
+                {filteredDrivers.map((d) => (
+                  <option key={d.driverKey} value={d.driverKey}>
+                    {d.displayName} ({d.dept} · {d.totalKm.toLocaleString('ro-RO')} km)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-pdf-hide="true"
+                onClick={async () => {
+                  if (!profileCardRef.current || exportingPdf) return;
+                  setExportingPdf('profile');
+                  try {
+                    await exportSingleElementToPdf({
+                      element: profileCardRef.current,
+                      title: `Profil Sofer — ${selectedDriver?.displayName || 'Evolutie'}`,
+                      subtitle: `${selectedDriver?.dept || ''} · ${months.length} luni`,
+                      filename: `Profil_Sofer_${new Date().toISOString().slice(0, 10)}.pdf`,
+                    });
+                  } finally {
+                    setExportingPdf(null);
+                  }
+                }}
+                disabled={exportingPdf !== null}
+                title="Exportă profilul șoferului ca PDF"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <FileText className="h-3 w-3 text-red-700" />
+                <span>{exportingPdf === 'profile' ? '...' : 'PDF'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {selectedDriver ? (
+          <>
+            {/* Selected Driver KPI Strip */}
+            <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40 lg:grid-cols-4">
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium text-slate-500">Consum Gol Mediu</div>
+                <div className="mt-0.5 font-mono-num text-lg font-bold text-sky-700">
+                  {selectedDriver.overallAvgGol != null
+                    ? `${fmtRo(selectedDriver.overallAvgGol, 2)}`
+                    : '—'}{' '}
+                  <span className="text-xs font-normal text-slate-500">L/100</span>
+                </div>
+                <div className="text-[11px] font-mono-num text-slate-500">
+                  Plin: {fmtRo(selectedDriver.overallAvgPlin, 2)} L/100
+                </div>
+              </div>
+
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium text-slate-500">Normat Mediu Camioane</div>
+                <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900">
+                  {selectedDriver.overallAvgNormat != null
+                    ? `${fmtRo(selectedDriver.overallAvgNormat, 2)}`
+                    : '—'}{' '}
+                  <span className="text-xs font-normal text-slate-500">L/100</span>
+                </div>
+                <div
+                  className={`text-[11px] font-mono-num font-semibold ${
+                    selectedDriver.overallDiffNorm == null
+                      ? 'text-slate-400'
+                      : selectedDriver.overallDiffNorm <= 0
+                        ? 'text-emerald-700'
+                        : 'text-red-700'
+                  }`}
+                >
+                  {selectedDriver.overallDiffNorm != null
+                    ? `Abatere: ${
+                        selectedDriver.overallDiffNorm > 0
+                          ? `+${fmtRo(selectedDriver.overallDiffNorm, 2)}`
+                          : fmtRo(selectedDriver.overallDiffNorm, 2)
+                      } L/100`
+                    : 'Fără normat asociat'}
+                </div>
+              </div>
+
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium text-slate-500">Tendință Lună-la-Lună</div>
+                <div className="mt-0.5 flex items-center gap-1.5 font-mono-num text-lg font-bold">
+                  {selectedDriver.overallSlopeGol != null ? (
+                    <>
+                      {selectedDriver.overallSlopeGol < -0.05 ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700">
+                          <ArrowDownRight className="h-4 w-4" />
+                          {fmtRo(selectedDriver.overallSlopeGol, 2)}
+                        </span>
+                      ) : selectedDriver.overallSlopeGol > 0.05 ? (
+                        <span className="inline-flex items-center gap-1 text-red-700">
+                          <ArrowUpRight className="h-4 w-4" />
+                          +{fmtRo(selectedDriver.overallSlopeGol, 2)}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-slate-700">
+                          <Minus className="h-4 w-4" />
+                          {fmtRo(selectedDriver.overallSlopeGol, 2)}
+                        </span>
+                      )}
+                      <span className="text-xs font-normal text-slate-500">L/100</span>
+                    </>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {selectedDriver.activeMonthsCount > 1
+                    ? `Prima vs. ultima lună (${selectedDriver.activeMonthsCount} luni)`
+                    : 'O singură lună activă'}
+                </div>
+              </div>
+
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium text-slate-500">Activitate Totală GITS</div>
+                <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900">
+                  {selectedDriver.totalKm.toLocaleString('ro-RO')}{' '}
+                  <span className="text-xs font-normal text-slate-500">km</span>
+                </div>
+                <div className="text-[11px] font-mono-num text-slate-500">
+                  {selectedDriver.totalTrips} curse · {selectedDriver.dept}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={selectedChartData}
+                    margin={{ top: 10, right: 16, left: -10, bottom: 2 }}
+                  >
+                    <defs>
+                      <linearGradient id="driverGolGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0284c7" stopOpacity={0.22} />
+                        <stop offset="95%" stopColor="#0284c7" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="shortLabel"
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      tickLine={false}
+                      axisLine={{ stroke: '#cbd5e1' }}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      tickLine={false}
+                      axisLine={false}
+                      domain={[
+                        (dataMin: number) => Math.max(0, Math.floor(dataMin - 2)),
+                        (dataMax: number) => Math.ceil(dataMax + 2),
+                      ]}
+                      tickFormatter={(v: number) => `${v} L`}
+                    />
+                    <Tooltip content={<SelectedDriverTooltip />} />
+                    <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                    <Area
+                      type="monotone"
+                      dataKey="avgGol"
+                      name="Consum Gol (L/100)"
+                      stroke="#0284c7"
+                      strokeWidth={2.5}
+                      fill="url(#driverGolGrad)"
+                      dot={{ r: 4, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 1.5 }}
+                      activeDot={{ r: 6, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
+                      connectNulls
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="avgPlin"
+                      name="Consum Plin (L/100)"
+                      stroke="#334155"
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: '#334155' }}
+                      connectNulls
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="avgNormat"
+                      name="Consum Normat (L/100)"
+                      stroke="#059669"
+                      strokeWidth={2}
+                      strokeDasharray="5 4"
+                      dot={{ r: 3, fill: '#059669' }}
+                      connectNulls
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="p-8 text-center text-xs text-slate-500">
+            Niciun șofer nu corespunde filtrelor curente.
+          </div>
+        )}
+      </section>
+
+      {/* Focal Anchor 2: Multi-Driver Month-by-Month Comparison */}
+      <section
+        ref={multiCardRef}
+        data-pdf-block="true"
+        className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+      >
+        <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-slate-600 shrink-0" />
+            <div>
+              <h3 className="font-display text-sm font-bold text-slate-900">
+                Comparație Multi-Șofer ({comparedDrivers.length}/6 selectați)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Compară până la 6 șoferi pe același grafic lunar · bifează sau debifează șoferi din tabelul de mai jos
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as CompareMetric)}
+              aria-label="Metrică comparație șoferi"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:bg-white focus:outline-none"
+            >
+              {(Object.keys(METRIC_LABELS) as CompareMetric[]).map((k) => (
+                <option key={k} value={k}>
+                  {METRIC_LABELS[k]}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => applyPreset('top_km')}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Top 5 KM
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('best_save')}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-emerald-700 hover:bg-emerald-50/50"
+            >
+              Top 5 Economie
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('worst_over')}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-red-700 hover:bg-red-50/50"
+            >
+              Top 5 Depășire
+            </button>
+            <button
+              type="button"
+              data-pdf-hide="true"
+              onClick={async () => {
+                if (!multiCardRef.current || exportingPdf) return;
+                setExportingPdf('multi');
+                try {
+                  await exportSingleElementToPdf({
+                    element: multiCardRef.current,
+                    title: `Comparatie Multi-Sofer — ${METRIC_LABELS[metric]}`,
+                    subtitle: `${comparedDrivers.map((d) => d.displayName).join(', ')}`,
+                    filename: `Comparatie_Soferi_${new Date().toISOString().slice(0, 10)}.pdf`,
+                  });
+                } finally {
+                  setExportingPdf(null);
+                }
+              }}
+              disabled={exportingPdf !== null || comparedDrivers.length === 0}
+              title="Exportă graficul comparație multi-șofer ca PDF"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <FileText className="h-3 w-3 text-red-700" />
+              <span>{exportingPdf === 'multi' ? '...' : 'PDF'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Selected Drivers Strip */}
+        {comparedDrivers.length > 0 && (
+          <div className="border-b border-slate-100 bg-slate-50/50 px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            {comparedDrivers.map((drv, idx) => (
+              <button
+                key={drv.driverKey}
+                type="button"
+                onClick={() => toggleCompareDriver(drv.driverKey)}
+                className="inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-950 transition-colors"
+                title="Click pentru a scoate din grafic"
+              >
+                <span
+                  className="h-2.5 w-2.5 rounded-xs shrink-0"
+                  style={{ backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length] }}
+                />
+                <span className="font-medium">{drv.displayName}</span>
+                <X className="h-3 w-3 text-slate-400" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="p-4">
+          {comparedDrivers.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              Selectează cel puțin un șofer din tabelul de mai jos pentru a vedea comparația grafică.
+            </div>
+          ) : (
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={multiChartData}
+                  margin={{ top: 10, right: 16, left: -8, bottom: 2 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v: number) =>
+                      metric === 'totalKm' ? `${v.toLocaleString('ro-RO')}` : `${v} L`
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => {
+                      const num = typeof value === 'number' ? value : Number(value);
+                      if (!Number.isFinite(num)) return ['—', String(name)];
+                      const formatted =
+                        metric === 'totalKm'
+                          ? `${Math.round(num).toLocaleString('ro-RO')} km`
+                          : `${num > 0 && metric === 'diffFromNorm' ? '+' : ''}${fmtRo(num, 2)} L/100`;
+                      return [formatted, String(name)];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                  {comparedDrivers.map((drv, idx) => (
+                    <Line
+                      key={drv.driverKey}
+                      type="monotone"
+                      dataKey={drv.driverKey}
+                      name={drv.displayName}
+                      stroke={SERIES_COLORS[idx % SERIES_COLORS.length]}
+                      strokeWidth={2.25}
+                      dot={{ r: 3.5 }}
+                      activeDot={{ r: 5.5 }}
+                      connectNulls
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Month-over-Month Matrix Table */}
+      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-sm font-bold text-slate-900">
+              Tabel Evoluție Lunară pe Șoferi (Consum Gol GITS &amp; Variație)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Apasă pe numele șoferului pentru graficul detaliat · bifează în stânga pentru comparația multi-șofer
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono-num text-[11px] text-slate-500">
+              {filteredDrivers.length} șoferi afișați
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                exportDriverEvolutionTableToPdf(filteredDrivers, months, deptFilter)
+              }
+              disabled={filteredDrivers.length === 0}
+              title="Exportă tabelul evoluției pe luni ca PDF"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <FileText className="h-3 w-3 text-red-700" />
+              <span>PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <DualScrollContainer maxHeightClass="max-h-[62vh]">
+          <table className="w-max min-w-full border-separate border-spacing-0 text-left text-xs">
+            <thead className="sticky top-0 z-30 bg-slate-100 text-slate-800">
+              <tr>
+                <th className="sticky left-0 z-40 w-10 border-b border-r border-slate-200 bg-slate-100 px-2.5 py-2.5 text-center font-semibold">
+                  Cmp
+                </th>
+                <th className="sticky left-10 z-40 min-w-[190px] border-b border-r border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap">
+                  Șofer
+                </th>
+                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap">
+                  Dept.
+                </th>
+                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
+                  KM Total
+                </th>
+                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
+                  Medie Gol
+                </th>
+                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
+                  Normat
+                </th>
+                <th className="border-b border-r border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
+                  Evoluție
+                </th>
+                {months.map((m) => (
+                  <th
+                    key={m.monthKey}
+                    className="min-w-[104px] border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap"
+                  >
+                    {m.shortLabel}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredDrivers.map((drv) => {
+                const isFocused = selectedDriver?.driverKey === drv.driverKey;
+                const compareIdx = compareKeys.indexOf(drv.driverKey);
+                const isCompared = compareIdx >= 0;
+
+                return (
+                  <tr
+                    key={drv.driverKey}
+                    className={`group transition-colors ${
+                      isFocused ? 'bg-sky-50/70' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <td
+                      className={`sticky left-0 z-20 w-10 border-b border-r border-slate-100 px-2.5 py-2 text-center ${
+                        isFocused ? 'bg-sky-50' : 'bg-white group-hover:bg-slate-50'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleCompareDriver(drv.driverKey)}
+                        aria-label={`Compară ${drv.displayName}`}
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold transition-colors ${
+                          isCompared
+                            ? 'border-transparent text-white'
+                            : 'border-slate-300 bg-white text-transparent hover:border-slate-500'
+                        }`}
+                        style={
+                          isCompared
+                            ? {
+                                backgroundColor:
+                                  SERIES_COLORS[compareIdx % SERIES_COLORS.length],
+                              }
+                            : undefined
+                        }
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                    </td>
+
+                    <td
+                      className={`sticky left-10 z-20 border-b border-r border-slate-100 px-3 py-2 ${
+                        isFocused ? 'bg-sky-50' : 'bg-white group-hover:bg-slate-50'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDriverKey(drv.driverKey)}
+                        className={`text-left font-semibold hover:underline truncate max-w-[180px] block ${
+                          isFocused ? 'text-sky-900' : 'text-slate-900'
+                        }`}
+                      >
+                        {drv.displayName}
+                      </button>
+                      {drv.isLiquidated && (
+                        <span className="text-[10px] text-slate-400">Lichidat</span>
+                      )}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-3 py-2 text-slate-600 whitespace-nowrap">
+                      {drv.dept}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                      {drv.totalKm.toLocaleString('ro-RO')}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                      {fmtRo(drv.overallAvgGol, 2)}
+                    </td>
+
+                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap">
+                      {fmtRo(drv.overallAvgNormat, 2)}
+                    </td>
+
+                    <td className="border-b border-r border-slate-100 px-3 py-2 text-right font-mono-num font-semibold whitespace-nowrap">
+                      {drv.overallSlopeGol != null ? (
+                        <span
+                          className={
+                            drv.overallSlopeGol < -0.05
+                              ? 'text-emerald-700'
+                              : drv.overallSlopeGol > 0.05
+                                ? 'text-red-700'
+                                : 'text-slate-600'
+                          }
+                        >
+                          {drv.overallSlopeGol > 0
+                            ? `+${fmtRo(drv.overallSlopeGol, 2)}`
+                            : fmtRo(drv.overallSlopeGol, 2)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+
+                    {months.map((m) => {
+                      const pt = drv.monthsMap[m.monthKey];
+                      if (!pt || pt.avgGol == null) {
+                        return (
+                          <td
+                            key={m.monthKey}
+                            className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-300"
+                          >
+                            —
+                          </td>
+                        );
+                      }
+                      const d = pt.deltaGolPrev;
+                      return (
+                        <td
+                          key={m.monthKey}
+                          className="border-b border-slate-100 px-3 py-2 text-right font-mono-num whitespace-nowrap"
+                        >
+                          <div className="font-semibold text-slate-900">
+                            {fmtRo(pt.avgGol, 2)}
+                          </div>
+                          {d != null && (
+                            <div
+                              className={`text-[10px] ${
+                                d < -0.05
+                                  ? 'text-emerald-700'
+                                  : d > 0.05
+                                    ? 'text-red-700'
+                                    : 'text-slate-400'
+                              }`}
+                            >
+                              {d > 0 ? `+${fmtRo(d, 2)}` : fmtRo(d, 2)}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </DualScrollContainer>
+      </section>
+    </div>
+  );
+};

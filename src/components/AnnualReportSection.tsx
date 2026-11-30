@@ -1,0 +1,472 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Area,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { CalendarRange, FileText } from 'lucide-react';
+import { AnnualMonthPoint, AppStorageState } from '../types/fleet';
+import {
+  computeAnnualReport,
+  fmtRo,
+  getAvailableGitsYears,
+} from '../utils/fleetEngine';
+import { exportSingleElementToPdf } from '../utils/pdfExport';
+
+interface AnnualReportSectionProps {
+  state: AppStorageState;
+  comunitateMinDays: number;
+}
+
+const DEPT_COLOR_MAP: Record<string, { stroke: string; text: string }> = {
+  EXTERN: { stroke: '#0284c7', text: 'text-sky-700' },
+  INTERN: { stroke: '#d97706', text: 'text-amber-700' },
+  COMUNITATE: { stroke: '#059669', text: 'text-emerald-700' },
+};
+
+const CUSTOM_PALETTE = [
+  { stroke: '#7c3aed', text: 'text-violet-700' },
+  { stroke: '#0d9488', text: 'text-teal-700' },
+  { stroke: '#db2777', text: 'text-pink-700' },
+  { stroke: '#4f46e5', text: 'text-indigo-700' },
+  { stroke: '#ea580c', text: 'text-orange-700' },
+];
+
+function getDeptStyle(dept: string, index: number) {
+  if (DEPT_COLOR_MAP[dept]) return DEPT_COLOR_MAP[dept];
+  return CUSTOM_PALETTE[index % CUSTOM_PALETTE.length];
+}
+
+const CumulativeTooltip: React.FC<{
+  active?: boolean;
+  payload?: { payload?: AnnualMonthPoint }[];
+  departments: string[];
+}> = ({ active, payload, departments }) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const pt = payload[0]?.payload;
+  if (!pt) return null;
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs space-y-1.5 min-w-[230px]">
+      <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
+        {pt.label} (Cumulativ An)
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-600">KM cumulați total:</span>
+        <span className="font-mono-num font-bold text-slate-900">
+          {pt.cumKmTotal.toLocaleString('ro-RO')} km
+        </span>
+      </div>
+      {departments.map((d, idx) => {
+        const kmVal = pt.cumKmByDept?.[d] ?? 0;
+        const style = getDeptStyle(d, idx);
+        return (
+          <div key={d} className="flex items-center justify-between gap-3">
+            <span className={style.text}>{d} cumulat:</span>
+            <span className="font-mono-num font-semibold text-slate-900">
+              {kmVal.toLocaleString('ro-RO')} km
+            </span>
+          </div>
+        );
+      })}
+      <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
+        <span className="text-slate-600">Litri cumulați:</span>
+        <span className="font-mono-num font-semibold text-slate-800">
+          {pt.cumLitriTotal.toLocaleString('ro-RO')} L
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-slate-600">Medie Gol cumulativă:</span>
+        <span className="font-mono-num font-bold text-slate-900">
+          {pt.cumAvgGolTotal != null ? `${fmtRo(pt.cumAvgGolTotal, 2)} L/100` : '—'}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
+  state,
+  comunitateMinDays,
+}) => {
+  const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
+  const currentCalendarYear = new Date().getFullYear();
+
+  const [selectedYear, setSelectedYear] = useState<number>(() =>
+    availableYears.includes(currentCalendarYear)
+      ? currentCalendarYear
+      : availableYears[0] || currentCalendarYear
+  );
+  const [exportingKey, setExportingKey] = useState<'full' | 'chart1' | 'chart2' | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const chart1Ref = useRef<HTMLDivElement>(null);
+  const chart2Ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (availableYears.length === 0) return;
+    if (!availableYears.includes(selectedYear)) {
+      setSelectedYear(
+        availableYears.includes(currentCalendarYear)
+          ? currentCalendarYear
+          : availableYears[0]
+      );
+    }
+  }, [availableYears, selectedYear, currentCalendarYear]);
+
+  const report = useMemo(
+    () => computeAnnualReport(state, selectedYear, comunitateMinDays),
+    [state, selectedYear, comunitateMinDays]
+  );
+
+  if (availableYears.length === 0 || report.months.length === 0) {
+    return null;
+  }
+
+  const ext = report.byDept.EXTERN;
+  const intl = report.byDept.INTERN;
+
+  const internVsExternDiff =
+    intl?.avgGol != null && ext?.avgGol != null ? intl.avgGol - ext.avgGol : null;
+
+  const handleExport = async (
+    key: 'full' | 'chart1' | 'chart2',
+    el: HTMLElement | null,
+    title: string,
+    filename: string
+  ) => {
+    if (!el || exportingKey) return;
+    setExportingKey(key);
+    try {
+      await exportSingleElementToPdf({
+        element: el,
+        title,
+        subtitle: `Anul ${report.year} · ${report.months.length} luni · ${report.totalTrips.toLocaleString('ro-RO')} curse GITS`,
+        filename,
+      });
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      data-pdf-block="true"
+      className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+    >
+      {/* Header */}
+      <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <CalendarRange className="h-4 w-4 text-slate-600 shrink-0" />
+          <div>
+            <h3 className="font-display text-sm font-bold text-slate-900">
+              Raport Anual — Cumulat {report.year} &amp; Comparație Flote
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Agregare pe întreg anul {report.year} ({report.months.length}{' '}
+              {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse GITS · Comunitate &gt; {comunitateMinDays} zile)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {internVsExternDiff != null && (
+            <span className="text-[11px] font-mono-num text-slate-600 hidden md:inline">
+              Intern vs. Extern Gol:{' '}
+              <span
+                className={`font-semibold ${
+                  internVsExternDiff > 0 ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {internVsExternDiff > 0 ? `+${fmtRo(internVsExternDiff, 2)}` : fmtRo(internVsExternDiff, 2)} L/100
+              </span>
+            </span>
+          )}
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            aria-label="Selectează anul pentru Raport Anual"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+          >
+            {availableYears.map((y) => (
+              <option key={y} value={y}>
+                Anul {y}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            data-pdf-hide="true"
+            onClick={() =>
+              void handleExport(
+                'full',
+                sectionRef.current,
+                `Raport Anual ${report.year} — Comparatie Flote & Trend Cumulativ`,
+                `Raport_Anual_${report.year}.pdf`
+              )
+            }
+            disabled={exportingKey !== null}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>{exportingKey === 'full' ? 'Se generează...' : 'Export PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Annual Fleet Comparison Strip */}
+      <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-200 border-b border-slate-200 bg-slate-50/40">
+        <div className="p-4 space-y-1">
+          <div className="text-[11px] font-semibold text-slate-500">
+            Total Flotă ({report.year})
+          </div>
+          <div className="font-mono-num text-lg font-bold text-slate-900">
+            {report.totalKm.toLocaleString('ro-RO')}{' '}
+            <span className="text-xs font-normal text-slate-500">km</span>
+          </div>
+          <div className="text-[11px] font-mono-num text-slate-600">
+            {report.totalLitri.toLocaleString('ro-RO')} L · {report.truckCount} cam ·{' '}
+            {report.driverCount} șof
+          </div>
+          <div className="text-[11px] font-mono-num text-slate-700">
+            Plin {fmtRo(report.avgPlin, 2)} / Gol{' '}
+            <span className="font-bold text-slate-900">{fmtRo(report.avgGol, 2)}</span> L/100
+          </div>
+        </div>
+
+        {report.departments.map((d, idx) => {
+          const data = report.byDept[d];
+          if (!data) return null;
+          const style = getDeptStyle(d, idx);
+          return (
+            <div key={d} className="p-4 space-y-1 border-t lg:border-t-0 border-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-bold ${style.text}`}>
+                  {d === 'COMUNITATE' ? 'COMUNITATE' : `Flotă ${d}`}
+                </span>
+                <span className="font-mono-num text-[11px] text-slate-500">
+                  {report.totalKm > 0
+                    ? `${fmtRo((data.km / report.totalKm) * 100, 1)}% km`
+                    : '0%'}
+                </span>
+              </div>
+              <div className="font-mono-num text-lg font-bold text-slate-900">
+                {data.km.toLocaleString('ro-RO')}{' '}
+                <span className="text-xs font-normal text-slate-500">km</span>
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-600">
+                {data.litri.toLocaleString('ro-RO')} L · {data.truckCount} cam ·{' '}
+                {data.driverCount} șof
+              </div>
+              <div className="text-[11px] font-mono-num text-slate-700">
+                Gol <span className="font-bold text-slate-900">{fmtRo(data.avgGol, 2)}</span> · Plin{' '}
+                {fmtRo(data.avgPlin, 2)}
+                {data.diffFromNorm != null && (
+                  <span
+                    className={`ml-1.5 font-semibold ${
+                      data.diffFromNorm <= 0 ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    ({data.diffFromNorm > 0 ? `+${fmtRo(data.diffFromNorm, 2)}` : fmtRo(data.diffFromNorm, 2)} vs norm.)
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Dual Recharts Annual Cumulative Trend Section */}
+      <div className="p-4 grid grid-cols-1 gap-5 xl:grid-cols-2">
+        {/* Chart 1: Cumulative Annual Kilometers by Fleet + Cumulative Gol Avg */}
+        <div ref={chart1Ref} className="rounded-lg bg-white">
+          <div className="mb-2 flex items-start justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">
+                Trend Cumulativ Anual — Kilometraj &amp; Consum Mediu Cumulativ
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Evoluția cumulativă a kilometrilor pe flote (stânga) și media cumulată a consumului Gol L/100 (dreapta)
+              </p>
+            </div>
+            <button
+              type="button"
+              data-pdf-hide="true"
+              onClick={() =>
+                void handleExport(
+                  'chart1',
+                  chart1Ref.current,
+                  `Trend Cumulativ Anual ${report.year} — Kilometraj & Consum Gol`,
+                  `Raport_Anual_${report.year}_Trend_KM.pdf`
+                )
+              }
+              disabled={exportingKey !== null}
+              title="Exportă acest grafic ca PDF"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+            >
+              <FileText className="h-3 w-3 text-red-700" />
+              <span>{exportingKey === 'chart1' ? '...' : 'PDF'}</span>
+            </button>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={report.months}
+                margin={{ top: 8, right: 12, left: 0, bottom: 2 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="shortLabel"
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                />
+                <YAxis
+                  yAxisId="km"
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v: number) =>
+                    v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`
+                  }
+                />
+                <YAxis
+                  yAxisId="cons"
+                  orientation="right"
+                  tick={{ fontSize: 11, fill: '#334155' }}
+                  tickLine={false}
+                  axisLine={false}
+                  domain={[
+                    (dataMin: number) => Math.max(0, Math.floor(dataMin - 2)),
+                    (dataMax: number) => Math.ceil(dataMax + 2),
+                  ]}
+                  tickFormatter={(v: number) => `${v} L`}
+                />
+                <Tooltip content={<CumulativeTooltip departments={report.departments} />} />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                {report.departments.map((d, idx) => {
+                  const style = getDeptStyle(d, idx);
+                  return (
+                    <Area
+                      key={d}
+                      yAxisId="km"
+                      type="monotone"
+                      dataKey={`cumKmByDept.${d}`}
+                      name={`KM Cumulat ${d}`}
+                      stackId="km"
+                      stroke={style.stroke}
+                      fill={style.stroke}
+                      fillOpacity={0.22}
+                    />
+                  );
+                })}
+                <Line
+                  yAxisId="cons"
+                  type="monotone"
+                  dataKey="cumAvgGolTotal"
+                  name="Medie Cumulată Gol (L/100)"
+                  stroke="#0f172a"
+                  strokeWidth={2.5}
+                  dot={{ r: 3.5, fill: '#0f172a' }}
+                  connectNulls
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Chart 2: Cumulative Fuel Trend per Department */}
+        <div ref={chart2Ref} className="rounded-lg bg-white">
+          <div className="mb-2 flex items-start justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">
+                Comparație Cumulativă Consum Gol — {report.departments.join(' vs. ')}
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Evoluția cumulată a consumului mediu Gol (L/100 km) de la începutul anului {report.year}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-pdf-hide="true"
+              onClick={() =>
+                void handleExport(
+                  'chart2',
+                  chart2Ref.current,
+                  `Comparatie Cumulativa Consum Gol ${report.year}`,
+                  `Raport_Anual_${report.year}_Comparatie_Flote.pdf`
+                )
+              }
+              disabled={exportingKey !== null}
+              title="Exportă acest grafic ca PDF"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+            >
+              <FileText className="h-3 w-3 text-red-700" />
+              <span>{exportingKey === 'chart2' ? '...' : 'PDF'}</span>
+            </button>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={report.months}
+                margin={{ top: 8, right: 16, left: -8, bottom: 2 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="shortLabel"
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={false}
+                  domain={[
+                    (dataMin: number) => Math.max(0, Math.floor(dataMin - 2)),
+                    (dataMax: number) => Math.ceil(dataMax + 2),
+                  ]}
+                  tickFormatter={(v: number) => `${v} L`}
+                />
+                <Tooltip
+                  formatter={(value: unknown, name: unknown) => {
+                    const num = typeof value === 'number' ? value : Number(value);
+                    return [
+                      Number.isFinite(num) ? `${fmtRo(num, 2)} L/100` : '—',
+                      String(name),
+                    ];
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                {report.departments.map((d, idx) => {
+                  const style = getDeptStyle(d, idx);
+                  return (
+                    <Line
+                      key={d}
+                      type="monotone"
+                      dataKey={`cumAvgGolByDept.${d}`}
+                      name={`${d} (Gol cumulat)`}
+                      stroke={style.stroke}
+                      strokeWidth={d === 'COMUNITATE' ? 2 : 2.5}
+                      strokeDasharray={d === 'COMUNITATE' ? '5 4' : undefined}
+                      dot={{ r: 3.5, fill: style.stroke }}
+                      connectNulls
+                    />
+                  );
+                })}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

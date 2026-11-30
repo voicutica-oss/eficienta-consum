@@ -1,0 +1,1765 @@
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import {
+  AnalysisSettings,
+  AppStorageState,
+  FleetTruckMeta,
+  GitsRecord,
+  NormRulesConfig,
+  PendingImportState,
+  PendingImportTarget,
+  SecuritySettings,
+  SheetTab,
+} from './types/fleet';
+import {
+  applyNormRulesToFleet,
+  computeAllVolvoRows,
+  computeAnaliza2Pairs,
+  computeAnalizaSummary,
+  computeDriverMonthlyEvolution,
+  computeMonthlyConsumptionTrend,
+  computeMonthlyTruckBreakdown,
+  computeValidationIssues,
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_NORM_RULES,
+  DEFAULT_SECURITY_SETTINGS,
+  DEFAULT_SETTINGS,
+  fetchDefaultGitsCsv,
+  filterExcludedSoldTrucks,
+  filterStateByMonth,
+  getAllDepartments,
+  getAvailableGitsMonths,
+  getDemoStorageState,
+  importWorkbookMulti,
+  inspectWorkbookImport,
+  loadStorageState,
+  norm,
+  normalizeDeptName,
+  parseNum,
+  resolveAutoNormForTruck,
+  saveStorageState,
+  SECURITY_SETTINGS_KEY,
+  SETTINGS_STORAGE_KEY,
+} from './utils/fleetEngine';
+import {
+  appendDashboardStatusTableToDoc,
+  appendDriverEvolutionTableToDoc,
+  exportAnaliza2ToExcel,
+  exportAnaliza2ToPdf,
+  exportAnalizaToExcel,
+  exportAnalizaToPdf,
+  exportBothAnalysesToExcel,
+  exportCamioaneToPdf,
+  exportGitsToExcel,
+  exportGitsToPdf,
+  exportSoferiToPdf,
+  exportVolvo49ToExcel,
+  exportVolvo49ToPdf,
+} from './utils/exporters';
+import {
+  collectPdfBlocks,
+  exportDomSectionsToPdf,
+  exportSingleElementToPdf,
+} from './utils/pdfExport';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { DashboardView } from './components/DashboardView';
+import { DriverEvolutionView } from './components/DriverEvolutionView';
+import { AnalizaSummaryView } from './components/AnalizaSummaryView';
+import { Analiza2RankingsView } from './components/Analiza2RankingsView';
+import { Volvo49View } from './components/Volvo49View';
+import { GitsTableView } from './components/GitsTableView';
+import { CamioaneView } from './components/CamioaneView';
+import { SoferiView } from './components/SoferiView';
+import { ImportCenterView } from './components/ImportCenterView';
+import { AuthLockModal } from './components/AuthLockModal';
+import { SecuritySettingsModal } from './components/SecuritySettingsModal';
+import { STORAGE_KEY } from './utils/fleetEngine';
+import {
+  AutoBackupMeta,
+  clearStateFromIdb,
+  getAutoBackupMetaFromIdb,
+  hasSubstantialData,
+  loadLatestAutoBackupFromIdb,
+  loadStateFromIdb,
+  saveAutoBackupToIdb,
+  saveStateToIdb,
+} from './utils/idbStorage';
+import { getStoredPcFolderHandle, saveRealDataToPcFolder } from './utils/pcFolderSync';
+
+const HIDE_CHARTS_KEY = 'consumflota_hide_charts_v1';
+
+function loadAnalysisSettings(): AnalysisSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AnalysisSettings>;
+    return {
+      tonnageCoeff:
+        typeof parsed.tonnageCoeff === 'number' && !Number.isNaN(parsed.tonnageCoeff)
+          ? parsed.tonnageCoeff
+          : DEFAULT_SETTINGS.tonnageCoeff,
+      overLimitThreshold:
+        typeof parsed.overLimitThreshold === 'number' && !Number.isNaN(parsed.overLimitThreshold)
+          ? parsed.overLimitThreshold
+          : DEFAULT_SETTINGS.overLimitThreshold,
+      minKmScor:
+        typeof parsed.minKmScor === 'number' && !Number.isNaN(parsed.minKmScor)
+          ? parsed.minKmScor
+          : DEFAULT_SETTINGS.minKmScor,
+      minKmAnaliza2:
+        typeof parsed.minKmAnaliza2 === 'number' && !Number.isNaN(parsed.minKmAnaliza2)
+          ? parsed.minKmAnaliza2
+          : DEFAULT_SETTINGS.minKmAnaliza2,
+      comunitateMinDays:
+        typeof parsed.comunitateMinDays === 'number' && !Number.isNaN(parsed.comunitateMinDays)
+          ? parsed.comunitateMinDays
+          : DEFAULT_SETTINGS.comunitateMinDays,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function loadSecuritySettings(): SecuritySettings {
+  try {
+    const raw = localStorage.getItem(SECURITY_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SECURITY_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<SecuritySettings>;
+    return {
+      pin:
+        typeof parsed.pin === 'string' && parsed.pin.trim().length >= 4
+          ? parsed.pin
+          : DEFAULT_SECURITY_SETTINGS.pin,
+      twoFactorCode:
+        typeof parsed.twoFactorCode === 'string' && parsed.twoFactorCode.trim().length >= 4
+          ? parsed.twoFactorCode
+          : DEFAULT_SECURITY_SETTINGS.twoFactorCode,
+      totpSecret:
+        typeof parsed.totpSecret === 'string' && parsed.totpSecret.trim().length >= 8
+          ? parsed.totpSecret
+          : DEFAULT_SECURITY_SETTINGS.totpSecret,
+      totpEnabled:
+        typeof parsed.totpEnabled === 'boolean'
+          ? parsed.totpEnabled
+          : DEFAULT_SECURITY_SETTINGS.totpEnabled,
+      lockEnabled:
+        typeof parsed.lockEnabled === 'boolean'
+          ? parsed.lockEnabled
+          : DEFAULT_SECURITY_SETTINGS.lockEnabled,
+      autoLockMinutes:
+        typeof parsed.autoLockMinutes === 'number' && !Number.isNaN(parsed.autoLockMinutes)
+          ? parsed.autoLockMinutes
+          : DEFAULT_SECURITY_SETTINGS.autoLockMinutes,
+      privacyModeActive:
+        typeof parsed.privacyModeActive === 'boolean'
+          ? parsed.privacyModeActive
+          : DEFAULT_SECURITY_SETTINGS.privacyModeActive,
+    };
+  } catch {
+    return DEFAULT_SECURITY_SETTINGS;
+  }
+}
+
+function loadHideCharts(): boolean {
+  try {
+    return localStorage.getItem(HIDE_CHARTS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export default function App() {
+  const initialLoad = useMemo(() => loadStorageState(), []);
+  const initialSecurity = useMemo(() => loadSecuritySettings(), []);
+
+  const [state, setState] = useState<AppStorageState>(initialLoad.state);
+  const [settings, setSettings] = useState<AnalysisSettings>(() => loadAnalysisSettings());
+  const [security, setSecurity] = useState<SecuritySettings>(initialSecurity);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(!initialSecurity.lockEnabled);
+  const [isLocked, setIsLocked] = useState<boolean>(initialSecurity.lockEnabled);
+  const [canCancelLockToDemo, setCanCancelLockToDemo] = useState<boolean>(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState<boolean>(false);
+
+  const [hideCharts, setHideCharts] = useState<boolean>(() => loadHideCharts());
+  const [activeTab, setActiveTab] = useState<SheetTab>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [analiza2DeptFilter, setAnaliza2DeptFilter] = useState<string>('EXTERN');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+
+  const isEffectiveDemo = !isAuthenticated || security.privacyModeActive;
+  const demoState = useMemo(() => getDemoStorageState(), []);
+  const activeState = useMemo(
+    () => (isEffectiveDemo ? demoState : state),
+    [isEffectiveDemo, demoState, state]
+  );
+  const calcState = useMemo(
+    () => filterExcludedSoldTrucks(activeState),
+    [activeState]
+  );
+  const allDepartments = useMemo(
+    () => getAllDepartments(activeState),
+    [activeState]
+  );
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
+  const [messages, setMessages] = useState({ g: '', v: '', c: '', s: '' });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [loadingInitial, setLoadingInitial] = useState(false);
+  const [exportingGlobalPdf, setExportingGlobalPdf] = useState(false);
+  const [idbChecked, setIdbChecked] = useState(false);
+  const [autoBackupMeta, setAutoBackupMeta] = useState<AutoBackupMeta | null>(null);
+  const [pcFolderHandle, setPcFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
+
+  const mainContentRef = useRef<HTMLDivElement>(null);
+  const latestStateRef = useRef<AppStorageState>(state);
+  latestStateRef.current = state;
+  const pcFolderHandleRef = useRef<FileSystemDirectoryHandle | null>(pcFolderHandle);
+  pcFolderHandleRef.current = pcFolderHandle;
+  const pinRef = useRef<string>(security.pin);
+  pinRef.current = security.pin;
+  const dirtySaveRef = useRef(false);
+  const fetchedInitialRef = useRef(false);
+
+  const navBackStateRef = useRef({
+    isLocked,
+    securityModalOpen,
+    mobileMenuOpen,
+    hasPendingImport: Boolean(pendingImport),
+    activeTab,
+  });
+  navBackStateRef.current = {
+    isLocked,
+    securityModalOpen,
+    mobileMenuOpen,
+    hasPendingImport: Boolean(pendingImport),
+    activeTab,
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      const cur = navBackStateRef.current;
+      if (cur.securityModalOpen) {
+        setSecurityModalOpen(false);
+        return;
+      }
+      if (cur.hasPendingImport) {
+        setPendingImport(null);
+        return;
+      }
+      if (cur.mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (!cur.isLocked && cur.activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return;
+      }
+      void CapacitorApp.exitApp();
+    });
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, []);
+
+  const persistStateNow = useCallback((snapshot: AppStorageState) => {
+    const okLs = saveStorageState(snapshot);
+    void saveStateToIdb(snapshot).then((okIdb) => {
+      if (!okLs && !okIdb) {
+        setMessages((m) => ({ ...m, v: 'Memoria dispozitivului este plină.' }));
+      }
+    });
+    // Also mirror silently to PC Folder if connected with permission
+    if (pcFolderHandleRef.current && hasSubstantialData(snapshot)) {
+      void saveRealDataToPcFolder(
+        pcFolderHandleRef.current,
+        snapshot,
+        pinRef.current,
+        false
+      ).catch(() => {
+        // Silent if permission needs user gesture later
+      });
+    }
+  }, []);
+
+  // Hydrate from IndexedDB (and auto-backup fallback) on startup if localStorage was empty/cleared or exceeded 5MB
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadStateFromIdb(), loadLatestAutoBackupFromIdb(), getAutoBackupMetaFromIdb(), getStoredPcFolderHandle()])
+      .then(([idbState, autoBackupState, meta, storedHandle]) => {
+        if (cancelled) return;
+        if (meta) setAutoBackupMeta(meta);
+        if (storedHandle) setPcFolderHandle(storedHandle);
+
+        const candidate = hasSubstantialData(idbState)
+          ? idbState
+          : hasSubstantialData(autoBackupState)
+            ? autoBackupState
+            : null;
+
+        if (candidate) {
+          const lsCount =
+            initialLoad.state.gits.length +
+            initialLoad.state.volvo.length +
+            Object.keys(initialLoad.state.fleet).length;
+          const idbCount =
+            candidate.gits.length +
+            candidate.volvo.length +
+            Object.keys(candidate.fleet).length;
+          if (!hasSubstantialData(initialLoad.state) || idbCount > lsCount) {
+            setState(candidate);
+            latestStateRef.current = candidate;
+            saveStorageState(candidate);
+            void saveStateToIdb(candidate);
+          }
+        } else if (hasSubstantialData(initialLoad.state)) {
+          void saveStateToIdb(initialLoad.state);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIdbChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialLoad.state]);
+
+  // Debounced background localStorage + IndexedDB persistence so add/delete actions are instantaneous
+  useEffect(() => {
+    if (!dirtySaveRef.current) return;
+    const t = setTimeout(() => {
+      dirtySaveRef.current = false;
+      persistStateNow(latestStateRef.current);
+    }, 180);
+    return () => clearTimeout(t);
+  }, [state, persistStateNow]);
+
+  // Auto-backup real data (never fictional demo data) to IndexedDB every 10 minutes
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      const real = latestStateRef.current;
+      if (!hasSubstantialData(real)) return;
+      void saveAutoBackupToIdb(real, 'interval_10m').then((meta) => {
+        if (meta) setAutoBackupMeta(meta);
+      });
+    }, 10 * 60 * 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  // Auto-backup real data on page close / tab hide / unload (never saves fictional demo data)
+  useEffect(() => {
+    const flushAndBackup = () => {
+      const real = latestStateRef.current;
+      if (dirtySaveRef.current) {
+        dirtySaveRef.current = false;
+        persistStateNow(real);
+      }
+      if (hasSubstantialData(real)) {
+        void saveStateToIdb(real);
+        void saveAutoBackupToIdb(real, 'page_unload');
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAndBackup();
+      }
+    };
+    window.addEventListener('beforeunload', flushAndBackup);
+    window.addEventListener('pagehide', flushAndBackup);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      flushAndBackup();
+      window.removeEventListener('beforeunload', flushAndBackup);
+      window.removeEventListener('pagehide', flushAndBackup);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [persistStateNow]);
+
+  const notify = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((curr) => (curr === msg ? null : curr));
+    }, 3800);
+  }, []);
+
+  // Auto-lock on inactivity when authenticated
+  useEffect(() => {
+    if (!isAuthenticated || isLocked || security.autoLockMinutes <= 0) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setIsAuthenticated(false);
+        setCanCancelLockToDemo(false);
+        setSecurityModalOpen(false);
+        setIsLocked(true);
+        notify('Aplicația a fost blocată automat pentru protejarea datelor.');
+      }, security.autoLockMinutes * 60_000);
+    };
+    resetTimer();
+    const events: (keyof WindowEventMap)[] = ['mousemove', 'keydown', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [isAuthenticated, isLocked, security.autoLockMinutes, notify]);
+
+  const handleUpdateSettings = useCallback((next: AnalysisSettings) => {
+    setSettings(next);
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const handleUpdateSecurity = useCallback((next: SecuritySettings) => {
+    setSecurity(next);
+    try {
+      localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const handleToggleHideCharts = useCallback(() => {
+    setHideCharts((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(HIDE_CHARTS_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const updateState = useCallback(
+    (updater: (prev: AppStorageState) => AppStorageState) => {
+      dirtySaveRef.current = true;
+      setState((prev) => updater(prev));
+    },
+    []
+  );
+
+  // Security gate: only preload default real CSV after 2-step authentication AND only if no imported/saved data exists
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !idbChecked ||
+      initialLoad.hadStoredKey ||
+      hasSubstantialData(latestStateRef.current) ||
+      fetchedInitialRef.current
+    ) {
+      return;
+    }
+    fetchedInitialRef.current = true;
+    setLoadingInitial(true);
+    let cancelled = false;
+    fetchDefaultGitsCsv()
+      .then((rows) => {
+        if (cancelled) return;
+        if (rows.length > 0) {
+          updateState((prev) => {
+            if (hasSubstantialData(prev)) return prev;
+            return { ...prev, gits: rows };
+          });
+          setMessages((m) => ({
+            ...m,
+            g: `Încărcate automat ${rows.length} curse inițiale din CSV.`,
+          }));
+        }
+      })
+      .catch(() => {
+        // Ignore if offline or CSV unavailable on first run
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInitial(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, idbChecked, initialLoad.hadStoredKey, updateState]);
+
+  const guardRealDataMutation = useCallback(() => {
+    if (!isEffectiveDemo) return true;
+    if (!isAuthenticated) {
+      notify('Mod Public (Date Fictive) activ. Autentifică-te în 2 pași pentru a edita datele reale.');
+      setCanCancelLockToDemo(true);
+      setIsLocked(true);
+    } else {
+      notify('Dezactivează „Mod Fictiv (Demo)” pentru a modifica sau importa date reale.');
+    }
+    return false;
+  }, [isEffectiveDemo, isAuthenticated, notify]);
+
+  const availableMonths = useMemo(
+    () => getAvailableGitsMonths(calcState.gits),
+    [calcState.gits]
+  );
+  const monthlyTrend = useMemo(
+    () => computeMonthlyConsumptionTrend(calcState.gits),
+    [calcState.gits]
+  );
+  const driverEvolution = useMemo(
+    () =>
+      activeTab === 'evolutie_soferi'
+        ? computeDriverMonthlyEvolution(calcState, settings.comunitateMinDays)
+        : { months: [], drivers: [] },
+    [activeTab, calcState, settings.comunitateMinDays]
+  );
+  const monthFilteredState = useMemo(
+    () => filterStateByMonth(calcState, selectedMonth),
+    [calcState, selectedMonth]
+  );
+
+  const computedVolvo = useMemo(
+    () =>
+      computeAllVolvoRows(
+        monthFilteredState,
+        settings.tonnageCoeff,
+        settings.minKmScor
+      ),
+    [monthFilteredState, settings.tonnageCoeff, settings.minKmScor]
+  );
+  const analizaRows = useMemo(
+    () => computeAnalizaSummary(computedVolvo, monthFilteredState, settings.comunitateMinDays),
+    [computedVolvo, monthFilteredState, settings.comunitateMinDays]
+  );
+  const analiza2Pairs = useMemo(
+    () =>
+      activeTab === 'analiza2'
+        ? computeAnaliza2Pairs(
+            computedVolvo,
+            analiza2DeptFilter,
+            settings.minKmAnaliza2,
+            calcState.liquidatedDrivers
+          )
+        : [],
+    [activeTab, computedVolvo, analiza2DeptFilter, settings.minKmAnaliza2, calcState.liquidatedDrivers]
+  );
+  const handleExportBoth = useCallback(() => {
+    const pairs =
+      analiza2Pairs.length > 0
+        ? analiza2Pairs
+        : computeAnaliza2Pairs(
+            computedVolvo,
+            analiza2DeptFilter,
+            settings.minKmAnaliza2,
+            calcState.liquidatedDrivers
+          );
+    exportBothAnalysesToExcel(analizaRows, pairs);
+  }, [
+    analiza2Pairs,
+    analizaRows,
+    computedVolvo,
+    analiza2DeptFilter,
+    settings.minKmAnaliza2,
+    calcState.liquidatedDrivers,
+  ]);
+
+  const handleExportCurrentPdf = useCallback(async () => {
+    if (exportingGlobalPdf) return;
+    setExportingGlobalPdf(true);
+    try {
+      const container = mainContentRef.current;
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const liq = activeState.liquidatedDrivers || {};
+
+      if (activeTab === 'dashboard') {
+        if (!container) return;
+        const blocks = collectPdfBlocks(container);
+        const activeRows = computedVolvo.filter((row) => !liq[norm(row.c.name)]);
+        await exportDomSectionsToPdf({
+          blocks,
+          title: 'Dashboard Flota — KPI, Grafice & Raport Anual',
+          subtitle: `Perioada: ${selectedMonth === 'ALL' ? 'Toate lunile' : selectedMonth} · Comunitate > ${settings.comunitateMinDays} zile`,
+          filename: `Dashboard_Flota_${dateStr}.pdf`,
+          afterBlocks: (doc) => {
+            appendDashboardStatusTableToDoc(
+              doc,
+              null,
+              activeRows,
+              settings.overLimitThreshold
+            );
+          },
+        });
+      } else if (activeTab === 'evolutie_soferi') {
+        if (!container) return;
+        const blocks = collectPdfBlocks(container);
+        const activeEvDrivers = driverEvolution.drivers.filter((d) => !d.isLiquidated);
+        await exportDomSectionsToPdf({
+          blocks,
+          title: 'Evolutie Soferi pe Luni — Grafice & Tabel',
+          subtitle: `${activeEvDrivers.length} soferi activi · ${driverEvolution.months.length} luni`,
+          filename: `Evolutie_Soferi_${dateStr}.pdf`,
+          afterBlocks: (doc) => {
+            appendDriverEvolutionTableToDoc(
+              doc,
+              null,
+              activeEvDrivers,
+              driverEvolution.months,
+              'ALL'
+            );
+          },
+        });
+      } else if (activeTab === 'analiza') {
+        const chartsEl = container?.querySelector<HTMLElement>('[data-analiza-charts]') ?? null;
+        await exportAnalizaToPdf(analizaRows, computedVolvo, chartsEl);
+      } else if (activeTab === 'analiza2') {
+        const chartsEl = container?.querySelector<HTMLElement>('[data-analiza2-charts]') ?? null;
+        await exportAnaliza2ToPdf(analiza2Pairs, analiza2DeptFilter, chartsEl);
+      } else if (activeTab === 'volvo') {
+        const monthlyRows = computeMonthlyTruckBreakdown(
+          {
+            gits: calcState.gits,
+            volvo: [],
+            fleet: activeState.fleet,
+            dept: activeState.dept,
+          },
+          settings.comunitateMinDays
+        );
+        exportVolvo49ToPdf(computedVolvo, monthlyRows, allDepartments);
+      } else if (activeTab === 'gits') {
+        exportGitsToPdf(activeState.gits);
+      } else if (activeTab === 'camioane') {
+        const plates = Object.keys(activeState.fleet).sort();
+        exportCamioaneToPdf(activeState.fleet, plates, 'Toate');
+      } else if (activeTab === 'soferi') {
+        const activeList = Object.keys(activeState.dept)
+          .filter((k) => !liq[k])
+          .sort();
+        exportSoferiToPdf(
+          activeList,
+          activeState.dept,
+          liq,
+          activeState.excludedDrivers || {},
+          'Șoferi activi'
+        );
+      } else if (container) {
+        await exportSingleElementToPdf({
+          element: container,
+          title: 'ConsumFlota — Export Pagina Curenta',
+          filename: `ConsumFlota_${activeTab}_${dateStr}.pdf`,
+        });
+      }
+      notify('Fișierul PDF a fost generat.');
+    } catch {
+      notify('Eroare la generarea PDF-ului.');
+    } finally {
+      setExportingGlobalPdf(false);
+    }
+  }, [
+    exportingGlobalPdf,
+    activeTab,
+    activeState,
+    calcState.gits,
+    computedVolvo,
+    selectedMonth,
+    settings,
+    driverEvolution,
+    analizaRows,
+    analiza2Pairs,
+    analiza2DeptFilter,
+    allDepartments,
+    notify,
+  ]);
+  const issues = useMemo(() => computeValidationIssues(activeState), [activeState]);
+
+  const activeDriversCount = useMemo(() => {
+    const liq = activeState.liquidatedDrivers || {};
+    return Object.keys(activeState.dept).filter((k) => !liq[k]).length;
+  }, [activeState.dept, activeState.liquidatedDrivers]);
+
+  const warningBanner = useMemo(() => {
+    const parts: string[] = [];
+    if (issues.missingTrucks.length > 0) {
+      const sample = issues.missingTrucks.slice(0, 6).join(', ');
+      parts.push(
+        `camioane negăsite în CAMIOANE: ${issues.missingTrucks.length} (${sample}${
+          issues.missingTrucks.length > 6 ? '…' : ''
+        })`
+      );
+    }
+    if (issues.incompleteTrucks.length > 0) {
+      parts.push(`camioane cu date incomplete: ${issues.incompleteTrucks.length}`);
+    }
+    if (issues.missingDrivers.length > 0) {
+      const sample = issues.missingDrivers.slice(0, 4).join(', ');
+      parts.push(
+        `șoferi negăsiți în SOFERI: ${issues.missingDrivers.length} (${sample}${
+          issues.missingDrivers.length > 4 ? '…' : ''
+        })`
+      );
+    }
+    const targetTab: SheetTab =
+      issues.missingTrucks.length > 0 || issues.incompleteTrucks.length > 0
+        ? 'camioane'
+        : 'soferi';
+    return { text: parts.join(' · '), targetTab };
+  }, [issues]);
+
+  const handleQueueImport = async (target: PendingImportTarget, file: File) => {
+    if (!guardRealDataMutation()) return;
+    try {
+      const inspected = await inspectWorkbookImport(file, state, target);
+      const { detected, diffPreview, defaultSelectedTruckDiffs, defaultSelectedDriverDiffs } =
+        inspected;
+      const matchedKeys = (['gits', 'volvo', 'camioane', 'soferi'] as const).filter((k) =>
+        Boolean(detected.matched[k])
+      );
+      let selectedTargets: ('gits' | 'volvo' | 'camioane' | 'soferi')[];
+      if (target === 'multi') {
+        selectedTargets = matchedKeys;
+      } else if (matchedKeys.length > 1 && matchedKeys.includes(target)) {
+        selectedTargets = matchedKeys;
+      } else {
+        selectedTargets = [target];
+      }
+      setPendingImport({
+        target,
+        file,
+        detected,
+        selectedTargets,
+        diffPreview,
+        selectedTruckDiffs: defaultSelectedTruckDiffs,
+        selectedDriverDiffs: defaultSelectedDriverDiffs,
+        selectedAbsentTrucksToSell: [],
+        selectedAbsentDriversToLiquidate: [],
+      });
+    } catch {
+      notify('Fișierul nu a putut fi citit.');
+    }
+  };
+
+  const handleTogglePendingTarget = (
+    key: 'gits' | 'volvo' | 'camioane' | 'soferi'
+  ) => {
+    setPendingImport((prev) => {
+      if (!prev) return null;
+      const exists = prev.selectedTargets.includes(key);
+      const next = exists
+        ? prev.selectedTargets.filter((k) => k !== key)
+        : [...prev.selectedTargets, key];
+      return { ...prev, selectedTargets: next };
+    });
+  };
+
+  const handleToggleTruckDiff = (plateKey: string) => {
+    setPendingImport((prev) => {
+      if (!prev) return null;
+      const exists = prev.selectedTruckDiffs.includes(plateKey);
+      return {
+        ...prev,
+        selectedTruckDiffs: exists
+          ? prev.selectedTruckDiffs.filter((k) => k !== plateKey)
+          : [...prev.selectedTruckDiffs, plateKey],
+      };
+    });
+  };
+
+  const handleToggleDriverDiff = (driverKey: string) => {
+    setPendingImport((prev) => {
+      if (!prev) return null;
+      const exists = prev.selectedDriverDiffs.includes(driverKey);
+      return {
+        ...prev,
+        selectedDriverDiffs: exists
+          ? prev.selectedDriverDiffs.filter((k) => k !== driverKey)
+          : [...prev.selectedDriverDiffs, driverKey],
+      };
+    });
+  };
+
+  const handleToggleAbsentTruck = (plateKey: string) => {
+    setPendingImport((prev) => {
+      if (!prev) return null;
+      const exists = prev.selectedAbsentTrucksToSell.includes(plateKey);
+      return {
+        ...prev,
+        selectedAbsentTrucksToSell: exists
+          ? prev.selectedAbsentTrucksToSell.filter((k) => k !== plateKey)
+          : [...prev.selectedAbsentTrucksToSell, plateKey],
+      };
+    });
+  };
+
+  const handleToggleAbsentDriver = (driverKey: string) => {
+    setPendingImport((prev) => {
+      if (!prev) return null;
+      const exists = prev.selectedAbsentDriversToLiquidate.includes(driverKey);
+      return {
+        ...prev,
+        selectedAbsentDriversToLiquidate: exists
+          ? prev.selectedAbsentDriversToLiquidate.filter((k) => k !== driverKey)
+          : [...prev.selectedAbsentDriversToLiquidate, driverKey],
+      };
+    });
+  };
+
+  const handleBatchDiffSelect = (
+    kind: 'camioane' | 'soferi',
+    action: 'all' | 'none' | 'new_only'
+  ) => {
+    setPendingImport((prev) => {
+      if (!prev || !prev.diffPreview) return prev;
+      if (kind === 'camioane') {
+        const items = prev.diffPreview.camioane?.items ?? [];
+        const next =
+          action === 'none'
+            ? []
+            : action === 'new_only'
+              ? items.filter((i) => i.kind === 'new').map((i) => i.key)
+              : items.map((i) => i.key);
+        return { ...prev, selectedTruckDiffs: next };
+      }
+      const items = prev.diffPreview.soferi?.items ?? [];
+      const next =
+        action === 'none'
+          ? []
+          : action === 'new_only'
+            ? items.filter((i) => i.kind === 'new').map((i) => i.key)
+            : items.map((i) => i.key);
+      return { ...prev, selectedDriverDiffs: next };
+    });
+  };
+
+  const handleConfirmImport = async (mode: 'add' | 'rep') => {
+    if (!guardRealDataMutation()) return;
+    const pend = pendingImport;
+    setPendingImport(null);
+    if (!pend || pend.selectedTargets.length === 0) return;
+
+    try {
+      const allowFallback = pend.target !== 'multi' && pend.selectedTargets.length === 1;
+      const res = await importWorkbookMulti(
+        pend.file,
+        pend.selectedTargets,
+        mode,
+        state,
+        allowFallback,
+        {
+          selectedTruckDiffs: new Set(pend.selectedTruckDiffs),
+          selectedDriverDiffs: new Set(pend.selectedDriverDiffs),
+          selectedAbsentTrucksToSell: new Set(pend.selectedAbsentTrucksToSell),
+          selectedAbsentDriversToLiquidate: new Set(pend.selectedAbsentDriversToLiquidate),
+        }
+      );
+
+      dirtySaveRef.current = false;
+      latestStateRef.current = res.nextState;
+      setState(res.nextState);
+      persistStateNow(res.nextState);
+      setMessages((m) => ({
+        g: res.messages.g ?? m.g,
+        v: res.messages.v ?? m.v,
+        c: res.messages.c ?? m.c,
+        s: res.messages.s ?? m.s,
+      }));
+      notify(res.errors.length > 0 && !res.summaryToast ? res.errors[0] : res.summaryToast);
+    } catch {
+      notify('Fișierul nu a putut fi citit.');
+    }
+  };
+
+  const handleUndoLastVolvo = () => {
+    if (!guardRealDataMutation()) return;
+    const maxBatch = Math.max(0, ...state.volvo.map((r) => r.z || 0));
+    const prevCount = state.volvo.length;
+    const nextVolvo = state.volvo.filter((r) => r.z !== maxBatch);
+    const removed = prevCount - nextVolvo.length;
+    updateState((prev) => ({ ...prev, volvo: nextVolvo }));
+    const msg = `Eliminate ${removed} rânduri din ultimul import Volvo.`;
+    setMessages((m) => ({ ...m, v: msg }));
+    notify(msg);
+  };
+
+  const handleClearAllVolvo = () => {
+    if (!guardRealDataMutation()) return;
+    updateState((prev) => ({ ...prev, volvo: [] }));
+    const msg = 'Datele Volvo au fost șterse.';
+    setMessages((m) => ({ ...m, v: msg }));
+    notify(msg);
+  };
+
+  const handleReloadSampleGits = async () => {
+    if (!guardRealDataMutation()) return;
+    try {
+      const rows = await fetchDefaultGitsCsv();
+      updateState((prev) => ({ ...prev, gits: rows }));
+      const msg = `Reîncărcate ${rows.length} curse inițiale GITS din CSV.`;
+      setMessages((m) => ({ ...m, g: msg }));
+      notify(msg);
+    } catch {
+      notify('Nu s-a putut reîncărca fișierul CSV inițial.');
+    }
+  };
+
+  const handleUpdateTruck = useCallback(
+    (plateKey: string, field: keyof FleetTruckMeta, value: string) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        const curr = { ...(nextFleet[plateKey] || {}) };
+        if (field === 'd') curr.d = value.trim().toUpperCase();
+        else if (field === 'y') curr.y = parseNum(value);
+        else if (field === 'n') curr.n = parseNum(value);
+
+        const normRules = prev.normRules || DEFAULT_NORM_RULES;
+        if ((field === 'd' || field === 'y') && normRules.autoApply && !curr.vanduta) {
+          const autoN = resolveAutoNormForTruck(curr.y, curr.d, normRules, curr.altConsum);
+          if (autoN != null) {
+            curr.n = autoN;
+          }
+        }
+
+        nextFleet[plateKey] = curr;
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleToggleTruckAltConsum = useCallback(
+    (plateKey: string, altConsum: boolean) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        const curr = { ...(nextFleet[plateKey] || {}) };
+        if (altConsum) curr.altConsum = true;
+        else delete curr.altConsum;
+
+        const normRules = prev.normRules || DEFAULT_NORM_RULES;
+        if (normRules.autoApply && !curr.vanduta) {
+          const autoN = resolveAutoNormForTruck(curr.y, curr.d, normRules, altConsum);
+          if (autoN != null) {
+            curr.n = autoN;
+          }
+        }
+
+        nextFleet[plateKey] = curr;
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleUpdateNormRules = useCallback(
+    (nextRules: NormRulesConfig) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => ({
+        ...prev,
+        normRules: nextRules,
+      }));
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleApplyNormRules = useCallback(
+    (mode: 'missing_only' | 'overwrite_matching') => {
+      if (!guardRealDataMutation()) return;
+      const rulesConfig = state.normRules || DEFAULT_NORM_RULES;
+      const res = applyNormRulesToFleet(state.fleet, rulesConfig, mode);
+      updateState((prev) => ({
+        ...prev,
+        normRules: prev.normRules || DEFAULT_NORM_RULES,
+        fleet: res.fleet,
+      }));
+      notify(
+        res.updatedCount > 0
+          ? `Consum normat actualizat automat pentru ${res.updatedCount} ${
+              res.updatedCount === 1 ? 'camion' : 'camioane'
+            }.`
+          : 'Toate camioanele potrivite au deja consumul normat din reguli.'
+      );
+    },
+    [guardRealDataMutation, state.normRules, state.fleet, updateState, notify]
+  );
+
+  const handleToggleTruckSold = useCallback(
+    (plateKey: string, sold: boolean) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        const curr = { ...(nextFleet[plateKey] || {}) };
+        if (sold) {
+          curr.vanduta = true;
+        } else {
+          delete curr.vanduta;
+        }
+        nextFleet[plateKey] = curr;
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleToggleTruckExcluded = useCallback(
+    (plateKey: string, excluded: boolean) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        const curr = { ...(nextFleet[plateKey] || {}) };
+        if (excluded) {
+          curr.exclusDinCalcul = true;
+        } else {
+          delete curr.exclusDinCalcul;
+        }
+        nextFleet[plateKey] = curr;
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleBatchExcludeSold = useCallback(
+    (excluded: boolean) => {
+      if (!guardRealDataMutation()) return;
+      let count = 0;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        for (const [pl, meta] of Object.entries(nextFleet)) {
+          if (!meta?.vanduta) continue;
+          if (excluded && !meta.exclusDinCalcul) {
+            nextFleet[pl] = { ...meta, exclusDinCalcul: true };
+            count++;
+          } else if (!excluded && meta.exclusDinCalcul) {
+            const copy = { ...meta };
+            delete copy.exclusDinCalcul;
+            nextFleet[pl] = copy;
+            count++;
+          }
+        }
+        return { ...prev, fleet: nextFleet };
+      });
+      notify(
+        excluded
+          ? `Mașinile vândute (${count}) au fost excluse din calcul.`
+          : `Mașinile vândute (${count}) au fost reincluse în calcul.`
+      );
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
+  const handleRenameTruck = useCallback(
+    (oldPlate: string, newPlate: string) => {
+      if (!guardRealDataMutation()) return;
+      if (!newPlate || oldPlate === newPlate) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        nextFleet[newPlate] = oldPlate && nextFleet[oldPlate] ? { ...nextFleet[oldPlate] } : {};
+        if (oldPlate) delete nextFleet[oldPlate];
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleDeleteTruck = useCallback(
+    (plateKey: string) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextFleet = { ...prev.fleet };
+        delete nextFleet[plateKey];
+        return { ...prev, fleet: nextFleet };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleUpdateDriverDept = useCallback(
+    (driverKey: string, department: string) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => ({
+        ...prev,
+        dept: { ...prev.dept, [driverKey]: department.trim().toUpperCase() },
+      }));
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleToggleDriverLiquidated = useCallback(
+    (driverKey: string, liquidated: boolean) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextLiq = { ...(prev.liquidatedDrivers || {}) };
+        if (liquidated) nextLiq[driverKey] = true;
+        else delete nextLiq[driverKey];
+        return { ...prev, liquidatedDrivers: nextLiq };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleToggleDriverExcluded = useCallback(
+    (driverKey: string, excluded: boolean) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextExcl = { ...(prev.excludedDrivers || {}) };
+        if (excluded) nextExcl[driverKey] = true;
+        else delete nextExcl[driverKey];
+        return { ...prev, excludedDrivers: nextExcl };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleBatchExcludeLiquidatedDrivers = useCallback(
+    (excluded: boolean) => {
+      if (!guardRealDataMutation()) return;
+      let count = 0;
+      updateState((prev) => {
+        const liq = prev.liquidatedDrivers || {};
+        const nextExcl = { ...(prev.excludedDrivers || {}) };
+        for (const k of Object.keys(liq)) {
+          if (!liq[k]) continue;
+          if (excluded && !nextExcl[k]) {
+            nextExcl[k] = true;
+            count++;
+          } else if (!excluded && nextExcl[k]) {
+            delete nextExcl[k];
+            count++;
+          }
+        }
+        return { ...prev, excludedDrivers: nextExcl };
+      });
+      notify(
+        excluded
+          ? `Șoferii lichidați (${count}) au fost excluși din calcul.`
+          : `Șoferii lichidați (${count}) au fost reincluși în calcul.`
+      );
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
+  const handleRenameDriver = useCallback(
+    (oldKey: string, newKey: string) => {
+      if (!guardRealDataMutation()) return;
+      if (!newKey || oldKey === newKey) return;
+      updateState((prev) => {
+        const nextDept = { ...prev.dept };
+        nextDept[newKey] = oldKey && nextDept[oldKey] != null ? nextDept[oldKey] : '';
+        if (oldKey) delete nextDept[oldKey];
+
+        const nextLiq = { ...(prev.liquidatedDrivers || {}) };
+        if (oldKey && nextLiq[oldKey]) {
+          nextLiq[newKey] = true;
+          delete nextLiq[oldKey];
+        }
+
+        const nextExcl = { ...(prev.excludedDrivers || {}) };
+        if (oldKey && nextExcl[oldKey]) {
+          nextExcl[newKey] = true;
+          delete nextExcl[oldKey];
+        }
+
+        return { ...prev, dept: nextDept, liquidatedDrivers: nextLiq, excludedDrivers: nextExcl };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleDeleteDriver = useCallback(
+    (driverKey: string) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => {
+        const nextDept = { ...prev.dept };
+        delete nextDept[driverKey];
+        const nextLiq = { ...(prev.liquidatedDrivers || {}) };
+        delete nextLiq[driverKey];
+        const nextExcl = { ...(prev.excludedDrivers || {}) };
+        delete nextExcl[driverKey];
+        return { ...prev, dept: nextDept, liquidatedDrivers: nextLiq, excludedDrivers: nextExcl };
+      });
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleAddDepartment = useCallback(
+    (rawName: string) => {
+      if (!guardRealDataMutation()) return;
+      const clean = normalizeDeptName(rawName);
+      if (!clean || clean === 'ALT_CONSUM' || clean === 'ALT CONSUM') {
+        notify('Introdu un nume valid de departament.');
+        return;
+      }
+      const existing = getAllDepartments(state);
+      if (existing.includes(clean)) {
+        notify(`Departamentul „${clean}” există deja.`);
+        return;
+      }
+      updateState((prev) => ({
+        ...prev,
+        customDepartments: [...(prev.customDepartments || []), clean],
+      }));
+      notify(`Departamentul „${clean}” a fost adăugat.`);
+    },
+    [guardRealDataMutation, state, updateState, notify]
+  );
+
+  const handleDeleteDepartment = useCallback(
+    (rawName: string) => {
+      if (!guardRealDataMutation()) return;
+      const clean = normalizeDeptName(rawName);
+      if (!clean || (DEFAULT_DEPARTMENTS as readonly string[]).includes(clean)) {
+        notify('Departamentele implicite nu pot fi șterse.');
+        return;
+      }
+      let usedBy = 0;
+      for (const meta of Object.values(state.fleet || {})) {
+        if (normalizeDeptName(meta?.d) === clean) usedBy++;
+      }
+      for (const val of Object.values(state.dept || {})) {
+        if (normalizeDeptName(val) === clean) usedBy++;
+      }
+      if (usedBy > 0) {
+        notify(
+          `Departamentul „${clean}” este folosit de ${usedBy} camioane/șoferi. Mută-i mai întâi în alt departament.`
+        );
+        return;
+      }
+      updateState((prev) => {
+        const nextCustom = (prev.customDepartments || []).filter(
+          (d) => normalizeDeptName(d) !== clean
+        );
+        let nextNormRules = prev.normRules;
+        if (nextNormRules?.rules) {
+          const cleanedRules = { ...nextNormRules.rules };
+          let changed = false;
+          for (const key of Object.keys(cleanedRules)) {
+            if (key.endsWith(`|${clean}`)) {
+              delete cleanedRules[key];
+              changed = true;
+            }
+          }
+          if (changed) {
+            nextNormRules = { ...nextNormRules, rules: cleanedRules };
+          }
+        }
+        return {
+          ...prev,
+          customDepartments: nextCustom,
+          normRules: nextNormRules,
+        };
+      });
+      if (analiza2DeptFilter === clean) {
+        setAnaliza2DeptFilter('EXTERN');
+      }
+      notify(`Departamentul „${clean}” a fost șters.`);
+    },
+    [guardRealDataMutation, state.fleet, state.dept, updateState, notify, analiza2DeptFilter]
+  );
+
+  const handleAddGitsTrip = useCallback(
+    (trip: GitsRecord) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => ({ ...prev, gits: [trip, ...prev.gits] }));
+      notify(`Cursa pentru ${trip.a} a fost adăugată.`);
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
+  const handleDeleteGitsTrip = useCallback(
+    (index: number) => {
+      if (!guardRealDataMutation()) return;
+      updateState((prev) => ({
+        ...prev,
+        gits: prev.gits.filter((_, idx) => idx !== index),
+      }));
+    },
+    [guardRealDataMutation, updateState]
+  );
+
+  const handleLockApp = useCallback(() => {
+    setIsAuthenticated(false);
+    setCanCancelLockToDemo(false);
+    setSecurityModalOpen(false);
+    setPendingImport(null);
+    setIsLocked(true);
+  }, []);
+
+  const handleTogglePrivacyMode = useCallback(
+    (active: boolean) => {
+      if (!isAuthenticated) {
+        if (!active) {
+          setCanCancelLockToDemo(true);
+          setIsLocked(true);
+        }
+        return;
+      }
+      handleUpdateSecurity({ ...security, privacyModeActive: active });
+      notify(
+        active
+          ? 'Mod Fictiv (Demo) activat — datele reale sunt ascunse.'
+          : 'Mod Fictiv dezactivat — se afișează datele reale.'
+      );
+    },
+    [isAuthenticated, security, handleUpdateSecurity, notify]
+  );
+
+  const handleOpenSecurityModal = useCallback(() => {
+    if (!isAuthenticated) {
+      notify('Autentifică-te în 2 pași pentru a deschide setările 2FA și backup-ul.');
+      setCanCancelLockToDemo(true);
+      setIsLocked(true);
+      return;
+    }
+    setSecurityModalOpen(true);
+  }, [isAuthenticated, notify]);
+
+  const handleClearLocalData = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    void clearStateFromIdb();
+    dirtySaveRef.current = false;
+    const emptyState: AppStorageState = {
+      gits: [],
+      volvo: [],
+      fleet: {},
+      dept: {},
+      deptHistory: {},
+      liquidatedDrivers: {},
+      excludedDrivers: {},
+      normRules: DEFAULT_NORM_RULES,
+      customDepartments: [],
+    };
+    latestStateRef.current = emptyState;
+    setState(emptyState);
+    notify('Datele locale au fost șterse.');
+  }, [notify]);
+
+  // Shielded lock screen: never render real fleet/driver data into the DOM while locked
+  if (isLocked) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white">
+        <OfflineIndicator />
+        <AuthLockModal
+          security={security}
+          canCancelToDemo={canCancelLockToDemo}
+          hasLocalData={hasSubstantialData(state)}
+          onUnlock={() => {
+            setIsAuthenticated(true);
+            setIsLocked(false);
+            setCanCancelLockToDemo(false);
+            if (security.privacyModeActive) {
+              handleUpdateSecurity({ ...security, privacyModeActive: false });
+            }
+          }}
+          onEnterDemoMode={() => {
+            setIsAuthenticated(false);
+            setIsLocked(false);
+            setCanCancelLockToDemo(false);
+          }}
+          onCancel={() => {
+            setIsLocked(false);
+            setCanCancelLockToDemo(false);
+          }}
+        />
+        {toastMessage && (
+          <div className="fixed bottom-5 right-5 z-50 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        gitsCount={activeState.gits.length}
+        volvoCount={activeState.volvo.length}
+        trucksCount={Object.keys(activeState.fleet).length}
+        driversCount={activeDriversCount}
+        issues={issues}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
+        security={security}
+        isAuthenticated={isAuthenticated}
+        onTogglePrivacyMode={handleTogglePrivacyMode}
+        onOpenSecurityModal={handleOpenSecurityModal}
+        onLockApp={isAuthenticated ? handleLockApp : () => {
+          setCanCancelLockToDemo(true);
+          setIsLocked(true);
+        }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <OfflineIndicator />
+
+        <TopBar
+          activeTab={activeTab}
+          searchQuery={searchQuery}
+          onChangeSearch={setSearchQuery}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onGoToImport={() => {
+            if (isEffectiveDemo) {
+              guardRealDataMutation();
+              return;
+            }
+            setActiveTab('import');
+          }}
+          onExportWorkbook={handleExportBoth}
+          onExportPdf={() => void handleExportCurrentPdf()}
+          exportingPdf={exportingGlobalPdf}
+        />
+
+        {isEffectiveDemo && (
+          <div className="flex flex-wrap w-full items-center justify-between gap-2 border-b border-emerald-300 bg-emerald-100 px-4 py-2 text-xs font-semibold text-emerald-950 sm:px-6">
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="truncate">
+                {!isAuthenticated
+                  ? 'MOD PUBLIC (DATE FICTIVE): Datele reale sunt blocate și ascunse. Fără cod 2FA sunt vizibile doar date demonstrative.'
+                  : 'MOD PROTECȚIE ACTIV: Se afișează date fictive (Demo) pentru prevenirea expunerii accidentale.'}
+              </span>
+            </span>
+            {!isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCanCancelLockToDemo(true);
+                  setIsLocked(true);
+                }}
+                className="rounded bg-slate-800 px-2.5 py-1 text-[11px] text-white hover:bg-slate-900 shrink-0"
+              >
+                Autentifică-te (2FA)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleUpdateSecurity({ ...security, privacyModeActive: false })}
+                className="rounded bg-emerald-800 px-2.5 py-1 text-[11px] text-white hover:bg-emerald-900 shrink-0"
+              >
+                Dezactivează Mod Fictiv
+              </button>
+            )}
+          </div>
+        )}
+
+        {warningBanner.text && (
+          <button
+            type="button"
+            onClick={() => setActiveTab(warningBanner.targetTab)}
+            className="flex w-full items-center gap-2 border-b border-amber-300 bg-amber-100 px-4 py-2 text-left text-xs font-medium text-amber-950 hover:bg-amber-200/80 transition-colors sm:px-6"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-800 shrink-0" />
+            <span className="truncate">
+              Atenție: {warningBanner.text} — apasă pentru completare.
+            </span>
+          </button>
+        )}
+
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div ref={mainContentRef} className="mx-auto max-w-[1440px] space-y-5">
+            {loadingInitial ? (
+              <div className="space-y-4">
+                <div className="h-16 animate-pulse rounded-xl border border-slate-200 bg-white" />
+                <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
+              </div>
+            ) : (
+              <>
+                {activeTab === 'dashboard' && (
+                  <DashboardView
+                    fullState={calcState}
+                    computedVolvo={computedVolvo}
+                    analizaRows={analizaRows}
+                    gits={monthFilteredState.gits}
+                    fleet={activeState.fleet}
+                    liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    monthlyTrend={monthlyTrend}
+                    availableMonths={availableMonths}
+                    selectedMonth={selectedMonth}
+                    onChangeMonth={setSelectedMonth}
+                    settings={settings}
+                    onUpdateSettings={handleUpdateSettings}
+                    hideCharts={hideCharts}
+                    onToggleHideCharts={handleToggleHideCharts}
+                    onNavigate={setActiveTab}
+                    onExportBoth={handleExportBoth}
+                  />
+                )}
+
+                {activeTab === 'evolutie_soferi' && (
+                  <DriverEvolutionView
+                    months={driverEvolution.months}
+                    drivers={driverEvolution.drivers}
+                    departments={allDepartments}
+                    onGoToImport={() => setActiveTab('import')}
+                  />
+                )}
+
+                {activeTab === 'analiza' && (
+                  <AnalizaSummaryView
+                    rows={analizaRows}
+                    volvoRows={computedVolvo}
+                    fleet={activeState.fleet}
+                    liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    monthlyTrend={monthlyTrend}
+                    availableMonths={availableMonths}
+                    selectedMonth={selectedMonth}
+                    onChangeMonth={setSelectedMonth}
+                    minKmScor={settings.minKmScor}
+                    onChangeMinKmScor={(val) =>
+                      handleUpdateSettings({ ...settings, minKmScor: val })
+                    }
+                    comunitateMinDays={settings.comunitateMinDays}
+                    onChangeComunitateMinDays={(val) =>
+                      handleUpdateSettings({ ...settings, comunitateMinDays: val })
+                    }
+                    hideCharts={hideCharts}
+                    onToggleHideCharts={handleToggleHideCharts}
+                    onExportExcel={() => exportAnalizaToExcel(analizaRows)}
+                    onExportPdf={(chartsEl) =>
+                      exportAnalizaToPdf(analizaRows, computedVolvo, chartsEl)
+                    }
+                    onGoToImport={() => setActiveTab('import')}
+                  />
+                )}
+
+                {activeTab === 'analiza2' && (
+                  <Analiza2RankingsView
+                    pairs={analiza2Pairs}
+                    departments={allDepartments}
+                    deptFilter={analiza2DeptFilter}
+                    onChangeDeptFilter={setAnaliza2DeptFilter}
+                    availableMonths={availableMonths}
+                    selectedMonth={selectedMonth}
+                    onChangeMonth={setSelectedMonth}
+                    minKmAnaliza2={settings.minKmAnaliza2}
+                    onChangeMinKmAnaliza2={(val) =>
+                      handleUpdateSettings({ ...settings, minKmAnaliza2: val })
+                    }
+                    hideCharts={hideCharts}
+                    onToggleHideCharts={handleToggleHideCharts}
+                    hasVolvoData={computedVolvo.length > 0}
+                    overLimitThreshold={settings.overLimitThreshold}
+                    onExportExcel={() => exportAnaliza2ToExcel(analiza2Pairs)}
+                    onExportPdf={(chartsEl) =>
+                      exportAnaliza2ToPdf(analiza2Pairs, analiza2DeptFilter, chartsEl)
+                    }
+                    onGoToImport={() => setActiveTab('import')}
+                  />
+                )}
+
+                {activeTab === 'volvo' && (
+                  <Volvo49View
+                    rows={computedVolvo}
+                    allGits={calcState.gits}
+                    fleet={activeState.fleet}
+                    dept={activeState.dept}
+                    departments={allDepartments}
+                    liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    comunitateMinDays={settings.comunitateMinDays}
+                    searchQuery={deferredSearchQuery}
+                    onExportExcel={(filtered) => exportVolvo49ToExcel(filtered)}
+                    onGoToImport={() => setActiveTab('import')}
+                  />
+                )}
+
+                {activeTab === 'gits' && (
+                  <GitsTableView
+                    gits={activeState.gits}
+                    searchQuery={deferredSearchQuery}
+                    onAddTrip={handleAddGitsTrip}
+                    onDeleteTrip={handleDeleteGitsTrip}
+                    onExportExcel={() => exportGitsToExcel(activeState.gits)}
+                    onResetSampleCsv={handleReloadSampleGits}
+                    onGoToImport={() => setActiveTab('import')}
+                  />
+                )}
+
+                {activeTab === 'camioane' && (
+                  <CamioaneView
+                    fleet={activeState.fleet}
+                    volvo={activeState.volvo}
+                    gits={activeState.gits}
+                    driversCount={activeDriversCount}
+                    statusMessage={messages.c}
+                    departments={allDepartments}
+                    onAddDepartment={handleAddDepartment}
+                    onDeleteDepartment={handleDeleteDepartment}
+                    normRules={activeState.normRules || DEFAULT_NORM_RULES}
+                    onUpdateNormRules={handleUpdateNormRules}
+                    onApplyNormRules={handleApplyNormRules}
+                    pendingImport={pendingImport}
+                    onSelectFile={(f) => handleQueueImport('camioane', f)}
+                    onTogglePendingTarget={handleTogglePendingTarget}
+                    onToggleTruckDiff={handleToggleTruckDiff}
+                    onToggleDriverDiff={handleToggleDriverDiff}
+                    onToggleAbsentTruck={handleToggleAbsentTruck}
+                    onToggleAbsentDriver={handleToggleAbsentDriver}
+                    onBatchDiffSelect={handleBatchDiffSelect}
+                    onConfirmImport={handleConfirmImport}
+                    onCancelImport={() => setPendingImport(null)}
+                    onUpdateTruck={handleUpdateTruck}
+                    onToggleTruckAltConsum={handleToggleTruckAltConsum}
+                    onToggleTruckSold={handleToggleTruckSold}
+                    onToggleTruckExcluded={handleToggleTruckExcluded}
+                    onBatchExcludeSold={handleBatchExcludeSold}
+                    onRenameTruck={handleRenameTruck}
+                    onDeleteTruck={handleDeleteTruck}
+                  />
+                )}
+
+                {activeTab === 'soferi' && (
+                  <SoferiView
+                    dept={activeState.dept}
+                    liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    excludedDrivers={activeState.excludedDrivers || {}}
+                    volvo={activeState.volvo}
+                    gitsCount={activeState.gits.length}
+                    trucksCount={Object.keys(activeState.fleet).length}
+                    statusMessage={messages.s}
+                    departments={allDepartments}
+                    onAddDepartment={handleAddDepartment}
+                    onDeleteDepartment={handleDeleteDepartment}
+                    pendingImport={pendingImport}
+                    onSelectFile={(f) => handleQueueImport('soferi', f)}
+                    onTogglePendingTarget={handleTogglePendingTarget}
+                    onToggleTruckDiff={handleToggleTruckDiff}
+                    onToggleDriverDiff={handleToggleDriverDiff}
+                    onToggleAbsentTruck={handleToggleAbsentTruck}
+                    onToggleAbsentDriver={handleToggleAbsentDriver}
+                    onBatchDiffSelect={handleBatchDiffSelect}
+                    onConfirmImport={handleConfirmImport}
+                    onCancelImport={() => setPendingImport(null)}
+                    onUpdateDriverDept={handleUpdateDriverDept}
+                    onToggleDriverLiquidated={handleToggleDriverLiquidated}
+                    onToggleDriverExcluded={handleToggleDriverExcluded}
+                    onBatchExcludeLiquidatedDrivers={handleBatchExcludeLiquidatedDrivers}
+                    onRenameDriver={handleRenameDriver}
+                    onDeleteDriver={handleDeleteDriver}
+                  />
+                )}
+
+                {activeTab === 'import' && (
+                  isEffectiveDemo ? (
+                    <div className="mx-auto max-w-xl rounded-xl border border-emerald-200 bg-white p-6 text-center space-y-3">
+                      <h2 className="font-display text-base font-bold text-slate-900">
+                        Import &amp; Sincronizare Protejate
+                      </h2>
+                      <p className="text-xs text-slate-600">
+                        {!isAuthenticated
+                          ? 'Ești în Mod Public (Date Fictive). Autentifică-te în 2 pași pentru a importa fișiere, a accesa Folderul PC sau Google Drive.'
+                          : 'Dezactivează „Mod Fictiv (Demo)” pentru a accesa importul și sincronizarea datelor reale.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isAuthenticated) {
+                            setCanCancelLockToDemo(true);
+                            setIsLocked(true);
+                          } else {
+                            handleUpdateSecurity({ ...security, privacyModeActive: false });
+                          }
+                        }}
+                        className="rounded-lg bg-slate-700 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                      >
+                        {!isAuthenticated ? 'Autentifică-te în 2 pași' : 'Revino la Date Reale'}
+                      </button>
+                    </div>
+                  ) : (
+                    <ImportCenterView
+                      gitsCount={activeState.gits.length}
+                      volvoCount={activeState.volvo.length}
+                      trucksCount={Object.keys(activeState.fleet).length}
+                      driversCount={activeDriversCount}
+                      gitsMessage={messages.g}
+                      volvoMessage={messages.v}
+                      trucksMessage={messages.c}
+                      driversMessage={messages.s}
+                      pendingImport={pendingImport}
+                      onSelectFile={handleQueueImport}
+                      onTogglePendingTarget={handleTogglePendingTarget}
+                      onToggleTruckDiff={handleToggleTruckDiff}
+                      onToggleDriverDiff={handleToggleDriverDiff}
+                      onToggleAbsentTruck={handleToggleAbsentTruck}
+                      onToggleAbsentDriver={handleToggleAbsentDriver}
+                      onBatchDiffSelect={handleBatchDiffSelect}
+                      onConfirmImport={handleConfirmImport}
+                      onCancelImport={() => setPendingImport(null)}
+                      onUndoLastVolvo={handleUndoLastVolvo}
+                      onClearAllVolvo={handleClearAllVolvo}
+                      onReloadSampleGits={handleReloadSampleGits}
+                      onExportBothAnalize={handleExportBoth}
+                      realState={state}
+                      pin={security.pin}
+                      autoBackupMeta={autoBackupMeta}
+                      onRunAutoBackupNow={async () => {
+                        const meta = await saveAutoBackupToIdb(latestStateRef.current, 'manual');
+                        if (meta) {
+                          setAutoBackupMeta(meta);
+                          notify('Backup real salvat în IndexedDB.');
+                        } else {
+                          notify('Nu există date reale de salvat.');
+                        }
+                      }}
+                      onRestoreState={(restored) => {
+                        dirtySaveRef.current = false;
+                        latestStateRef.current = restored;
+                        setState(restored);
+                        persistStateNow(restored);
+                      }}
+                      onNotify={notify}
+                      pcFolderHandle={pcFolderHandle}
+                      onPcFolderHandleChange={setPcFolderHandle}
+                    />
+                  )
+                )}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+
+      <SecuritySettingsModal
+        open={securityModalOpen && isAuthenticated && !isLocked}
+        security={security}
+        realState={state}
+        autoBackupMeta={autoBackupMeta}
+        onRunAutoBackupNow={async () => {
+          const meta = await saveAutoBackupToIdb(latestStateRef.current, 'manual');
+          if (meta) {
+            setAutoBackupMeta(meta);
+            notify('Backup real salvat în IndexedDB.');
+          } else {
+            notify('Nu există date reale de salvat.');
+          }
+        }}
+        pcFolderHandle={pcFolderHandle}
+        onPcFolderHandleChange={setPcFolderHandle}
+        onUpdateSecurity={handleUpdateSecurity}
+        onRestoreBackupState={(restored) => {
+          dirtySaveRef.current = false;
+          latestStateRef.current = restored;
+          setState(restored);
+          persistStateNow(restored);
+        }}
+        onClearLocalData={handleClearLocalData}
+        onLockNow={handleLockApp}
+        onClose={() => setSecurityModalOpen(false)}
+        onNotify={notify}
+      />
+
+      {toastMessage && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-lg border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}

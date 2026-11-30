@@ -1,0 +1,349 @@
+import React, { useState } from 'react';
+import { Download, Layers, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AppStorageState, PendingImportState, PendingImportTarget } from '../types/fleet';
+import { AutoBackupMeta } from '../utils/idbStorage';
+import { BackupSyncPanel } from './BackupSyncPanel';
+import { PendingImportCard } from './PendingImportCard';
+
+type SheetTargetKey = 'gits' | 'volvo' | 'camioane' | 'soferi';
+
+interface ImportCenterViewProps {
+  gitsCount: number;
+  volvoCount: number;
+  trucksCount: number;
+  driversCount: number;
+  gitsMessage: string;
+  volvoMessage: string;
+  trucksMessage: string;
+  driversMessage: string;
+  pendingImport: PendingImportState | null;
+  onSelectFile: (target: PendingImportTarget, file: File) => void;
+  onTogglePendingTarget: (target: SheetTargetKey) => void;
+  onToggleTruckDiff: (plateKey: string) => void;
+  onToggleDriverDiff: (driverKey: string) => void;
+  onToggleAbsentTruck?: (plateKey: string) => void;
+  onToggleAbsentDriver?: (driverKey: string) => void;
+  onBatchDiffSelect: (
+    kind: 'camioane' | 'soferi',
+    action: 'all' | 'none' | 'new_only'
+  ) => void;
+  onConfirmImport: (mode: 'add' | 'rep') => void;
+  onCancelImport: () => void;
+  onUndoLastVolvo: () => void;
+  onClearAllVolvo: () => void;
+  onReloadSampleGits: () => void;
+  onExportBothAnalize: () => void;
+  realState: AppStorageState;
+  pin: string;
+  autoBackupMeta: AutoBackupMeta | null;
+  onRunAutoBackupNow: () => Promise<void>;
+  onRestoreState: (restored: AppStorageState) => void;
+  onNotify: (msg: string) => void;
+  pcFolderHandle: FileSystemDirectoryHandle | null;
+  onPcFolderHandleChange: (handle: FileSystemDirectoryHandle | null) => void;
+}
+
+export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
+  gitsCount,
+  volvoCount,
+  trucksCount,
+  driversCount,
+  gitsMessage,
+  volvoMessage,
+  trucksMessage,
+  driversMessage,
+  pendingImport,
+  onSelectFile,
+  onTogglePendingTarget,
+  onToggleTruckDiff,
+  onToggleDriverDiff,
+  onToggleAbsentTruck,
+  onToggleAbsentDriver,
+  onBatchDiffSelect,
+  onConfirmImport,
+  onCancelImport,
+  onUndoLastVolvo,
+  onClearAllVolvo,
+  onReloadSampleGits,
+  onExportBothAnalize,
+  realState,
+  pin,
+  autoBackupMeta,
+  onRunAutoBackupNow,
+  onRestoreState,
+  onNotify,
+  pcFolderHandle,
+  onPcFolderHandleChange,
+}) => {
+  const [armClearVolvo, setArmClearVolvo] = useState(false);
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <div>
+        <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+          ⚙ Import Excel / CSV &amp; Gestionare Date
+        </h2>
+        <p className="mt-0.5 text-sm text-slate-500">
+          Poți importa foile separat sau direct din același fișier Excel dacă au exact numele din aplicație (<span className="font-semibold text-slate-700">GITS</span>, <span className="font-semibold text-slate-700">IMPORT VOLVO</span>, <span className="font-semibold text-slate-700">CAMIOANE</span>, <span className="font-semibold text-slate-700">SOFERI</span>).
+        </p>
+      </div>
+
+      <PendingImportCard
+        pending={pendingImport}
+        counts={{
+          gits: gitsCount,
+          volvo: volvoCount,
+          camioane: trucksCount,
+          soferi: driversCount,
+        }}
+        onToggleTarget={onTogglePendingTarget}
+        onToggleTruckDiff={onToggleTruckDiff}
+        onToggleDriverDiff={onToggleDriverDiff}
+        onToggleAbsentTruck={onToggleAbsentTruck}
+        onToggleAbsentDriver={onToggleAbsentDriver}
+        onBatchDiffSelect={onBatchDiffSelect}
+        onConfirm={onConfirmImport}
+        onCancel={onCancelImport}
+      />
+
+      {/* Same-File Multi-Sheet Import Box */}
+      <section className="rounded-xl border border-slate-300 bg-white p-5 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-700 shrink-0">
+            <Layers className="h-4 w-4" />
+          </div>
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900">
+              Import din același fișier Excel (GITS + IMPORT VOLVO · CAMIOANE + SOFERI)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Selectează un singur fișier Excel care conține oricare dintre foile denumite exact{' '}
+              <span className="font-semibold text-slate-800">GITS</span>,{' '}
+              <span className="font-semibold text-slate-800">IMPORT VOLVO</span>,{' '}
+              <span className="font-semibold text-slate-800">CAMIOANE</span> (sau <span className="font-semibold text-slate-800">MASINI</span>) și{' '}
+              <span className="font-semibold text-slate-800">SOFERI</span> — le detectăm și le importăm împreună.
+            </p>
+          </div>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-3 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 transition-colors">
+          <Upload className="h-4 w-4" />
+          <span>Alege fișier Excel complet (Multi-Sheet)</span>
+          <input
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onSelectFile('multi', f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      </section>
+
+      {/* GITS Box */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900">GITS</h3>
+            <p className="text-xs text-slate-500">
+              Acceptă fișier separat GITS sau fișier comun cu foaia GITS (+ IMPORT VOLVO). Acum:{' '}
+              <span className="font-mono-num font-semibold text-slate-800">{gitsCount} curse</span>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onReloadSampleGits}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reîncarcă CSV inițial</span>
+          </button>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+          <Upload className="h-4 w-4 text-slate-700" />
+          <span>Importă Excel / CSV GITS</span>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onSelectFile('gits', f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+
+        {gitsMessage && (
+          <div className="text-xs font-medium text-emerald-700">{gitsMessage}</div>
+        )}
+      </section>
+
+      {/* IMPORT VOLVO Box */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-slate-900">IMPORT VOLVO</h3>
+          <p className="text-xs text-slate-500">
+            Se citesc doar datele brute (șofer … total frânări); coloanele cu formule (Q–AW) se calculează automat. Acum:{' '}
+            <span className="font-mono-num font-semibold text-slate-800">{volvoCount} rânduri</span>.
+          </p>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+          <Upload className="h-4 w-4 text-slate-700" />
+          <span>Importă Excel / CSV Volvo</span>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onSelectFile('volvo', f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+
+        {volvoMessage && (
+          <div className="text-xs font-medium text-emerald-700">{volvoMessage}</div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+          <button
+            type="button"
+            onClick={onUndoLastVolvo}
+            disabled={volvoCount === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Anulează ultimul import Volvo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!armClearVolvo) {
+                setArmClearVolvo(true);
+                return;
+              }
+              setArmClearVolvo(false);
+              onClearAllVolvo();
+            }}
+            onBlur={() => setArmClearVolvo(false)}
+            disabled={volvoCount === 0}
+            className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+              armClearVolvo
+                ? 'border-red-300 bg-red-600 text-white hover:bg-red-700'
+                : 'border-slate-200 bg-white text-red-700 hover:bg-red-50'
+            }`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>
+              {armClearVolvo
+                ? 'Apasă încă o dată: șterge tot Volvo'
+                : 'Șterge toate datele Volvo'}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* CAMIOANE & SOFERI Box */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-slate-900">
+            CAMIOANE &amp; SOFERI (din același fișier sau separat)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Acum: <span className="font-mono-num font-semibold text-slate-800">{trucksCount} camioane</span> ·{' '}
+            <span className="font-mono-num font-semibold text-slate-800">{driversCount} șoferi</span>.
+            Dacă fișierul are atât foaia CAMIOANE/MASINI cât și SOFERI, se importă ambele odată.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+            <Upload className="h-4 w-4 text-slate-700" />
+            <span>Importă CAMIOANE</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onSelectFile('camioane', f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+            <Upload className="h-4 w-4 text-slate-700" />
+            <span>Importă SOFERI</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onSelectFile('soferi', f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+
+        {(trucksMessage || driversMessage) && (
+          <div className="space-y-1 text-xs font-medium text-emerald-700">
+            {trucksMessage && <div>{trucksMessage}</div>}
+            {driversMessage && <div>{driversMessage}</div>}
+          </div>
+        )}
+      </section>
+
+      {/* Export Quick Box */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="font-display text-sm font-bold text-slate-900">
+            Export complet analize (Excel)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Descarcă fișierul Excel cu foile ANALIZA și analiza 2 (toate cele 6 tabele).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onExportBothAnalize}
+          disabled={volvoCount === 0}
+          className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>Exportă ANALIZA + analiza 2</span>
+        </button>
+      </section>
+
+      {/* Auto-Backup IndexedDB, PC Folder & Google Drive Sync */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-slate-900">
+            Salvare Automată (IndexedDB, Folder PC &amp; Google Drive)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Sincronizează datele reale într-un folder dedicat pe PC sau în Google Drive pentru a nu mai fi nevoie să refaci modificările.
+          </p>
+        </div>
+        <BackupSyncPanel
+          realState={realState}
+          pin={pin}
+          autoBackupMeta={autoBackupMeta}
+          onRunAutoBackupNow={onRunAutoBackupNow}
+          onRestoreState={onRestoreState}
+          onNotify={onNotify}
+          pcFolderHandle={pcFolderHandle}
+          onPcFolderHandleChange={onPcFolderHandleChange}
+        />
+      </section>
+    </div>
+  );
+};

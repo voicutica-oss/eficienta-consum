@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#217346">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Consum Flotă</title>
+<style>
+:root{--bg:#e9ecef;--sf:#fff;--tx:#111;--mu:#5f6368;--ln:#d0d4d9;--ac:#217346;--bad:#b3261e;--ok:#1f7a3f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--sf:#1f2226;--tx:#e8e8e6;--mu:#9a9fa7;--ln:#3a3f46;--ac:#3fb56b;--bad:#ff7a70;--ok:#5fc380;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15171a;--sf:#1f2226;--tx:#e8e8e6;--mu:#9a9fa7;--ln:#3a3f46;--ac:#3fb56b;--bad:#ff7a70;--ok:#5fc380;color-scheme:dark}
+*{box-sizing:inherit}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--sf);color:var(--tx);font:13px/1.35 Arial,Helvetica,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--ac);color:#fff}
+header b{font-size:15px;white-space:nowrap}header small{flex:none;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header input{flex:1;min-width:80px;max-width:240px;margin-left:auto;border:0;border-radius:4px;padding:6px 8px;font:inherit;color:#111;background:#fff}
+@media(max-width:520px){header small{display:none}}
+main{height:calc(100vh - 96px);min-height:460px;overflow:auto;background:var(--sf)}
+nav{position:sticky;bottom:0;z-index:5;display:flex;overflow-x:auto;background:var(--bg);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:none;background:none;border:0;border-right:1px solid var(--ln);color:var(--mu);padding:11px 14px;font:inherit}
+nav button.on{background:var(--sf);color:var(--ac);font-weight:700;box-shadow:inset 0 -3px 0 var(--ac)}
+table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+th,td{border-right:1px solid var(--ln);border-bottom:1px solid var(--ln);padding:0 6px;height:22px;white-space:nowrap;background:var(--sf);color:var(--tx)}
+td.n{text-align:right}
+th.lt,th.rn{background:var(--bg);color:var(--mu);font-weight:400;text-align:center}
+th.rn{position:sticky;left:0;z-index:3;min-width:36px}th.lt{position:sticky;z-index:2}
+.r0{top:0}.r1{top:22px}.r2{top:44px}
+tr.h1 td,tr.h2 td{position:sticky;z-index:2}tr.h1 td{top:22px}tr.h2 td{top:44px}
+.s2{position:sticky;left:36px;z-index:1}tr.h1 td.s2,tr.h2 td.s2,th.s2{z-index:4}
+.g1{background:#b7b7b7!important;color:#434343!important;font-weight:700}.cy{background:#0ff!important;color:#434343!important;font-weight:700}
+.dh{background:#595959!important;color:#ff0!important;font-weight:700;white-space:normal;min-width:110px;max-width:170px;line-height:1.2;height:auto}
+.ph{font-weight:700;white-space:normal;min-width:100px;max-width:150px;line-height:1.2;height:auto}
+.gh{background:#ccf!important;color:#111!important;font-weight:700}
+.tt{background:#b7b7b7!important;color:#111!important;font-weight:700}.gr{background:#0f0!important;color:#111!important}.bl{background:#00f!important;color:#999!important}
+.ci{border:0;background:transparent;color:inherit;font:inherit;width:100%;min-width:110px;padding:2px 0}.ci:focus{outline:2px solid var(--ac)}.xb{border:0;background:none;color:var(--bad);font:inherit;padding:0 6px}
+.mis{background:#ffb4ab!important;color:#410002!important;font-weight:700}.inc{background:#ffe08a!important;color:#3d2e00!important}.ci.mis,.ci.inc{padding:2px 4px}
+#warn{display:none;background:#ffe08a;color:#3d2e00;padding:6px 10px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #d9b13b}
+.set{padding:10px 12px;max-width:720px;margin:auto}
+.box{background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:12px;margin:8px 0}
+.box h2{margin:0 0 4px;font-size:15px}.box p{margin:2px 0 6px;color:var(--mu)}
+.btn{display:block;width:100%;text-align:center;background:var(--ac);color:#fff;font-weight:700;border:0;border-radius:6px;padding:12px;margin:8px 0;font:inherit;font-weight:700}
+.btn.g{background:var(--sf);color:var(--tx);border:1px solid var(--ln)}
+.msg{color:var(--ok);min-height:18px}.empty{color:var(--mu);text-align:center;padding:40px 10px}
+.fl{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:6px;align-items:center;margin:6px 0}.fl input{font:inherit;color:var(--tx);background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:7px 6px;width:100%;min-width:0}.fl .nm{font-weight:700}.fl.miss .nm{color:var(--bad)}
+</style></head><body>
+<header><b>CONSUM NOU</b><small id="cnt"></small><input id="q" placeholder="Caută șofer / camion"></header>
+<div id="warn"></div>
+<main id="v"></main>
+<nav id="nv"></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+//CORE
+let S={gits:[],volvo:[],fleet:{},dept:{}},tab='set',q='',F={dep:'',an:'',min:10000,asc:false},msg={g:'',v:'',c:'',s:''},arm=false,pend=null;
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('consumflota')||localStorage.getItem('cons')||'{}'))}catch(e){}
+let LC=null;const save=()=>{LC=null;try{localStorage.setItem('consumflota',JSON.stringify(S))}catch(e){msg.v='Memoria telefonului este plină.'}};
+const n=v=>{if(v==null||v==='')return null;const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?x:null};
+const norm=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s*-\s*/g,'-').replace(/[.\s]+/g,' ').trim();
+const plate=s=>String(s==null?'':s).toUpperCase().replace(/\s/g,'');
+const swap=b=>{b=String(b||'').trim();const i=b.lastIndexOf(' ');return i<0?b:b.slice(i+1)+' '+b.slice(0,i)};
+const sum=(a,k)=>a.reduce((s,g)=>s+(g[k]||0),0);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(x,d=1)=>x==null||isNaN(x)?'—':x.toLocaleString('ro-RO',{minimumFractionDigits:d,maximumFractionDigits:d});
+function comp(r){
+ const a=norm(swap(r.b)),pl=plate(r.c),P=[],R=[];
+ for(const g of S.gits){if(plate(g.a)!==pl)continue;if(norm(g.b)===a)P.push(g);else if(norm(g.c)===a)R.push(g)}
+ const all=P.concat(R),km=sum(all,'km')||null;
+ const av=k=>{const h=A=>{const v=A.map(g=>g[k]).filter(x=>x!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};const x=h(P);return x!=null?x:h(R)};
+ const full=av('full'),emp=av('emp'),lit=sum(all,'l')||null;
+ const tw=all.filter(g=>g.t>0),tk=sum(tw,'km'),ton=tk>0?tw.reduce((s,g)=>s+g.t*g.km,0)/tk:null;
+ const fl=S.fleet[pl]||{},V=fl.n==null?null:fl.n;
+ const Rr=r.o?r.p/r.o:null,Sx=(r.i>0&&r.j>0)?r.i-r.j:null,T=r.m>10?24*r.m/100:null;
+ const X=(full>0&&r.l>0)?full-r.l:null,AB=(emp>0&&V>0)?emp-V:null;
+ let sc=null;
+ if(r.d>=500){
+  const e=r.e||0,F_=r.f||0,G=r.g||0,H=r.h||0,K=r.k||0,N=r.n||0,Ss=Math.abs(Sx||0),x=Math.abs(X||0),ab=Math.abs(AB||0);
+  const p=(e<45?0:e>=90?20:15)+(F_<8?15:0)+(G<55?0:G>=90?20:15)+(H<10?0:H>=25?20:H>=18?15:10)+(K>35?0:K<=10?20:20-(K-10)*(20/25))+(N<70?0:N>=90?25:20)+(Rr!=null&&Rr<5?25-Rr*4:0)+(Ss<4?10:0)+(x<1.5?Math.max(0,50-x*20):0)+(ab<1.5?Math.max(0,50-ab*20):0);
+  const m=(F_>=7?(F_>20?10+Math.floor((F_-20)/10)*3:(F_-7)*.5):0)+(K>11?(K>25?10+Math.floor((K-25)/10)*3:(K-11)*.5):0)+(Rr!=null&&Rr>=5?(Rr>12?10+(Rr-12):(Rr-5)*.5):0)+(Ss>=3.5?(Ss-3.5)*.5:0)+(x>=1.5?(x-1.5)*15+(x>3.5?(x-3.5)*3:0):0)+(ab>=1.5?(ab-1.5)*15+(ab>3.5?(ab-3.5)*3:0):0);
+  sc=Math.max(0,p-m)}
+ return{z:fl.d||'',at:S.dept[a]||'',W:r.l!=null?r.l-(T||0)*.5:null,name:swap(r.b),pl,km,full,emp,lit,ton,V,an:fl.y,dep:S.dept[a]||fl.d||'—',Rr,Sx,T,X,AB,sc}}
+//END
+function load(file,pick,cb){const fr=new FileReader();fr.onload=e=>{try{const wb=XLSX.read(e.target.result,{type:'array'});const nm=wb.SheetNames.find(x=>[].concat(pick).includes(x.trim().toUpperCase()))||wb.SheetNames[0];cb(XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:null,raw:true}),nm)}catch(err){msg.g=msg.v='Fișier necitibil.';draw()}};fr.readAsArrayBuffer(file)}
+function hdr(rows,key){return rows.findIndex(r=>r.some(c=>c!=null&&norm(c).includes(key)))}
+function impG(file,mode){load(file,'GITS',(rows,nm)=>{
+ const h=hdr(rows,'INMATRICULARE');if(h<0){msg.g='Nu găsesc coloana „Nr inmatriculare”.';return draw()}
+ const out=[];for(const r of rows.slice(h+1)){if(!r[0])continue;
+  out.push({a:String(r[0]).trim(),b:r[1]||'',c:r[2]||'',dp:r[3]||'',ds:r[4]||'',km:n(r[5])||0,l:n(r[6])||0,full:n(r[7]),emp:n(r[8]),t:n(r[9])||0})}
+ const key=g=>[plate(g.a),norm(g.b),g.dp,g.ds,g.km,g.l].join('|');let add=out;if(mode==='add'){const seen=new Set(S.gits.map(key));add=out.filter(g=>{const k=key(g);if(seen.has(k))return false;seen.add(k);return true});S.gits=S.gits.concat(add)}else S.gits=out;save();msg.g=(mode==='add'?'Adăugate '+add.length+' curse ('+(out.length-add.length)+' duplicate ignorate)':'GITS înlocuit: '+out.length+' curse')+' · foaia '+nm+'.';draw()})}
+function impV(file,mode){load(file,'IMPORT VOLVO',(rows,nm)=>{
+ const h=hdr(rows,'VEHICUL');if(h<0){msg.v='Nu găsesc coloana „Vehicule”.';return draw()}
+ const H=rows[h].map(norm),c=H.findIndex(x=>x.includes('VEHICUL')),col=t=>H.indexOf(t);
+ const cN=col('CONSUM GOL NORMAT'),cY=col('AN FABRICARIE'),cZ=col('DEPARTAMENT'),cT=col('DEPARTAMENT SOFER');
+ if(mode==='rep')S.volvo=[];const seen=new Set(S.volvo.map(k=>[norm(k.b),plate(k.c),k.d,k.i,k.k].join('|')));const id=Date.now();let add=0,dup=0;
+ for(const r of rows.slice(h+1)){
+  if(!r[c]||n(r[c+1])==null)continue;
+  const o={b:r[c-1]||'',c:String(r[c]).trim(),z:id};'defghijklmnop'.split('').forEach((k,i)=>o[k]=n(r[c+1+i]));
+  const key=[norm(o.b),plate(o.c),o.d,o.i,o.k].join('|');if(seen.has(key)){dup++;continue}seen.add(key);S.volvo.push(o);add++;
+  const pl=plate(o.c),fl=S.fleet[pl]=S.fleet[pl]||{};
+  if(cN>=0&&n(r[cN])!=null&&fl.n==null)fl.n=n(r[cN]);if(cY>=0&&n(r[cY])!=null&&fl.y==null)fl.y=n(r[cY]);if(cZ>=0&&r[cZ]&&!fl.d)fl.d=String(r[cZ]);
+  if(cT>=0&&r[cT])S.dept[norm(swap(o.b))]=String(r[cT])}
+ save();msg.v=(mode==='rep'?'Înlocuit cu ':'Adăugate ')+add+' rânduri Volvo'+(dup?' ('+dup+' duplicate ignorate)':'')+'.';draw()})}
+const colL=i=>{let t='';i++;while(i>0){const m=(i-1)%26;t=String.fromCharCode(65+m)+t;i=Math.floor((i-1)/26)}return t};
+const fmt=v=>v==null||v===''?'':typeof v==='number'?(Math.round(v*100)/100).toString().replace('.',','):esc(v);
+function grid(n,h1,h2,rows,r0){
+ let o='<table><thead><tr><th class="rn r0"></th>'+Array.from({length:n},(_,i)=>'<th class="lt r0'+(i?'':' s2')+'">'+colL(i)+'</th>').join('')+'</tr></thead><tbody>';
+ const row=(a,k,cl)=>'<tr class="'+cl+'"><th class="rn">'+k+'</th>'+a.map((c,i)=>{const v=Array.isArray(c)?c[0]:c,x=Array.isArray(c)?c[1]:'';return'<td class="'+(typeof v==='number'?'n ':'')+(i?'':'s2 ')+x+'">'+fmt(v)+'</td>'}).join('')+'</tr>';
+ if(h1)o+=row(h1,1,'h1');o+=row(h2,h1?2:1,'h2');
+ rows.forEach((a,i)=>o+=row(a,r0+i,''));return o+'</tbody></table>'}
+const tq=()=>norm(q);
+function vGits(){
+ const t=tq(),l=S.gits.filter(g=>!t||norm(g.a+' '+g.b+' '+g.c).includes(t));
+ if(!S.gits.length)return'<p class=empty>GITS este gol. Importă fișierul din tabul ⚙.</p>';
+ return grid(10,null,['Nr inmatriculare','Sofer','Sofer rezerva','Data plecare','Data sosire','KM parcursi','Litri consumati','Consum plin','Consum gol','Tonaj mediu / km'].map(h=>[h,'gh']),l.map(g=>[g.a,g.b,g.c,g.dp,g.ds,g.km,g.l,g.full,g.emp,g.t]),2)}
+const HV=['NUME SOFER','Şoferi','Vehicule','Condus (km)','Control viteză de croazieră (%)','Sarcină motor (%)','Modul de conducere Economie (%)','% distanță în rulare liberă din distanța totală (%)','Medie combustibil la condus (l/100 km)','Medie combustibil control viteză de croazieră (l/100 km)','Mers la ralanti (l)','Medie diesel cu motorul pornit (l/100 km)','Greutate ridicată vehicul (%)','Anticipare și frânare','Total opriri (cantitate)','Total utilizare frâne (cantitate)','SARCINA MOTOR PONDERATA','FRANARI 100/KM','DIFERENTA CONDUS PEDALA SI PILOT','TONAJ MEDIU VOLVO','MEDIA PONDERATA CONSUM NORMAT','CONSUM GOL NORMAT','CONSUM GOL VOLVO','DIFERENTA CONSUM  VOLVO/GITS','AN FABRICARIE','DEPARTAMENT','Ralanti Ponderat','DIFERENTA NORMAT/GITS','Scor General','km gits','Consum plin','Consum gol','litri consumati PLIN gits','LITRI CONSUMATI GOL GITS','Tonaj mediu / km','Economie Ponderata','Anticipare Ponderata','Franari Ponderate','Croaziera Ponderata','Km Ponderati','Loc Clasament','VOLVO  PONDERAT','Km Ponderati gits','GITS  PLIN  PONDERAT','DIFERENTA PONDERATA','DEPARTAMENT SOFER','tonaj ponderat','Scor x KM','loc scor ponderat'];
+function vVol(){
+ if(!S.volvo.length)return'<p class=empty>IMPORT VOLVO este gol. Importă fișierul din tabul ⚙.</p>';
+ const t=tq(),rows=[];
+ LL().forEach(x=>{const r=x.r,c=x.c;if(t&&!norm(c.name+' '+r.c).includes(t))return;
+  const D=r.d,AD=c.km,AE=c.full,AF=c.emp,V=c.V,AP=D*r.l>0?r.l*D:null,AQ=AD>0?AD:null;
+  rows.push([[c.name,sState(norm(swap(r.b)))],r.b,[r.c,tState(plate(r.c))],r.d,r.e,r.f,r.g,r.h,r.i,r.j,r.k,r.l,r.m,r.n,r.o,r.p,
+  D&&r.f?r.f*D:null,c.Rr,c.Sx,c.T,V>0&&D>0?V*D/100:null,V,c.W,c.X,c.an,c.z,
+  D>0&&r.k>0?r.k*D:null,c.AB,c.sc,AD,AE,AF,c.lit,AF>0&&AD>0?AF*AD/100:null,c.ton,
+  D>0&&r.g>0?r.g*D:null,D>0&&r.n>0?r.n*D:null,D>0&&c.Rr!=null?c.Rr*D:null,D>0&&r.e>0?r.e*D:null,D>0?D:null,x.AO,
+  AP,AQ,AD>0&&AE>0?AE*AD:null,AQ>0&&AP>0?AP-AQ:0,c.at,AD*c.ton>0?AD*c.ton:null,x.AV,x.AW])});
+ const g1=Array(49).fill('');g1[0]=['VOLVO','g1'];g1[16]=['CALCULE','cy'];g1[29]='GITS';g1[35]=['CALCULE','cy'];
+ return grid(49,g1,HV.map((h,i)=>[h,i<16?'dh':'ph']),rows,3)}
+function LL(){
+ if(LC)return LC;const A=S.volvo.map(r=>({r,c:comp(r)})),Y=x=>x.c.an+'|'+x.c.z;
+ A.forEach(x=>{const D=x.r.d,AC=x.c.sc;x.AV=(D<200||AC==null)?null:AC*D});
+ A.forEach((x,i)=>{const D=x.r.d,AC=x.c.sc;
+  x.AO=(D<=6000||AC==null)?null:A.filter(y=>Y(y)===Y(x)&&y.c.sc>AC).length+A.slice(0,i+1).filter(y=>Y(y)===Y(x)&&y.c.sc===AC).length;
+  x.AW=(D<=6000||x.AV==null)?null:A.filter(y=>Y(y)===Y(x)&&y.AV>x.AV).length+A.slice(0,i+1).filter(y=>Y(y)===Y(x)&&y.AV===x.AV).length});
+ return LC=A}
+function vAna(){
+ const L=LL(),rows=['EXTERN','INTERN'].map(d=>{const l=L.filter(x=>x.c.z===d),w=k=>{const a=l.filter(x=>x.c.km>0&&x.c[k]>0),s=sum(a.map(x=>x.c),'km');return s?a.reduce((t,x)=>t+x.c[k]*x.c.km,0)/s:0};
+  return[[d,'tt'],Math.round(sum(l.map(x=>x.r),'d'))+' km',w('full'),w('emp'),w('ton')]});
+ return'<table><tbody><tr><td class="bl" colspan=5>ANALIZĂ</td></tr><tr>'+['','CONDUS VOLVO','CONDUS PLIN GITS','CONDUS GOL GITS','TONAJ'].map(h=>'<td class=tt>'+h+'</td>').join('')+'</tr>'+rows.map(a=>'<tr>'+a.map((c,i)=>'<td class="'+(i?'n':'tt')+'">'+(i==0?c[0]:fmt(c))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+const YRS=[2026,2025,2024,2023,2022,2021],ok=x=>x.c.emp!=null&&x.c.V!=null,df=x=>x.c.emp-x.c.V;
+function top(L,cond,ord,lim){let o=[];YRS.forEach((y,k)=>{o=o.concat(L.filter(x=>x.c.an===y&&x.c.at==='EXTERN'&&x.r.d>10000&&cond(x)).sort(ord).slice(0,Array.isArray(lim)?lim[k]:lim))});
+ return o.map(x=>[x.c.name,x.c.pl,x.c.sc,x.c.W,x.c.emp,x.c.V,x.c.an,x.r.d])}
+function vAn2(){
+ if(!S.volvo.length)return'<p class=empty>Importă datele Volvo și GITS din tabul ⚙.</p>';
+ const L=LL(),sc=x=>x.c.sc,S1=[
+ ['top 4 in functie de an fabricatie cei mai buni PUNCTAJ+CONSUM',top(L,x=>ok(x)&&sc(x)>100&&x.c.emp<=x.c.V+1,(a,b)=>a.c.emp-b.c.emp,[3,3,3,3,1,1]),'top slab 4 in functie de an fabricatie potrivit (INTRE 1 SI 2 LITRI DAR NOTA OK)',top(L,x=>ok(x)&&sc(x)>100&&df(x)>=1&&df(x)<=2,(a,b)=>df(b)-df(a),4)],
+ ['top 4 in functie de an fabricatie  cosumuri bune dar scor mic',top(L,x=>ok(x)&&sc(x)>100&&df(x)>0&&df(x)<=1,(a,b)=>a.c.emp-b.c.emp,3),'top slab 4 in functie de an fabricatie slabuti (AU SUB 2 LITRI DIFERENTA DAR AU SI PUNTAJ MIC)',top(L,x=>ok(x)&&sc(x)<100&&x.c.emp>0&&x.c.V>0&&df(x)>=1&&df(x)<=2,(a,b)=>sc(a)-sc(b),4)],
+ ['top 4 in functie de an fabricatie scor mare dar consum volvo mare',top(L,x=>ok(x)&&df(x)>=0&&df(x)<=1,(a,b)=>b.c.W-a.c.W,3),'top slab 4 in functie de an fabricatie mare DE 2 LITRI',top(L,x=>ok(x)&&df(x)>=2,(a,b)=>df(b)-df(a),4)]];
+ const H=['nr crt','nume sofer','nr camion','scor general','consum VOLVO','consum GITS','consum NORMAT','an fabricatie','km'];
+ let o='<table><tbody>';
+ S1.forEach(s=>{const a=s[1],b=s[3],m=Math.max(a.length,b.length,1);
+  o+='<tr><td></td><td class=tt colspan=8>'+esc(s[0])+'</td><td></td><td></td><td class=tt colspan=8>'+esc(s[2])+'</td></tr><tr>'+H.map(h=>'<td><b>'+h+'</b></td>').join('')+'<td></td>'+H.map(h=>'<td><b>'+h+'</b></td>').join('')+'</tr>';
+  for(let i=0;i<m;i++){const side=r=>'<td class=gr>'+(r?i+1:'')+'</td>'+(r?r.map(v=>'<td class="'+(typeof v==='number'?'n':'')+'">'+fmt(v)+'</td>').join(''):'<td></td>'.repeat(8));
+   o+='<tr>'+side(a[i])+'<td></td>'+side(b[i])+'</tr>'}
+  o+='<tr><td colspan=19></td></tr>'});
+ return o+'</tbody></table>'}
+function impC(file,mode){load(file,['MASINI','CAMIOANE'],(rows,nm)=>{
+ const o={};rows.forEach(r=>{if(!r[0])return;const pl=plate(r[0]);if(!/\d/.test(pl)||(n(r[1])==null&&n(r[2])==null&&!r[3]))return;o[pl]={y:n(r[1]),n:n(r[2]),d:r[3]?String(r[3]).toUpperCase():''}});
+ const k=Object.keys(o).length;if(!k){msg.c='Nu am găsit camioane (coloane: nr. înmatriculare, an fabricație, consum normat, departament).';return draw()}
+ if(mode==='rep')S.fleet={};Object.assign(S.fleet,o);save();msg.c=(mode==='rep'?'Înlocuit cu ':'Adăugate/actualizate ')+k+' camioane · foaia '+nm+'.';draw()})}
+function impS(file,mode){load(file,['SOFERI'],(rows,nm)=>{
+ const o={};rows.forEach(r=>{let nume,d;
+  if(r[2]!=null&&String(r[2]).trim()!==''){nume=(r[0]||'')+' '+(r[1]||'');d=r[2]}else if(r[0]&&r[1]){nume=r[0];d=r[1]}else return;
+  d=String(d).trim().toUpperCase();if(d==='DEPARTAMENT'||!norm(nume))return;o[norm(nume)]=d});
+ const k=Object.keys(o).length;if(!k){msg.s='Nu am găsit șoferi (coloane: nume prenume, departament).';return draw()}
+ if(mode==='rep')S.dept={};Object.assign(S.dept,o);save();msg.s=(mode==='rep'?'Înlocuit cu ':'Adăugați/actualizați ')+k+' șoferi · foaia '+nm+'.';draw()})}
+function sheet(h,rows,id,m){return pbox()+'<div style="padding:8px 10px"><label class=btn style="display:inline-block;width:auto;padding:8px 14px;margin:0">Importă Excel<input type=file id='+id+' accept=".xlsx,.xls,.csv" hidden></label> <span class=msg>'+esc(m)+'</span></div><table><thead><tr><th class="rn r0"></th>'+h.map((_,i)=>'<th class="lt r0">'+colL(i)+'</th>').join('')+'</tr><tr class=h1><th class=rn>1</th>'+h.map(x=>'<td class=dh>'+x+'</td>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr><th class=rn>'+(i+2)+'</th>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+const ci=(sh,key,k,v,ph,cl)=>'<input class="ci'+(cl?' '+cl:'')+'" data-sh='+sh+' data-key="'+esc(key)+'" data-k='+k+' value="'+esc(v==null?'':v)+'" placeholder="'+(ph||'')+'">';
+const xb=(sh,key)=>'<button class=xb data-x="'+sh+'|'+esc(key)+'">✕</button>';
+const tState=p=>{const f=S.fleet[p];return !f?'mis':(f.n==null||f.y==null||!f.d)?'inc':''};
+const sState=k=>S.dept[k]?'':'mis';
+function chk(){const T={mis:new Set(),inc:new Set()},D=new Set();S.volvo.forEach(r=>{const p=plate(r.c),t=tState(p);if(t)T[t].add(p);const k=norm(swap(r.b));if(sState(k))D.add(k)});return{T,D}}
+function vCam(){
+ const P=[...new Set(Object.keys(S.fleet).concat(S.volvo.map(r=>plate(r.c)),S.gits.map(g=>plate(g.a))))].filter(Boolean).sort((a,b)=>(tState(b)==='mis')-(tState(a)==='mis')||(a<b?-1:1));
+ const e=v=>v==null||v===''?'inc':'';
+ const rows=P.map(p=>{const x=S.fleet[p]||{};return[ci('c',p,'p',p,'',tState(p)==='mis'?'mis':''),ci('c',p,'y',x.y,'',e(x.y)),ci('c',p,'n',x.n,'',e(x.n)),ci('c',p,'d',x.d,'',e(x.d)),xb('c',p)]});
+ rows.push([ci('c','','p','','+ camion nou'),'','','','']);
+ return sheet(['NR. INMATRICULARE','AN FABRICATIE','CONSUM NORMAT','DEPARTAMENT',''],rows,'fc',msg.c)}
+function vSofT(){
+ const P=[...new Set(Object.keys(S.dept).concat(S.volvo.map(r=>norm(swap(r.b)))))].filter(Boolean).sort((a,b)=>(!S.dept[b])-(!S.dept[a])||(a<b?-1:1));
+ const rows=P.map(p=>[ci('s',p,'p',p,'',S.dept[p]==null?'mis':''),ci('s',p,'d',S.dept[p],'',S.dept[p]?'':'inc'),xb('s',p)]);
+ rows.push([ci('s','','p','','+ șofer nou'),'','']);
+ return sheet(['NUME PRENUME','DEPARTAMENT',''],rows,'fs',msg.s)}
+function vSet(){return'<div class=set>'+vImp()+'</div>'}
+function vFl(){
+ const P=[...new Set(S.volvo.map(r=>plate(r.c)).concat(S.gits.map(g=>plate(g.a))).concat(Object.keys(S.fleet)))].filter(Boolean).sort();
+ const miss=p=>{const x=S.fleet[p];return !x||x.n==null||x.y==null||!x.d};
+ P.sort((a,b)=>miss(b)-miss(a)||(a<b?-1:1));
+ return'<div class=box><h2>Date camioane</h2><p>Consum gol normat, an fabricație, departament. Cele cu roșu nu au toate datele; scorul lor poate ieși fals.</p></div><div class=fl><b>Camion</b><b>Normat</b><b>An</b><b>Dept.</b></div>'+
+ P.map(p=>{const x=S.fleet[p]||{};return'<div class="fl'+(miss(p)?' miss':'')+'"><span class=nm>'+esc(p)+'</span><input data-p="'+esc(p)+'" data-k=n inputmode=decimal value="'+(x.n==null?'':x.n)+'"><input data-p="'+esc(p)+'" data-k=y inputmode=numeric value="'+(x.y==null?'':x.y)+'"><input data-p="'+esc(p)+'" data-k=d value="'+esc(x.d||'')+'"></div>'}).join('')}
+function pbox(){return pend?'<div class=box><h2>Import '+({g:'GITS',v:'IMPORT VOLVO',c:'CAMIOANE',s:'SOFERI'})[pend.k]+'</h2><p>'+esc(pend.f.name)+'<br>Date existente: '+({g:S.gits.length,v:S.volvo.length,c:Object.keys(S.fleet).length,s:Object.keys(S.dept).length})[pend.k]+' rânduri. Ce faci cu ele?</p><button class=btn id=pa>Adaugă la cele existente</button><button class="btn g" id=pr>Înlocuiește tot</button><button class="btn g" id=pc>Anulează</button></div>':''}
+function vImp(){;return pbox()+'<div class=box><h2>GITS</h2><p>La import te întreb dacă adaugi sau înlocuiești. Acum: '+S.gits.length+' curse.</p><label class="btn">Importă Excel GITS<input type=file id=fg accept=".xlsx,.xls,.csv" hidden></label><div class=msg>'+esc(msg.g)+'</div></div>'+
+ '<div class=box><h2>IMPORT VOLVO</h2><p>Se citesc doar datele brute (șofer … total frânări); coloanele cu formule se calculează în aplicație. La import te întreb dacă adaugi sau înlocuiești. Acum: '+S.volvo.length+' rânduri.</p><label class="btn">Adaugă Excel Volvo<input type=file id=fv accept=".xlsx,.xls,.csv" hidden></label><div class=msg>'+esc(msg.v)+'</div>'+
+ '<button class="btn g" id=undo>Anulează ultimul import Volvo</button><button class="btn g" id=clr>'+(arm?'Apasă încă o dată: șterge tot Volvo':'Șterge toate datele Volvo')+'</button></div>'}
+function draw(){
+ $c.textContent=S.volvo.length+' rânduri Volvo · '+S.gits.length+' curse';
+ $n.innerHTML=[['gits','GITS'],['vol','IMPORT VOLVO'],['ana','ANALIZA'],['an2','analiza 2'],['cam','CAMIOANE'],['sof','SOFERI'],['set','⚙ Import']].map(t=>'<button data-t='+t[0]+(tab===t[0]?' class=on':'')+'>'+t[1]+'</button>').join('');
+ {const K=chk(),p=[],a=[...K.T.mis],d=[...K.D];
+  if(a.length)p.push('camioane negăsite în CAMIOANE: '+a.length+' ('+a.slice(0,6).join(', ')+(a.length>6?'…':'')+')');
+  if(K.T.inc.size)p.push('camioane cu date incomplete: '+K.T.inc.size);
+  if(d.length)p.push('șoferi negăsiți în SOFERI: '+d.length+' ('+d.slice(0,4).join(', ')+(d.length>4?'…':'')+')');
+  $w.style.display=p.length?'block':'none';$w.textContent='⚠ Atenție: '+p.join(' · ');wt=(a.length||K.T.inc.size)?'cam':'sof'}
+ $q.style.display=(tab==='gits'||tab==='vol')?'':'none';
+ $v.innerHTML=({gits:vGits,vol:vVol,ana:vAna,an2:vAn2,cam:vCam,sof:vSofT,set:vSet})[tab]();wire()}
+function wire(){
+ const g=i=>document.getElementById(i);
+ if(g('fg'))g('fg').onchange=e=>{if(e.target.files[0]){pend={k:'g',f:e.target.files[0]};draw()}};
+ if(g('fv'))g('fv').onchange=e=>{if(e.target.files[0]){pend={k:'v',f:e.target.files[0]};draw()}};
+ const go=m=>()=>{const p=pend;pend=null;if(m&&p)({g:impG,v:impV,c:impC,s:impS})[p.k](p.f,m);else draw()};
+ if(g('fc'))g('fc').onchange=e=>{if(e.target.files[0]){pend={k:'c',f:e.target.files[0]};draw()}};
+ if(g('fs'))g('fs').onchange=e=>{if(e.target.files[0]){pend={k:'s',f:e.target.files[0]};draw()}};
+ if(g('pa'))g('pa').onclick=go('add');if(g('pr'))g('pr').onclick=go('rep');if(g('pc'))g('pc').onclick=go(null);
+ if(g('undo'))g('undo').onclick=()=>{const m=Math.max(0,...S.volvo.map(r=>r.z||0)),k=S.volvo.length;S.volvo=S.volvo.filter(r=>r.z!==m);save();msg.v='Eliminate '+(k-S.volvo.length)+' rânduri.';draw()};
+ if(g('clr'))g('clr').onclick=()=>{if(!arm){arm=true;return draw()}arm=false;S.volvo=[];save();msg.v='Date Volvo șterse.';draw()};
+ document.querySelectorAll('[data-sh]').forEach(i=>i.onchange=()=>{const sh=i.dataset.sh,p=i.dataset.key,k=i.dataset.k,v=i.value.trim(),T=sh==='c'?S.fleet:S.dept;
+  if(sh==='s'&&(k==='nm'||k==='pn')){const a=p.split(' '),np=norm((k==='nm'?v:a[0])+' '+(k==='pn'?v:a.slice(1).join(' ')));if(np&&np!==p){S.dept[np]=S.dept[p]!=null?S.dept[p]:'';delete S.dept[p]}save();return draw()}
+  if(k==='p'){const np=sh==='c'?plate(v):norm(v);if(np&&np!==p){T[np]=T[p]!=null?T[p]:(sh==='c'?{}:'');delete T[p]}}
+  else if(sh==='c'){const x=S.fleet[p]=S.fleet[p]||{};x[k]=k==='d'?v.toUpperCase():n(v)}else S.dept[p]=v.toUpperCase();
+  save();draw()});
+ document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const a=b.dataset.x.split('|');delete (a[0]==='c'?S.fleet:S.dept)[a[1]];save();draw()});
+ document.querySelectorAll('[data-p]').forEach(i=>i.onchange=()=>{const p=i.dataset.p,k=i.dataset.k,x=S.fleet[p]=S.fleet[p]||{};x[k]=k==='d'?i.value.trim().toUpperCase():n(i.value);save();draw()})}
+const $c=document.getElementById('cnt'),$n=document.getElementById('nv'),$v=document.getElementById('v'),$q=document.getElementById('q'),$w=document.getElementById('warn');let wt='cam';$w.onclick=()=>{tab=wt;draw()};
+$q.oninput=e=>{q=e.target.value;$v.innerHTML=tab==='gits'?vGits():vVol()};
+$n.onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;arm=false;draw();$v.scrollTo(0,0)}};
+tab=S.volvo.length?'vol':'set';draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+<script>
+//CORE
+let S={gits:[],volvo:[],fleet:{},dept:{}},tab='set',q='',F={dep:'',an:'',min:10000,asc:false},msg={g:'',v:''},arm=false;
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('cons')||'{}'))}catch(e){}
+let LC=null;const save=()=>{LC=null;try{localStorage.setItem('cons',JSON.stringify(S))}catch(e){msg.v='Memoria telefonului este plină.'}};
+const n=v=>{if(v==null||v==='')return null;const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?x:null};
+const norm=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s*-\s*/g,'-').replace(/[.\s]+/g,' ').trim();
+const plate=s=>String(s==null?'':s).toUpperCase().replace(/\s/g,'');
+const swap=b=>{b=String(b||'').trim();const i=b.lastIndexOf(' ');return i<0?b:b.slice(i+1)+' '+b.slice(0,i)};
+const sum=(a,k)=>a.reduce((s,g)=>s+(g[k]||0),0);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(x,d=1)=>x==null||isNaN(x)?'—':x.toLocaleString('ro-RO',{minimumFractionDigits:d,maximumFractionDigits:d});
+function comp(r){
+ const a=norm(swap(r.b)),pl=plate(r.c),P=[],R=[];
+ for(const g of S.gits){if(plate(g.a)!==pl)continue;if(norm(g.b)===a)P.push(g);else if(norm(g.c)===a)R.push(g)}
+ const all=P.concat(R),km=sum(all,'km')||null;
+ const av=k=>{const h=A=>{const v=A.map(g=>g[k]).filter(x=>x!=null);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};const x=h(P);return x!=null?x:h(R)};
+ const full=av('full'),emp=av('emp'),lit=sum(all,'l')||null;
+ const tw=all.filter(g=>g.t>0),tk=sum(tw,'km'),ton=tk>0?tw.reduce((s,g)=>s+g.t*g.km,0)/tk:null;
+ const fl=S.fleet[pl]||{},V=fl.n==null?null:fl.n;
+ const Rr=r.o?r.p/r.o:null,Sx=(r.i>0&&r.j>0)?r.i-r.j:null,T=r.m>10?24*r.m/100:null;
+ const X=(full>0&&r.l>0)?full-r.l:null,AB=(emp>0&&V>0)?emp-V:null;
+ let sc=null;
+ if(r.d>=500){
+  const e=r.e||0,F_=r.f||0,G=r.g||0,H=r.h||0,K=r.k||0,N=r.n||0,Ss=Math.abs(Sx||0),x=Math.abs(X||0),ab=Math.abs(AB||0);
+  const p=(e<45?0:e>=90?20:15)+(F_<8?15:0)+(G<55?0:G>=90?20:15)+(H<10?0:H>=25?20:H>=18?15:10)+(K>35?0:K<=10?20:20-(K-10)*(20/25))+(N<70?0:N>=90?25:20)+(Rr!=null&&Rr<5?25-Rr*4:0)+(Ss<4?10:0)+(x<1.5?Math.max(0,50-x*20):0)+(ab<1.5?Math.max(0,50-ab*20):0);
+  const m=(F_>=7?(F_>20?10+Math.floor((F_-20)/10)*3:(F_-7)*.5):0)+(K>11?(K>25?10+Math.floor((K-25)/10)*3:(K-11)*.5):0)+(Rr!=null&&Rr>=5?(Rr>12?10+(Rr-12):(Rr-5)*.5):0)+(Ss>=3.5?(Ss-3.5)*.5:0)+(x>=1.5?(x-1.5)*15+(x>3.5?(x-3.5)*3:0):0)+(ab>=1.5?(ab-1.5)*15+(ab>3.5?(ab-3.5)*3:0):0);
+  sc=Math.max(0,p-m)}
+ return{z:fl.d||'',at:S.dept[a]||'',W:r.l!=null?r.l-(T||0)*.5:null,name:swap(r.b),pl,km,full,emp,lit,ton,V,an:fl.y,dep:S.dept[a]||fl.d||'—',Rr,Sx,T,X,AB,sc}}
+//END
+function load(file,pick,cb){const fr=new FileReader();fr.onload=e=>{try{const wb=XLSX.read(e.target.result,{type:'array'});const nm=wb.SheetNames.find(x=>x.trim().toUpperCase()===pick)||wb.SheetNames[0];cb(XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:null,raw:true}),nm)}catch(err){msg.g=msg.v='Fișier necitibil.';draw()}};fr.readAsArrayBuffer(file)}
+function hdr(rows,key){return rows.findIndex(r=>r.some(c=>c!=null&&norm(c).includes(key)))}
+function impG(file){load(file,'GITS',(rows,nm)=>{
+ const h=hdr(rows,'INMATRICULARE');if(h<0){msg.g='Nu găsesc coloana „Nr inmatriculare”.';return draw()}
+ const out=[];for(const r of rows.slice(h+1)){if(!r[0])continue;
+  out.push({a:String(r[0]).trim(),b:r[1]||'',c:r[2]||'',dp:r[3]||'',ds:r[4]||'',km:n(r[5])||0,l:n(r[6])||0,full:n(r[7]),emp:n(r[8]),t:n(r[9])||0})}
+ S.gits=out;save();msg.g='GITS înlocuit: '+out.length+' curse (foaia '+nm+').';draw()})}
+function impV(file){load(file,'IMPORT VOLVO',(rows,nm)=>{
+ const h=hdr(rows,'VEHICUL');if(h<0){msg.v='Nu găsesc coloana „Vehicule”.';return draw()}
+ const H=rows[h].map(norm),c=H.findIndex(x=>x.includes('VEHICUL')),col=t=>H.indexOf(t);
+ const cN=col('CONSUM GOL NORMAT'),cY=col('AN FABRICARIE'),cZ=col('DEPARTAMENT'),cT=col('DEPARTAMENT SOFER');
+ const seen=new Set(S.volvo.map(k=>[norm(k.b),plate(k.c),k.d,k.i,k.k].join('|')));const id=Date.now();let add=0,dup=0;
+ for(const r of rows.slice(h+1)){
+  if(!r[c]||n(r[c+1])==null)continue;
+  const o={b:r[c-1]||'',c:String(r[c]).trim(),z:id};'defghijklmnop'.split('').forEach((k,i)=>o[k]=n(r[c+1+i]));
+  const key=[norm(o.b),plate(o.c),o.d,o.i,o.k].join('|');if(seen.has(key)){dup++;continue}seen.add(key);S.volvo.push(o);add++;
+  const pl=plate(o.c),fl=S.fleet[pl]=S.fleet[pl]||{};
+  if(cN>=0&&n(r[cN])!=null&&fl.n==null)fl.n=n(r[cN]);if(cY>=0&&n(r[cY])!=null&&fl.y==null)fl.y=n(r[cY]);if(cZ>=0&&r[cZ]&&!fl.d)fl.d=String(r[cZ]);
+  if(cT>=0&&r[cT])S.dept[norm(swap(o.b))]=String(r[cT])}
+ save();msg.v='Adăugate '+add+' rânduri Volvo'+(dup?' ('+dup+' duplicate ignorate)':'')+'.';draw()})}
+const colL=i=>{let t='';i++;while(i>0){const m=(i-1)%26;t=String.fromCharCode(65+m)+t;i=Math.floor((i-1)/26)}return t};
+const fmt=v=>v==null||v===''?'':typeof v==='number'?(Math.round(v*100)/100).toString().replace('.',','):esc(v);
+function grid(n,h1,h2,rows,r0){
+ let o='<table><thead><tr><th class="rn r0"></th>'+Array.from({length:n},(_,i)=>'<th class="lt r0'+(i?'':' s2')+'">'+colL(i)+'</th>').join('')+'</tr></thead><tbody>';
+ const row=(a,k,cl)=>'<tr class="'+cl+'"><th class="rn">'+k+'</th>'+a.map((c,i)=>{const v=Array.isArray(c)?c[0]:c,x=Array.isArray(c)?c[1]:'';return'<td class="'+(typeof v==='number'?'n ':'')+(i?'':'s2 ')+x+'">'+fmt(v)+'</td>'}).join('')+'</tr>';
+ if(h1)o+=row(h1,1,'h1');o+=row(h2,h1?2:1,'h2');
+ rows.forEach((a,i)=>o+=row(a,r0+i,''));return o+'</tbody></table>'}
+const tq=()=>norm(q);
+function vGits(){
+ const t=tq(),l=S.gits.filter(g=>!t||norm(g.a+' '+g.b+' '+g.c).includes(t));
+ if(!S.gits.length)return'<p class=empty>GITS este gol. Importă fișierul din tabul ⚙.</p>';
+ return grid(10,null,['Nr inmatriculare','Sofer','Sofer rezerva','Data plecare','Data sosire','KM parcursi','Litri consumati','Consum plin','Consum gol','Tonaj mediu / km'].map(h=>[h,'gh']),l.map(g=>[g.a,g.b,g.c,g.dp,g.ds,g.km,g.l,g.full,g.emp,g.t]),2)}
+const HV=['NUME SOFER','Şoferi','Vehicule','Condus (km)','Control viteză de croazieră (%)','Sarcină motor (%)','Modul de conducere Economie (%)','% distanță în rulare liberă din distanța totală (%)','Medie combustibil la condus (l/100 km)','Medie combustibil control viteză de croazieră (l/100 km)','Mers la ralanti (l)','Medie diesel cu motorul pornit (l/100 km)','Greutate ridicată vehicul (%)','Anticipare și frânare','Total opriri (cantitate)','Total utilizare frâne (cantitate)','SARCINA MOTOR PONDERATA','FRANARI 100/KM','DIFERENTA CONDUS PEDALA SI PILOT','TONAJ MEDIU VOLVO','MEDIA PONDERATA CONSUM NORMAT','CONSUM GOL NORMAT','CONSUM GOL VOLVO','DIFERENTA CONSUM  VOLVO/GITS','AN FABRICARIE','DEPARTAMENT','Ralanti Ponderat','DIFERENTA NORMAT/GITS','Scor General','km gits','Consum plin','Consum gol','litri consumati PLIN gits','LITRI CONSUMATI GOL GITS','Tonaj mediu / km','Economie Ponderata','Anticipare Ponderata','Franari Ponderate','Croaziera Ponderata','Km Ponderati','Loc Clasament','VOLVO  PONDERAT','Km Ponderati gits','GITS  PLIN  PONDERAT','DIFERENTA PONDERATA','DEPARTAMENT SOFER','tonaj ponderat','Scor x KM','loc scor ponderat'];
+function vVol(){
+ if(!S.volvo.length)return'<p class=empty>IMPORT VOLVO este gol. Importă fișierul din tabul ⚙.</p>';
+ const t=tq(),rows=[];
+ LL().forEach(x=>{const r=x.r,c=x.c;if(t&&!norm(c.name+' '+r.c).includes(t))return;
+  const D=r.d,AD=c.km,AE=c.full,AF=c.emp,V=c.V,AP=D*r.l>0?r.l*D:null,AQ=AD>0?AD:null;
+  rows.push([c.name,r.b,r.c,r.d,r.e,r.f,r.g,r.h,r.i,r.j,r.k,r.l,r.m,r.n,r.o,r.p,
+  D&&r.f?r.f*D:null,c.Rr,c.Sx,c.T,V>0&&D>0?V*D/100:null,V,c.W,c.X,c.an,c.z,
+  D>0&&r.k>0?r.k*D:null,c.AB,c.sc,AD,AE,AF,c.lit,AF>0&&AD>0?AF*AD/100:null,c.ton,
+  D>0&&r.g>0?r.g*D:null,D>0&&r.n>0?r.n*D:null,D>0&&c.Rr!=null?c.Rr*D:null,D>0&&r.e>0?r.e*D:null,D>0?D:null,x.AO,
+  AP,AQ,AD>0&&AE>0?AE*AD:null,AQ>0&&AP>0?AP-AQ:0,c.at,AD*c.ton>0?AD*c.ton:null,x.AV,x.AW])});
+ const g1=Array(49).fill('');g1[0]=['VOLVO','g1'];g1[16]=['CALCULE','cy'];g1[29]='GITS';g1[35]=['CALCULE','cy'];
+ return grid(49,g1,HV.map((h,i)=>[h,i<16?'dh':'ph']),rows,3)}
+function LL(){
+ if(LC)return LC;const A=S.volvo.map(r=>({r,c:comp(r)})),Y=x=>x.c.an+'|'+x.c.z;
+ A.forEach(x=>{const D=x.r.d,AC=x.c.sc;x.AV=(D<200||AC==null)?null:AC*D});
+ A.forEach((x,i)=>{const D=x.r.d,AC=x.c.sc;
+  x.AO=(D<=6000||AC==null)?null:A.filter(y=>Y(y)===Y(x)&&y.c.sc>AC).length+A.slice(0,i+1).filter(y=>Y(y)===Y(x)&&y.c.sc===AC).length;
+  x.AW=(D<=6000||x.AV==null)?null:A.filter(y=>Y(y)===Y(x)&&y.AV>x.AV).length+A.slice(0,i+1).filter(y=>Y(y)===Y(x)&&y.AV===x.AV).length});
+ return LC=A}
+function vAna(){
+ const L=LL(),rows=['EXTERN','INTERN'].map(d=>{const l=L.filter(x=>x.c.z===d),w=k=>{const a=l.filter(x=>x.c.km>0&&x.c[k]>0),s=sum(a.map(x=>x.c),'km');return s?a.reduce((t,x)=>t+x.c[k]*x.c.km,0)/s:0};
+  return[[d,'tt'],Math.round(sum(l.map(x=>x.r),'d'))+' km',w('full'),w('emp'),w('ton')]});
+ return'<table><tbody><tr><td class="bl" colspan=5>ANALIZĂ</td></tr><tr>'+['','CONDUS VOLVO','CONDUS PLIN GITS','CONDUS GOL GITS','TONAJ'].map(h=>'<td class=tt>'+h+'</td>').join('')+'</tr>'+rows.map(a=>'<tr>'+a.map((c,i)=>'<td class="'+(i?'n':'tt')+'">'+(i==0?c[0]:fmt(c))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+const YRS=[2026,2025,2024,2023,2022,2021],ok=x=>x.c.emp!=null&&x.c.V!=null,df=x=>x.c.emp-x.c.V;
+function top(L,cond,ord,lim){let o=[];YRS.forEach((y,k)=>{o=o.concat(L.filter(x=>x.c.an===y&&x.c.at==='EXTERN'&&x.r.d>10000&&cond(x)).sort(ord).slice(0,Array.isArray(lim)?lim[k]:lim))});
+ return o.map(x=>[x.c.name,x.c.pl,x.c.sc,x.c.W,x.c.emp,x.c.V,x.c.an,x.r.d])}
+function vAn2(){
+ if(!S.volvo.length)return'<p class=empty>Importă datele Volvo și GITS din tabul ⚙.</p>';
+ const L=LL(),sc=x=>x.c.sc,S1=[
+ ['top 4 in functie de an fabricatie cei mai buni PUNCTAJ+CONSUM',top(L,x=>ok(x)&&sc(x)>100&&x.c.emp<=x.c.V+1,(a,b)=>a.c.emp-b.c.emp,[3,3,3,3,1,1]),'top slab 4 in functie de an fabricatie potrivit (INTRE 1 SI 2 LITRI DAR NOTA OK)',top(L,x=>ok(x)&&sc(x)>100&&df(x)>=1&&df(x)<=2,(a,b)=>df(b)-df(a),4)],
+ ['top 4 in functie de an fabricatie  cosumuri bune dar scor mic',top(L,x=>ok(x)&&sc(x)>100&&df(x)>0&&df(x)<=1,(a,b)=>a.c.emp-b.c.emp,3),'top slab 4 in functie de an fabricatie slabuti (AU SUB 2 LITRI DIFERENTA DAR AU SI PUNTAJ MIC)',top(L,x=>ok(x)&&sc(x)<100&&x.c.emp>0&&x.c.V>0&&df(x)>=1&&df(x)<=2,(a,b)=>sc(a)-sc(b),4)],
+ ['top 4 in functie de an fabricatie scor mare dar consum volvo mare',top(L,x=>ok(x)&&df(x)>=0&&df(x)<=1,(a,b)=>b.c.W-a.c.W,3),'top slab 4 in functie de an fabricatie mare DE 2 LITRI',top(L,x=>ok(x)&&df(x)>=2,(a,b)=>df(b)-df(a),4)]];
+ const H=['nr crt','nume sofer','nr camion','scor general','consum VOLVO','consum GITS','consum NORMAT','an fabricatie','km'];
+ let o='<table><tbody>';
+ S1.forEach(s=>{const a=s[1],b=s[3],m=Math.max(a.length,b.length,1);
+  o+='<tr><td></td><td class=tt colspan=8>'+esc(s[0])+'</td><td></td><td></td><td class=tt colspan=8>'+esc(s[2])+'</td></tr><tr>'+H.map(h=>'<td><b>'+h+'</b></td>').join('')+'<td></td>'+H.map(h=>'<td><b>'+h+'</b></td>').join('')+'</tr>';
+  for(let i=0;i<m;i++){const side=r=>'<td class=gr>'+(r?i+1:'')+'</td>'+(r?r.map(v=>'<td class="'+(typeof v==='number'?'n':'')+'">'+fmt(v)+'</td>').join(''):'<td></td>'.repeat(8));
+   o+='<tr>'+side(a[i])+'<td></td>'+side(b[i])+'</tr>'}
+  o+='<tr><td colspan=19></td></tr>'});
+ return o+'</tbody></table>'}
+function vSet(){return'<div class=set>'+vImp()+vFl()+'</div>'}
+function vFl(){
+ const P=[...new Set(S.volvo.map(r=>plate(r.c)).concat(S.gits.map(g=>plate(g.a))).concat(Object.keys(S.fleet)))].filter(Boolean).sort();
+ const miss=p=>{const x=S.fleet[p];return !x||x.n==null||x.y==null||!x.d};
+ P.sort((a,b)=>miss(b)-miss(a)||(a<b?-1:1));
+ return'<div class=box><h2>Date camioane</h2><p>Consum gol normat, an fabricație, departament. Cele cu roșu nu au toate datele; scorul lor poate ieși fals.</p></div><div class=fl><b>Camion</b><b>Normat</b><b>An</b><b>Dept.</b></div>'+
+ P.map(p=>{const x=S.fleet[p]||{};return'<div class="fl'+(miss(p)?' miss':'')+'"><span class=nm>'+esc(p)+'</span><input data-p="'+esc(p)+'" data-k=n inputmode=decimal value="'+(x.n==null?'':x.n)+'"><input data-p="'+esc(p)+'" data-k=y inputmode=numeric value="'+(x.y==null?'':x.y)+'"><input data-p="'+esc(p)+'" data-k=d value="'+esc(x.d||'')+'"></div>'}).join('')}
+function vImp(){return'<div class=box><h2>GITS</h2><p>Se înlocuiește complet la fiecare import. Acum: '+S.gits.length+' curse.</p><label class="btn">Importă Excel GITS<input type=file id=fg accept=".xlsx,.xls,.csv" hidden></label><div class=msg>'+esc(msg.g)+'</div></div>'+
+ '<div class=box><h2>IMPORT VOLVO</h2><p>Se citesc doar datele brute (șofer … total frânări). Coloanele cu formule se calculează în aplicație, iar rândurile se adaugă. Acum: '+S.volvo.length+' rânduri.</p><label class="btn">Adaugă Excel Volvo<input type=file id=fv accept=".xlsx,.xls,.csv" hidden></label><div class=msg>'+esc(msg.v)+'</div>'+
+ '<button class="btn g" id=undo>Anulează ultimul import Volvo</button><button class="btn g" id=clr>'+(arm?'Apasă încă o dată: șterge tot Volvo':'Șterge toate datele Volvo')+'</button></div>'}
+function draw(){
+ $c.textContent=S.volvo.length+' rânduri Volvo · '+S.gits.length+' curse GITS';
+ $n.innerHTML=[['imp','Import'],['sof','Șoferi'],['cls','Clasament'],['flt','Camioane']].map(t=>'<button data-t='+t[0]+(tab===t[0]?' class=on':'')+'>'+t[1]+'</button>').join('');
+ const L=(tab==='sof'||tab==='cls')?S.volvo.map(r=>({r,c:comp(r)})):[];
+ $v.innerHTML=tab==='imp'?vImp():tab==='sof'?vSof(L):tab==='cls'?vClas(L):vFl();wire()}
+function wire(){
+ const g=i=>document.getElementById(i);
+ if(g('fg'))g('fg').onchange=e=>e.target.files[0]&&impG(e.target.files[0]);
+ if(g('fv'))g('fv').onchange=e=>e.target.files[0]&&impV(e.target.files[0]);
+ if(g('undo'))g('undo').onclick=()=>{const m=Math.max(0,...S.volvo.map(r=>r.z||0));const k=S.volvo.length;S.volvo=S.volvo.filter(r=>r.z!==m);save();msg.v='Eliminate '+(k-S.volvo.length)+' rânduri.';draw()};
+ if(g('clr'))g('clr').onclick=()=>{if(!arm){arm=true;return draw()}arm=false;S.volvo=[];save();msg.v='Date Volvo șterse.';draw()};
+ if(g('q'))g('q').oninput=e=>{q=e.target.value;const p=e.target.selectionStart;draw();const i=g('q');i.focus();i.setSelectionRange(p,p)};
+ if(g('fd'))g('fd').onchange=e=>{F.dep=e.target.value;draw()};
+ if(g('fa'))g('fa').onchange=e=>{F.an=e.target.value;draw()};
+ if(g('fm'))g('fm').onchange=e=>{F.min=n(e.target.value)||0;draw()};
+ if(g('fo'))g('fo').onchange=e=>{F.asc=e.target.value==='1';draw()};
+ document.querySelectorAll('[data-p]').forEach(i=>i.onchange=()=>{const p=i.dataset.p,k=i.dataset.k,x=S.fleet[p]=S.fleet[p]||{};x[k]=k==='d'?i.value.trim().toUpperCase():n(i.value);save();draw()})}
+const $c=document.getElementById('cnt'),$n=document.getElementById('nv'),$v=document.getElementById('v');
+$n.onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;arm=false;draw();scrollTo(0,0)}};
+tab=S.volvo.length?'sof':'imp';draw();
+</script></body></html>

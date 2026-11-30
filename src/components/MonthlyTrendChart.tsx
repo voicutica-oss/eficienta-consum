@@ -1,0 +1,198 @@
+import React, { useRef, useState } from 'react';
+import { FileText, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { MonthlyTrendPoint } from '../types/fleet';
+import { fmtRo } from '../utils/fleetEngine';
+import { exportSingleElementToPdf } from '../utils/pdfExport';
+
+interface MonthlyTrendChartProps {
+  data: MonthlyTrendPoint[];
+  selectedMonth?: string;
+  onSelectMonth?: (monthKey: string) => void;
+}
+
+export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
+  data,
+  selectedMonth,
+  onSelectMonth,
+}) => {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  if (data.length === 0) {
+    return null;
+  }
+
+  const maxVal = Math.max(
+    ...data.map((d) => Math.max(d.avgPlin ?? 0, d.avgGol ?? 0)),
+    1
+  );
+
+  const last = data[data.length - 1];
+  const lastDelta = last?.deltaGolPct;
+
+  const handleExportPdf = async () => {
+    if (!sectionRef.current || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportSingleElementToPdf({
+        element: sectionRef.current,
+        title: 'Consum Lunar (GITS)',
+        subtitle: `${data.length} luni analizate · Plin vs. Gol (L/100 km)`,
+        filename: `Consum_Lunar_GITS_${new Date().toISOString().slice(0, 10)}.pdf`,
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      data-pdf-block="true"
+      className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+    >
+      <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2.5">
+          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+            Consum Lunar (GITS)
+          </h3>
+          <span className="hidden sm:inline text-[11px] text-slate-500">
+            Plin (închis) vs. Gol (albastru) · L/100 km
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {last && lastDelta != null && (
+            <div className="flex items-center gap-1.5 text-[11px] font-mono-num shrink-0">
+              <span className="text-slate-500 font-sans">{last.shortLabel}:</span>
+              {lastDelta > 0.05 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <TrendingUp className="h-3 w-3" />
+                  +{fmtRo(lastDelta, 1)}% ({last.deltaGolL100 != null ? `+${fmtRo(last.deltaGolL100, 2)}` : ''} L/100)
+                </span>
+              ) : lastDelta < -0.05 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                  <TrendingDown className="h-3 w-3" />
+                  {fmtRo(lastDelta, 1)}% ({last.deltaGolL100 != null ? fmtRo(last.deltaGolL100, 2) : ''} L/100)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                  <Minus className="h-3 w-3" />
+                  Stabil ({fmtRo(lastDelta, 1)}%)
+                </span>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            data-pdf-hide="true"
+            onClick={() => void handleExportPdf()}
+            disabled={exportingPdf}
+            title="Exportă graficul Consum Lunar ca PDF"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <FileText className="h-3 w-3 text-red-700" />
+            <span>{exportingPdf ? '...' : 'PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="p-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+          {data.map((m) => {
+            const isSelected = selectedMonth === m.monthKey;
+            const plinH = Math.max(8, ((m.avgPlin ?? 0) / maxVal) * 100);
+            const golH = Math.max(8, ((m.avgGol ?? 0) / maxVal) * 100);
+            const deltaPct = m.deltaGolPct;
+            const deltaL = m.deltaGolL100;
+
+            return (
+              <button
+                key={m.monthKey}
+                type="button"
+                onClick={() =>
+                  onSelectMonth?.(isSelected ? 'ALL' : m.monthKey)
+                }
+                disabled={!onSelectMonth}
+                className={`flex flex-col justify-between rounded-lg border p-2 text-left transition-colors ${
+                  isSelected
+                    ? 'border-slate-600 bg-slate-100/90'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+                } ${onSelectMonth ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                <div className="flex items-center justify-between gap-1 w-full">
+                  <span className="text-[11px] font-bold text-slate-900 truncate">
+                    {m.shortLabel}
+                  </span>
+                  {deltaPct != null ? (
+                    deltaPct > 0.05 ? (
+                      <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-semibold text-red-700 shrink-0">
+                        <TrendingUp className="h-2.5 w-2.5" />
+                        +{fmtRo(deltaPct, 1)}%
+                      </span>
+                    ) : deltaPct < -0.05 ? (
+                      <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-semibold text-emerald-700 shrink-0">
+                        <TrendingDown className="h-2.5 w-2.5" />
+                        {fmtRo(deltaPct, 1)}%
+                      </span>
+                    ) : (
+                      <span className="font-mono-num text-[10px] text-slate-500">
+                        0,0%
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-[10px] text-slate-400">Bază</span>
+                  )}
+                </div>
+
+                {/* Compact Mini Bar Pair */}
+                <div className="mt-1.5 flex h-12 items-end gap-1.5 border-b border-slate-200 pb-1 w-full">
+                  <div className="flex flex-1 flex-col items-center justify-end h-full">
+                    <span className="font-mono-num text-[9px] font-semibold text-slate-700 leading-none mb-0.5">
+                      {fmtRo(m.avgPlin, 1)}
+                    </span>
+                    <div
+                      className="w-full rounded-t-xs bg-slate-800 transition-all"
+                      style={{ height: `${plinH}%` }}
+                      title={`Plin: ${fmtRo(m.avgPlin, 2)} L/100`}
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col items-center justify-end h-full">
+                    <span className="font-mono-num text-[9px] font-semibold text-sky-700 leading-none mb-0.5">
+                      {fmtRo(m.avgGol, 1)}
+                    </span>
+                    <div
+                      className="w-full rounded-t-xs bg-sky-500 transition-all"
+                      style={{ height: `${golH}%` }}
+                      title={`Gol: ${fmtRo(m.avgGol, 2)} L/100`}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-1.5 space-y-0.5 text-[10px] font-mono-num text-slate-600 w-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>{m.tripsCount} cur.</span>
+                    <span className="truncate">{m.totalKm.toLocaleString('ro-RO')} km</span>
+                  </div>
+                  {deltaL != null && (
+                    <div
+                      className={`font-semibold leading-tight ${
+                        deltaL > 0.05
+                          ? 'text-red-700'
+                          : deltaL < -0.05
+                            ? 'text-emerald-700'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {deltaL > 0 ? `+${fmtRo(deltaL, 2)}` : fmtRo(deltaL, 2)} L gol
+                    </div>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+};

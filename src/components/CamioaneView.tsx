@@ -1,0 +1,1121 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileText,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  FleetTruckMap,
+  FleetTruckMeta,
+  GitsRecord,
+  NormRulesConfig,
+  PendingImportState,
+  VolvoRawRow,
+} from '../types/fleet';
+import {
+  colLetter,
+  DEFAULT_DEPARTMENTS,
+  getNormRuleDeptLabel,
+  getNormRuleKey,
+  getTruckState,
+  NORM_RULE_DEPTS,
+  normalizeDeptName,
+  parseNum,
+  plate,
+} from '../utils/fleetEngine';
+import { useResizableColumns } from '../hooks/useResizableColumns';
+import { exportCamioaneToPdf } from '../utils/exporters';
+import { exportSingleElementToPdf } from '../utils/pdfExport';
+import { ColumnResizeHandle } from './ColumnResizeHandle';
+import { DualScrollContainer } from './DualScrollContainer';
+import { PendingImportCard } from './PendingImportCard';
+
+interface CamioaneViewProps {
+  fleet: FleetTruckMap;
+  volvo: VolvoRawRow[];
+  gits: GitsRecord[];
+  driversCount: number;
+  statusMessage: string;
+  departments: string[];
+  onAddDepartment: (name: string) => void;
+  onDeleteDepartment: (name: string) => void;
+  normRules: NormRulesConfig;
+  onUpdateNormRules: (next: NormRulesConfig) => void;
+  onApplyNormRules: (mode: 'missing_only' | 'overwrite_matching') => void;
+  pendingImport: PendingImportState | null;
+  onSelectFile: (file: File) => void;
+  onTogglePendingTarget: (target: 'gits' | 'volvo' | 'camioane' | 'soferi') => void;
+  onToggleTruckDiff: (plateKey: string) => void;
+  onToggleDriverDiff: (driverKey: string) => void;
+  onToggleAbsentTruck?: (plateKey: string) => void;
+  onToggleAbsentDriver?: (driverKey: string) => void;
+  onBatchDiffSelect: (
+    kind: 'camioane' | 'soferi',
+    action: 'all' | 'none' | 'new_only'
+  ) => void;
+  onConfirmImport: (mode: 'add' | 'rep') => void;
+  onCancelImport: () => void;
+  onUpdateTruck: (plateKey: string, field: keyof FleetTruckMeta, value: string) => void;
+  onToggleTruckAltConsum: (plateKey: string, altConsum: boolean) => void;
+  onToggleTruckSold: (plateKey: string, sold: boolean) => void;
+  onToggleTruckExcluded: (plateKey: string, excluded: boolean) => void;
+  onBatchExcludeSold: (excluded: boolean) => void;
+  onRenameTruck: (oldPlate: string, newPlate: string) => void;
+  onDeleteTruck: (plateKey: string) => void;
+}
+
+type TruckFilter = string;
+
+const COLS = [
+  { key: 'nr', label: 'NR. INMATRICULARE' },
+  { key: 'an', label: 'AN FABRICATIE' },
+  { key: 'normat', label: 'CONSUM NORMAT' },
+  { key: 'dept', label: 'DEPARTAMENT' },
+  { key: 'altConsum', label: 'ALT CONSUM' },
+  { key: 'vanduta', label: 'VÂNDUTĂ' },
+  { key: 'exclus', label: 'EXCLUS DIN CALCUL' },
+  { key: 'act', label: '' },
+] as const;
+
+const DEFAULT_WIDTHS: Record<string, number> = {
+  nr: 170,
+  an: 130,
+  normat: 145,
+  dept: 165,
+  altConsum: 115,
+  vanduta: 100,
+  exclus: 155,
+  act: 54,
+};
+
+const PAGE_SIZE = 100;
+
+interface EditableCellInputProps {
+  value: string;
+  placeholder?: string;
+  inputMode?: 'text' | 'numeric' | 'decimal';
+  className?: string;
+  onCommit: (nextVal: string) => void;
+}
+
+const EditableCellInput: React.FC<EditableCellInputProps> = ({
+  value,
+  placeholder,
+  inputMode = 'text',
+  className = '',
+  onCommit,
+}) => {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      inputMode={inputMode}
+      value={draft}
+      placeholder={placeholder}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) {
+          onCommit(draft);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+};
+
+export const CamioaneView: React.FC<CamioaneViewProps> = ({
+  fleet,
+  volvo,
+  gits,
+  driversCount,
+  statusMessage,
+  departments,
+  onAddDepartment,
+  onDeleteDepartment,
+  normRules,
+  onUpdateNormRules,
+  onApplyNormRules,
+  pendingImport,
+  onSelectFile,
+  onTogglePendingTarget,
+  onToggleTruckDiff,
+  onToggleDriverDiff,
+  onToggleAbsentTruck,
+  onToggleAbsentDriver,
+  onBatchDiffSelect,
+  onConfirmImport,
+  onCancelImport,
+  onUpdateTruck,
+  onToggleTruckAltConsum,
+  onToggleTruckSold,
+  onToggleTruckExcluded,
+  onBatchExcludeSold,
+  onRenameTruck,
+  onDeleteTruck,
+}) => {
+  const [newPlate, setNewPlate] = useState('');
+  const [newDeptName, setNewDeptName] = useState('');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<TruckFilter>('ALL');
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [newYearInput, setNewYearInput] = useState('2027');
+  const [page, setPage] = useState(1);
+  const [showAllRows, setShowAllRows] = useState(false);
+  const [exportingRulesPdf, setExportingRulesPdf] = useState(false);
+  const rulesMatrixRef = useRef<HTMLElement>(null);
+
+  const { getWidth, startResize, resetWidth } = useResizableColumns(
+    'cf_cols_camioane_v1',
+    DEFAULT_WIDTHS,
+    50
+  );
+
+  const allPlates = useMemo(() => {
+    const set = new Set<string>(Object.keys(fleet));
+    for (const r of volvo) {
+      const p = plate(r.c);
+      if (p) set.add(p);
+    }
+    for (const g of gits) {
+      const p = plate(g.a);
+      if (p) set.add(p);
+    }
+    const list = Array.from(set).filter(Boolean);
+    const rankMap = new Map<string, number>();
+    for (const p of list) {
+      const isMis = getTruckState(p, fleet) === 'mis' ? 0 : 1;
+      const isSold = fleet[p]?.vanduta ? 1 : 0;
+      rankMap.set(p, isMis * 2 + isSold);
+    }
+    return list.sort(
+      (a, b) => (rankMap.get(a) ?? 0) - (rankMap.get(b) ?? 0) || a.localeCompare(b)
+    );
+  }, [fleet, volvo, gits]);
+
+  const stats = useMemo(() => {
+    let complete = 0;
+    let incomplete = 0;
+    let sold = 0;
+    let excludedCount = 0;
+    let altConsumCount = 0;
+    for (const p of allPlates) {
+      const meta = fleet[p];
+      if (meta?.exclusDinCalcul) excludedCount++;
+      if (meta?.altConsum) altConsumCount++;
+      if (meta?.vanduta) {
+        sold++;
+      } else if (getTruckState(p, fleet) === '') {
+        complete++;
+      } else {
+        incomplete++;
+      }
+    }
+    return {
+      total: allPlates.length,
+      complete,
+      incomplete,
+      sold,
+      excludedCount,
+      altConsumCount,
+    };
+  }, [allPlates, fleet]);
+
+  const filteredPlates = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allPlates.filter((p) => {
+      const meta = fleet[p] || {};
+      const isSold = Boolean(meta.vanduta);
+      const ts = getTruckState(p, fleet);
+
+      if (filter === 'INCOMPLETE' && (isSold || ts === '')) return false;
+      if (filter === 'SOLD' && !isSold) return false;
+      if (filter === 'ALT_CONSUM' && !meta.altConsum) return false;
+      if (
+        filter !== 'ALL' &&
+        filter !== 'INCOMPLETE' &&
+        filter !== 'SOLD' &&
+        filter !== 'ALT_CONSUM' &&
+        (isSold || normalizeDeptName(meta.d) !== filter)
+      ) {
+        return false;
+      }
+
+      if (q) {
+        const yearStr = meta.y != null ? String(meta.y) : '';
+        const deptStr = (meta.d || '').toLowerCase();
+        if (
+          !p.toLowerCase().includes(q) &&
+          !yearStr.includes(q) &&
+          !deptStr.includes(q)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [allPlates, fleet, filter, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredPlates.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visiblePlates = useMemo(() => {
+    if (showAllRows || filteredPlates.length <= PAGE_SIZE) return filteredPlates;
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredPlates.slice(start, start + PAGE_SIZE);
+  }, [filteredPlates, showAllRows, safePage]);
+
+  // All years displayed in the Norm Rules matrix (configured years + any years on existing trucks)
+  const matrixYears = useMemo(() => {
+    const s = new Set<number>(normRules.years || []);
+    for (const meta of Object.values(fleet)) {
+      if (meta?.y != null && Number.isFinite(meta.y)) {
+        s.add(Math.round(meta.y));
+      }
+    }
+    return Array.from(s).sort((a, b) => b - a);
+  }, [normRules.years, fleet]);
+
+  // Count active (non-sold) trucks matching each (year, dept) pair
+  const matchCountByYearDept = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of allPlates) {
+      const meta = fleet[p];
+      if (!meta || meta.vanduta) continue;
+      const key = getNormRuleKey(meta.y, meta.d, meta.altConsum);
+      if (key) {
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [allPlates, fleet]);
+
+  const totalAffectedByRules = useMemo(() => {
+    let missingCount = 0;
+    let totalMatching = 0;
+    for (const p of allPlates) {
+      const meta = fleet[p];
+      if (!meta || meta.vanduta) continue;
+      const key = getNormRuleKey(meta.y, meta.d, meta.altConsum);
+      if (!key) continue;
+      let val = normRules.rules[key];
+      if ((val == null || val <= 0) && key.endsWith('|ALT_CONSUM')) {
+        val = normRules.rules[`${Math.round(meta.y!)}|COMUNITATE`];
+      }
+      if (typeof val === 'number' && val > 0) {
+        totalMatching++;
+        if (meta.n == null || meta.n <= 0) missingCount++;
+      }
+    }
+    return { missingCount, totalMatching };
+  }, [allPlates, fleet, normRules.rules]);
+
+  const normRuleDepts = useMemo(() => {
+    const base: string[] = [...NORM_RULE_DEPTS];
+    const seen = new Set<string>(base);
+    for (const d of departments) {
+      if (d === 'COMUNITATE' || seen.has(d)) continue;
+      seen.add(d);
+      base.push(d);
+    }
+    return base;
+  }, [departments]);
+
+  const defaultDeptSet = useMemo(() => new Set<string>(DEFAULT_DEPARTMENTS), []);
+  const customDepartments = useMemo(
+    () => departments.filter((d) => !defaultDeptSet.has(d)),
+    [departments, defaultDeptSet]
+  );
+
+  const handleAddYear = () => {
+    const y = Math.round(Number(newYearInput));
+    if (!Number.isFinite(y) || y < 1990 || y > 2100) return;
+    if (!normRules.years.includes(y)) {
+      onUpdateNormRules({
+        ...normRules,
+        years: [y, ...normRules.years].sort((a, b) => b - a),
+      });
+    }
+    setNewYearInput(String(y + 1));
+  };
+
+  const handleRemoveYear = (year: number) => {
+    const nextRules = { ...normRules.rules };
+    for (const d of normRuleDepts) {
+      delete nextRules[`${year}|${d}`];
+    }
+    delete nextRules[`${year}|COMUNITATE`];
+    onUpdateNormRules({
+      ...normRules,
+      years: normRules.years.filter((y) => y !== year),
+      rules: nextRules,
+    });
+  };
+
+  const handleUpdateRuleCell = (year: number, dept: string, rawVal: string) => {
+    const key = `${year}|${dept}`;
+    const parsed = parseNum(rawVal);
+    const nextRules = { ...normRules.rules };
+    if (parsed == null || parsed <= 0) {
+      delete nextRules[key];
+    } else {
+      nextRules[key] = parsed;
+    }
+    onUpdateNormRules({
+      ...normRules,
+      years: normRules.years.includes(year)
+        ? normRules.years
+        : [year, ...normRules.years].sort((a, b) => b - a),
+      rules: nextRules,
+    });
+  };
+
+  const handleAddNew = () => {
+    const np = plate(newPlate);
+    if (!np) return;
+    onRenameTruck('', np);
+    setNewPlate('');
+  };
+
+  const handleCreateDepartment = () => {
+    const clean = normalizeDeptName(newDeptName);
+    if (!clean) return;
+    onAddDepartment(clean);
+    setNewDeptName('');
+  };
+
+  return (
+    <div className="space-y-4">
+      {(pendingImport?.target === 'camioane' || pendingImport?.target === 'multi') && (
+        <PendingImportCard
+          pending={pendingImport}
+          counts={{
+            gits: gits.length,
+            volvo: volvo.length,
+            camioane: Object.keys(fleet).length,
+            soferi: driversCount,
+          }}
+          onToggleTarget={onTogglePendingTarget}
+          onToggleTruckDiff={onToggleTruckDiff}
+          onToggleDriverDiff={onToggleDriverDiff}
+          onToggleAbsentTruck={onToggleAbsentTruck}
+          onToggleAbsentDriver={onToggleAbsentDriver}
+          onBatchDiffSelect={onBatchDiffSelect}
+          onConfirm={onConfirmImport}
+          onCancel={onCancelImport}
+        />
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            CAMIOANE — Date Tehnice &amp; Norme Automate
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Configurează consumul normat automat pe an fabricație și departament (EXTERN, INTERN, ALT CONSUM) sau editează individual
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {statusMessage && (
+            <span className="text-xs font-medium text-slate-700">{statusMessage}</span>
+          )}
+          <button
+            type="button"
+            onClick={() => setRulesOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-slate-600" />
+            <span>Norme automate (An / Dept.)</span>
+            {rulesOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => exportCamioaneToPdf(fleet, filteredPlates, filter)}
+            disabled={filteredPlates.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>Export PDF</span>
+          </button>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap">
+            <Upload className="h-3.5 w-3.5" />
+            <span>Importă Excel</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onSelectFile(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Summary Strip */}
+      <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white lg:grid-cols-4">
+        <div className="px-4 py-3">
+          <div className="text-[11px] font-medium text-slate-500">Total Flotă</div>
+          <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900">
+            {stats.total} <span className="text-xs font-normal text-slate-500">camioane</span>
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[11px] font-medium text-slate-500">Date Complete</div>
+          <div className="mt-0.5 font-mono-num text-lg font-bold text-emerald-700">
+            {stats.complete}
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[11px] font-medium text-slate-500">Necesită Completare</div>
+          <div
+            className={`mt-0.5 font-mono-num text-lg font-bold ${
+              stats.incomplete > 0 ? 'text-amber-700' : 'text-slate-700'
+            }`}
+          >
+            {stats.incomplete}
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[11px] font-medium text-slate-500">Mașini Vândute / Excluse</div>
+          <div className="mt-0.5 flex items-baseline gap-2 font-mono-num">
+            <span className="text-lg font-bold text-slate-600">{stats.sold}</span>
+            {stats.excludedCount > 0 && (
+              <span className="text-[11px] font-medium text-red-700">
+                ({stats.excludedCount} excluse din calcul)
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Departments Management Strip */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-semibold text-slate-700 mr-1">Departamente:</span>
+          {DEFAULT_DEPARTMENTS.map((d) => (
+            <span
+              key={d}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700"
+            >
+              {d}
+            </span>
+          ))}
+          {customDepartments.map((d) => (
+            <span
+              key={d}
+              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-900"
+            >
+              <span>{d}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (filter === d) setFilter('ALL');
+                  onDeleteDepartment(d);
+                }}
+                title={`Șterge departamentul ${d}`}
+                aria-label={`Șterge departamentul ${d}`}
+                className="rounded p-0.5 text-sky-700 hover:bg-sky-200/70 hover:text-red-700"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <input
+            type="text"
+            value={newDeptName}
+            onChange={(e) => setNewDeptName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleCreateDepartment();
+              }
+            }}
+            placeholder="Departament nou (ex. FRIGO)"
+            aria-label="Nume departament nou"
+            className="w-48 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleCreateDepartment}
+            disabled={!normalizeDeptName(newDeptName)}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Adaugă dept.</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Automatic Normed Consumption Rules by Year & Department */}
+      {rulesOpen && (
+        <section
+          ref={rulesMatrixRef}
+          className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+        >
+          <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-slate-600 shrink-0" />
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Consum Normat Automat în funcție de An Fabricație &amp; Departament
+                </h3>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Exemplu: An <span className="font-mono-num font-semibold text-slate-700">2026</span> +{' '}
+                <span className="font-semibold text-slate-700">EXTERN</span> ={' '}
+                <span className="font-mono-num font-semibold text-slate-700">17,5</span> L/100 · poți seta valori diferite pentru{' '}
+                <span className="font-semibold text-slate-700">INTERN</span>,{' '}
+                <span className="font-semibold text-slate-700">ALT CONSUM</span> și adăuga ani noi (ex. 2027)
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={normRules.autoApply}
+                  onChange={(e) =>
+                    onUpdateNormRules({ ...normRules, autoApply: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-700"
+                />
+                <span>Aplică automat la editare / import</span>
+              </label>
+
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="number"
+                  min="1990"
+                  max="2100"
+                  value={newYearInput}
+                  onChange={(e) => setNewYearInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddYear();
+                    }
+                  }}
+                  aria-label="An nou pentru norme"
+                  placeholder="ex. 2027"
+                  className="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddYear}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Adaugă an</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-pdf-hide="true"
+                onClick={async () => {
+                  if (!rulesMatrixRef.current || exportingRulesPdf) return;
+                  setExportingRulesPdf(true);
+                  try {
+                    await exportSingleElementToPdf({
+                      element: rulesMatrixRef.current,
+                      title: 'Matrice Norme Automate — Consum Normat pe An & Departament',
+                      filename: `Norme_Automate_Camioane_${new Date().toISOString().slice(0, 10)}.pdf`,
+                    });
+                  } finally {
+                    setExportingRulesPdf(false);
+                  }
+                }}
+                disabled={exportingRulesPdf}
+                title="Exportă matricea normelor automate ca PDF"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <FileText className="h-3.5 w-3.5 text-red-700" />
+                <span>{exportingRulesPdf ? '...' : 'PDF'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-700">
+                  <th className="px-4 py-2.5 font-semibold w-28">An Fabricație</th>
+                  {normRuleDepts.map((dept) => (
+                    <th key={dept} className="px-3 py-2.5 font-semibold min-w-[140px]">
+                      {getNormRuleDeptLabel(dept)} (L/100)
+                    </th>
+                  ))}
+                  <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                    Camioane active
+                  </th>
+                  <th className="px-3 py-2.5 w-12" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {matrixYears.map((year) => {
+                  const rowMatchTotal = normRuleDepts.reduce(
+                    (acc, d) => acc + (matchCountByYearDept[`${year}|${d}`] || 0),
+                    0
+                  );
+                  return (
+                    <tr key={year} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2 font-mono-num font-bold text-slate-900">
+                        {year}
+                      </td>
+                      {normRuleDepts.map((dept) => {
+                        const key = `${year}|${dept}`;
+                        const val =
+                          normRules.rules[key] ??
+                          (dept === 'ALT_CONSUM' ? normRules.rules[`${year}|COMUNITATE`] : undefined);
+                        const count = matchCountByYearDept[key] || 0;
+                        return (
+                          <td key={dept} className="px-3 py-1.5">
+                            <div className="flex items-center gap-2">
+                              <EditableCellInput
+                                value={val != null && val > 0 ? String(val) : ''}
+                                inputMode="decimal"
+                                placeholder="ex. 17.5"
+                                onCommit={(next) => handleUpdateRuleCell(year, dept, next)}
+                                className="w-24 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-mono-num font-semibold text-slate-900 placeholder:text-slate-300 focus:border-slate-600 focus:outline-none"
+                              />
+                              {count > 0 && (
+                                <span className="font-mono-num text-[10px] text-slate-400 whitespace-nowrap">
+                                  {count} cam.
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2 text-right font-mono-num text-slate-500">
+                        {rowMatchTotal} cam.
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveYear(year)}
+                          title={`Elimină anul ${year} din reguli`}
+                          aria-label={`Elimină anul ${year}`}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-[11px] text-slate-600 font-mono-num">
+              <span className="font-semibold text-slate-900">{totalAffectedByRules.totalMatching}</span>{' '}
+              camioane se potrivesc regulilor configurate ({totalAffectedByRules.missingCount} fără normat completat)
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={totalAffectedByRules.missingCount === 0}
+                onClick={() => onApplyNormRules('missing_only')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                <span>Completează doar unde lipsește</span>
+              </button>
+              <button
+                type="button"
+                disabled={totalAffectedByRules.totalMatching === 0}
+                onClick={() => onApplyNormRules('overwrite_matching')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Aplică la toate camioanele potrivite</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Search & Filter Toolbar */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            {[
+              { key: 'ALL', label: `Toate (${allPlates.length})` },
+              { key: 'INCOMPLETE', label: `Incomplete (${stats.incomplete})` },
+              ...departments.map((d) => ({ key: d, label: d })),
+              { key: 'ALT_CONSUM', label: `Alt consum (${stats.altConsumCount})` },
+              { key: 'SOLD', label: `Vândute (${stats.sold})` },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setFilter(item.key)}
+                className={`rounded-md px-2.5 py-1.5 font-medium transition-colors whitespace-nowrap ${
+                  filter === item.key
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {filter === 'SOLD' && stats.sold > 0 && (
+            <div className="flex items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => onBatchExcludeSold(true)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              >
+                Exclude toate din calcul
+              </button>
+              {stats.excludedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onBatchExcludeSold(false)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  Include toate
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Caută nr. camion, an, dept..."
+            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:outline-none"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              aria-label="Șterge căutarea"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Truck Table */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <DualScrollContainer maxHeightClass="max-h-[68vh]">
+          <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
+            <thead className="sticky top-0 z-30">
+              <tr>
+                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-400" />
+                {COLS.map((c, i) => {
+                  const w = getWidth(c.key);
+                  return (
+                    <th
+                      key={c.key}
+                      style={{ width: `${w}px`, minWidth: `${w}px` }}
+                      className={`border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-400 ${
+                        i === 0 ? 'sticky left-[40px] z-40' : ''
+                      }`}
+                    >
+                      {colLetter(i)}
+                    </th>
+                  );
+                })}
+              </tr>
+              <tr>
+                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2.5 text-center font-normal text-slate-500">
+                  1
+                </th>
+                {COLS.map((c, i) => {
+                  const w = getWidth(c.key);
+                  return (
+                    <th
+                      key={c.key}
+                      style={{ width: `${w}px`, minWidth: `${w}px` }}
+                      className={`relative border-r border-b border-slate-600 bg-slate-700 px-3 py-2.5 text-left font-bold text-slate-100 whitespace-nowrap ${
+                        i === 0 ? 'sticky left-[40px] z-40' : ''
+                      } ${c.key === 'altConsum' || c.key === 'vanduta' || c.key === 'exclus' ? 'text-center' : ''}`}
+                    >
+                      <span className="truncate block pr-2">{c.label}</span>
+                      <ColumnResizeHandle
+                        tone="dark"
+                        onStartResize={(x) => startResize(c.key, x)}
+                        onReset={() => resetWidth(c.key)}
+                      />
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {visiblePlates.map((p, idx) => {
+                const meta = fleet[p] || {};
+                const isSold = Boolean(meta.vanduta);
+                const isAltConsum = Boolean(meta.altConsum);
+                const isExcluded = Boolean(meta.exclusDinCalcul);
+                const ts = getTruckState(p, fleet);
+                const incField = (val: unknown) => {
+                  if (isSold) return 'bg-slate-50 text-slate-400';
+                  return val == null || val === ''
+                    ? 'bg-amber-50/90 text-amber-950'
+                    : 'bg-white text-slate-900';
+                };
+                const rowNum = (showAllRows ? 0 : (safePage - 1) * PAGE_SIZE) + idx + 2;
+                return (
+                  <tr key={p} className="group hover:bg-slate-50/80">
+                    <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1.5 text-center font-normal text-slate-500 font-mono-num">
+                      {rowNum}
+                    </th>
+                    <td
+                      style={{ width: `${getWidth('nr')}px`, minWidth: `${getWidth('nr')}px` }}
+                      className={`sticky left-[40px] z-20 border-r border-b border-slate-200 p-0 ${
+                        isSold
+                          ? 'bg-slate-100 text-slate-500 line-through'
+                          : ts === 'mis'
+                            ? 'bg-red-50 text-red-900 font-bold'
+                            : 'bg-white group-hover:bg-slate-50 text-slate-900 font-semibold'
+                      }`}
+                    >
+                      <EditableCellInput
+                        value={p}
+                        onCommit={(val) => {
+                          const np = plate(val);
+                          if (np && np !== p) onRenameTruck(p, np);
+                        }}
+                        className="w-full bg-transparent px-3 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
+                      />
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('an')}px` }}
+                      className={`border-r border-b border-slate-200 p-0 ${incField(meta.y)}`}
+                    >
+                      <EditableCellInput
+                        inputMode="numeric"
+                        value={meta.y != null ? String(meta.y) : ''}
+                        onCommit={(val) => onUpdateTruck(p, 'y', val)}
+                        placeholder={isSold ? 'Vândută' : 'ex. 2026'}
+                        className="w-full bg-transparent px-3 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
+                      />
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('normat')}px` }}
+                      className={`border-r border-b border-slate-200 p-0 ${incField(meta.n)}`}
+                    >
+                      <EditableCellInput
+                        inputMode="decimal"
+                        value={meta.n != null ? String(meta.n) : ''}
+                        onCommit={(val) => onUpdateTruck(p, 'n', val)}
+                        placeholder={isSold ? 'Vândută' : 'ex. 17.5'}
+                        className="w-full bg-transparent px-3 py-2 font-mono-num font-semibold focus:outline-2 focus:outline-slate-600"
+                      />
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('dept')}px` }}
+                      className={`border-r border-b border-slate-200 p-0 ${incField(meta.d)}`}
+                    >
+                      <select
+                        value={meta.d || ''}
+                        onChange={(e) => onUpdateTruck(p, 'd', e.target.value)}
+                        className="w-full bg-transparent px-3 py-2 font-medium focus:outline-2 focus:outline-slate-600"
+                      >
+                        <option value="">{isSold ? 'Vândută' : '— Alege —'}</option>
+                        {departments.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                        <option value="ALT_CONSUM">ALT CONSUM</option>
+                      </select>
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('altConsum')}px` }}
+                      className={`border-r border-b border-slate-200 px-2 py-1.5 text-center ${
+                        isAltConsum ? 'bg-sky-50/70' : 'bg-white'
+                      }`}
+                    >
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={isAltConsum}
+                          onChange={(e) => onToggleTruckAltConsum(p, e.target.checked)}
+                          aria-label={`Aplică alt consum pentru ${p}`}
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-sky-700"
+                        />
+                        {isAltConsum && (
+                          <span className="text-[11px] font-semibold text-sky-800">Da</span>
+                        )}
+                      </label>
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('vanduta')}px` }}
+                      className="border-r border-b border-slate-200 bg-white px-2 py-1.5 text-center"
+                    >
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={isSold}
+                          onChange={(e) => onToggleTruckSold(p, e.target.checked)}
+                          aria-label={`Marchează ${p} ca vândută`}
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-700"
+                        />
+                        {isSold && (
+                          <span className="text-[10px] font-semibold text-slate-600">Da</span>
+                        )}
+                      </label>
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('exclus')}px` }}
+                      className={`border-r border-b border-slate-200 px-2 py-1.5 text-center ${
+                        isExcluded ? 'bg-red-50/70' : 'bg-white'
+                      }`}
+                    >
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={isExcluded}
+                          onChange={(e) => onToggleTruckExcluded(p, e.target.checked)}
+                          aria-label={`Exclude ${p} din calcul`}
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-red-700"
+                        />
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            isExcluded ? 'text-red-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {isExcluded ? 'Exclus' : 'Inclus'}
+                        </span>
+                      </label>
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('act')}px` }}
+                      className="border-b border-slate-200 bg-white px-2 py-1.5 text-center"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTruck(p)}
+                        className="rounded p-1 text-red-600 hover:bg-red-50"
+                        title="Șterge camion"
+                        aria-label={`Șterge camion ${p}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {/* Add new truck row */}
+              <tr>
+                <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1.5 text-center font-normal text-slate-500 font-mono-num">
+                  {filteredPlates.length + 2}
+                </th>
+                <td
+                  style={{ width: `${getWidth('nr')}px`, minWidth: `${getWidth('nr')}px` }}
+                  className="sticky left-[40px] z-20 border-r border-b border-slate-200 bg-slate-50 p-0"
+                >
+                  <input
+                    type="text"
+                    value={newPlate}
+                    onChange={(e) => setNewPlate(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddNew();
+                      }
+                    }}
+                    onBlur={handleAddNew}
+                    placeholder="+ camion nou (ex. SB60TLN)"
+                    className="w-full bg-transparent px-3 py-2 font-mono-num text-slate-800 placeholder:text-slate-400 focus:outline-2 focus:outline-slate-600"
+                  />
+                </td>
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-r border-b border-slate-200 bg-slate-50" />
+                <td className="border-b border-slate-200 bg-slate-50" />
+              </tr>
+            </tbody>
+          </table>
+        </DualScrollContainer>
+
+        {filteredPlates.length > PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-2 text-xs text-slate-600">
+            <span className="font-mono-num">
+              Afișate {visiblePlates.length} din {filteredPlates.length} camioane
+              {!showAllRows && ` · Pagina ${safePage} din ${totalPages}`}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {!showAllRows && (
+                <>
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Înapoi</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    <span>Înainte</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAllRows((v) => !v)}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {showAllRows ? `Paginare (${PAGE_SIZE}/pag)` : 'Arată toate'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

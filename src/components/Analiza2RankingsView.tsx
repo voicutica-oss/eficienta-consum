@@ -1,0 +1,634 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Calendar, Download, Eye, EyeOff, FileText, Search, Upload } from 'lucide-react';
+import { Analiza2Pair, Analiza2RowItem, RowStatus } from '../types/fleet';
+import { computeExcessLiters, fmtRo } from '../utils/fleetEngine';
+import { exportAnaliza2SingleTableToPdf } from '../utils/exporters';
+import { exportSingleElementToPdf } from '../utils/pdfExport';
+import { useResizableColumns } from '../hooks/useResizableColumns';
+import { ColumnResizeHandle } from './ColumnResizeHandle';
+import { DualScrollContainer } from './DualScrollContainer';
+import { StatusText } from './StatusText';
+
+interface Analiza2RankingsViewProps {
+  pairs: Analiza2Pair[];
+  departments: string[];
+  deptFilter: string;
+  onChangeDeptFilter: (dept: string) => void;
+  availableMonths: { key: string; label: string }[];
+  selectedMonth: string;
+  onChangeMonth: (monthKey: string) => void;
+  minKmAnaliza2: number;
+  onChangeMinKmAnaliza2: (val: number) => void;
+  hideCharts: boolean;
+  onToggleHideCharts: () => void;
+  hasVolvoData: boolean;
+  overLimitThreshold?: number;
+  onExportExcel: () => void;
+  onExportPdf: (chartsContainer?: HTMLElement | null) => Promise<void> | void;
+  onGoToImport: () => void;
+}
+
+const COLUMNS = [
+  { key: 'nrCrt', label: 'nr crt', align: 'center' },
+  { key: 'numeSofer', label: 'nume sofer', align: 'left' },
+  { key: 'nrCamion', label: 'nr camion', align: 'left' },
+  { key: 'scorGeneral', label: 'scor general', align: 'right' },
+  { key: 'consumVolvo', label: 'consum VOLVO', align: 'right' },
+  { key: 'consumGits', label: 'consum GITS', align: 'right' },
+  { key: 'consumNormat', label: 'consum NORMAT', align: 'right' },
+  { key: 'anFabricatie', label: 'an fabricatie', align: 'right' },
+  { key: 'km', label: 'km', align: 'right' },
+  { key: 'status', label: 'status', align: 'left' },
+] as const;
+
+const DEFAULT_WIDTHS: Record<string, number> = {
+  nrCrt: 54,
+  numeSofer: 185,
+  nrCamion: 98,
+  scorGeneral: 95,
+  consumVolvo: 105,
+  consumGits: 100,
+  consumNormat: 112,
+  anFabricatie: 95,
+  km: 88,
+  status: 165,
+};
+
+export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
+  pairs,
+  departments,
+  deptFilter,
+  onChangeDeptFilter,
+  availableMonths,
+  selectedMonth,
+  onChangeMonth,
+  minKmAnaliza2,
+  onChangeMinKmAnaliza2,
+  hideCharts,
+  onToggleHideCharts,
+  hasVolvoData,
+  overLimitThreshold = 1.0,
+  onExportExcel,
+  onExportPdf,
+  onGoToImport,
+}) => {
+  const [search, setSearch] = useState('');
+  const [exportingKey, setExportingKey] = useState<'all' | 'best' | 'over' | null>(null);
+  const chartsRef = useRef<HTMLDivElement>(null);
+  const chartBestRef = useRef<HTMLElement>(null);
+  const chartOverRef = useRef<HTMLElement>(null);
+  const { getWidth, startResize, resetWidth } = useResizableColumns(
+    'cf_cols_analiza2_v1',
+    DEFAULT_WIDTHS,
+    46
+  );
+
+  const filteredPairs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return pairs;
+    const filterList = (list: Analiza2RowItem[]) =>
+      list
+        .filter(
+          (r) =>
+            r.numeSofer.toLowerCase().includes(q) ||
+            r.nrCamion.toLowerCase().includes(q) ||
+            String(r.anFabricatie ?? '').includes(q)
+        )
+        .map((r, i) => ({ ...r, nrCrt: i + 1 }));
+
+    return pairs.map((p) => ({
+      ...p,
+      leftRows: filterList(p.leftRows),
+      rightRows: filterList(p.rightRows),
+    }));
+  }, [pairs, search]);
+
+  const topBestChart = useMemo(() => pairs[0]?.leftRows.slice(0, 8) || [], [pairs]);
+  const maxConsBest = useMemo(
+    () =>
+      Math.max(
+        ...topBestChart.map((r) => Math.max(r.consumGits ?? 0, r.consumNormat ?? 0)),
+        1
+      ),
+    [topBestChart]
+  );
+
+  const topOverChart = useMemo(() => {
+    const p3Right = pairs[2]?.rightRows || [];
+    const p1Right = pairs[0]?.rightRows || [];
+    const src = p3Right.length > 0 ? p3Right : p1Right;
+    return src.slice(0, 8);
+  }, [pairs]);
+
+  const maxOverDiff = useMemo(
+    () =>
+      Math.max(
+        ...topOverChart.map((r) =>
+          Math.abs((r.consumGits ?? 0) - (r.consumNormat ?? 0))
+        ),
+        1
+      ),
+    [topOverChart]
+  );
+
+  const nrCrtW = getWidth('nrCrt');
+  const soferW = getWidth('numeSofer');
+
+  const renderRankingCard = (
+    title: string,
+    rows: Analiza2RowItem[],
+    variant: 'good' | 'warn'
+  ) => (
+    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col">
+      <div
+        className={`border-b px-4 py-3 flex items-center justify-between gap-2 ${
+          variant === 'good'
+            ? 'border-emerald-200 bg-emerald-50/70'
+            : 'border-red-200 bg-red-50/60'
+        }`}
+      >
+        <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-tight">
+          {title}
+        </h3>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-mono-num text-xs font-semibold text-slate-600">
+            {rows.length} șoferi
+          </span>
+          <button
+            type="button"
+            onClick={() => exportAnaliza2SingleTableToPdf(title, rows, variant)}
+            disabled={rows.length === 0}
+            title={`Exportă tabelul „${title}” ca PDF`}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          >
+            <FileText className="h-3 w-3 text-red-700" />
+            <span>PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <DualScrollContainer className="flex-1" maxHeightClass="max-h-[420px]">
+        <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+          <thead className="sticky top-0 z-30 bg-slate-100 text-slate-800">
+            <tr>
+              {COLUMNS.map((col, idx) => {
+                const w = getWidth(col.key);
+                const stickyStyle =
+                  idx === 0
+                    ? { width: `${w}px`, minWidth: `${w}px`, left: '0px' }
+                    : idx === 1
+                      ? { width: `${w}px`, minWidth: `${w}px`, left: `${nrCrtW}px` }
+                      : { width: `${w}px`, minWidth: `${w}px` };
+
+                return (
+                  <th
+                    key={col.key}
+                    style={stickyStyle}
+                    className={`relative border-b border-slate-200 bg-slate-100 px-2.5 py-2 font-bold whitespace-nowrap ${
+                      idx === 0
+                        ? 'sticky z-40 text-center border-r border-slate-200'
+                        : idx === 1
+                          ? 'sticky z-40 border-r border-slate-200'
+                          : col.align === 'right'
+                            ? 'text-right'
+                            : 'text-left'
+                    }`}
+                  >
+                    <span className="truncate block pr-2">{col.label}</span>
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize(col.key, x)}
+                      onReset={() => resetWidth(col.key)}
+                    />
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="px-4 py-6 text-center text-slate-400">
+                  Niciun șofer nu îndeplinește criteriile (&gt; {minKmAnaliza2.toLocaleString('ro-RO')} km · an 2021–2026)
+                </td>
+              </tr>
+            ) : (
+              rows.map((r) => {
+                const actual = r.consumGits ?? r.consumVolvo;
+                let rowStatus: RowStatus = 'Fără normă';
+                let diff: number | null = null;
+                if (actual != null && r.consumNormat != null) {
+                  diff = actual - r.consumNormat;
+                  if (diff > overLimitThreshold) rowStatus = 'Depășire';
+                  else if (diff < -overLimitThreshold) rowStatus = 'Economie';
+                  else rowStatus = 'Normal';
+                }
+                const liters = computeExcessLiters(diff, r.km);
+                return (
+                  <tr key={`${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`} className="group hover:bg-slate-50">
+                    <td
+                      style={{ width: `${nrCrtW}px`, minWidth: `${nrCrtW}px`, left: '0px' }}
+                      className="sticky z-20 border-b border-r border-slate-200 bg-slate-200 px-2.5 py-1.5 text-center font-mono-num font-bold text-slate-900"
+                    >
+                      {r.nrCrt}
+                    </td>
+                    <td
+                      style={{ width: `${soferW}px`, minWidth: `${soferW}px`, left: `${nrCrtW}px` }}
+                      className="sticky z-20 border-b border-r border-slate-200 bg-white group-hover:bg-slate-50 px-2.5 py-1.5 font-medium text-slate-900 truncate"
+                    >
+                      {r.numeSofer}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('nrCamion')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 font-mono-num text-slate-700 truncate"
+                    >
+                      {r.nrCamion}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('scorGeneral')}px` }}
+                      className={`border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num font-semibold ${
+                        r.scorGeneral == null
+                          ? 'text-slate-400'
+                          : r.scorGeneral >= 100
+                            ? 'text-emerald-700'
+                            : r.scorGeneral < 70
+                              ? 'text-red-700'
+                              : 'text-slate-700'
+                      }`}
+                    >
+                      {fmtRo(r.scorGeneral, 1)}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('consumVolvo')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-700"
+                    >
+                      {fmtRo(r.consumVolvo, 1)}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('consumGits')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num font-semibold text-slate-900"
+                    >
+                      {fmtRo(r.consumGits, 1)}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('consumNormat')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-600"
+                    >
+                      {fmtRo(r.consumNormat, 1)}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('anFabricatie')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-600"
+                    >
+                      {r.anFabricatie ?? '—'}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('km')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-800"
+                    >
+                      {Math.round(r.km).toLocaleString('ro-RO')}
+                    </td>
+                    <td
+                      style={{ width: `${getWidth('status')}px` }}
+                      className="border-b border-slate-100 px-2.5 py-1.5 whitespace-nowrap"
+                    >
+                      <StatusText
+                        status={rowStatus}
+                        diffL100={diff}
+                        liters={liters}
+                      />
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </DualScrollContainer>
+    </section>
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Exports */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            analiza 2
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Cele 6 tabele Top 3 (2021–2026) · Coloane redimensionabile
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {availableMonths.length > 0 && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+              <Calendar className="h-3.5 w-3.5 text-slate-600" />
+              <select
+                value={selectedMonth}
+                onChange={(e) => onChangeMonth(e.target.value)}
+                aria-label="Filtru lună"
+                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
+              >
+                <option value="ALL">Toate lunile</option>
+                {availableMonths.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <select
+            value={deptFilter}
+            onChange={(e) => onChangeDeptFilter(e.target.value)}
+            aria-label="Filtru departament șofer"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+          >
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                Dept. șofer: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
+              </option>
+            ))}
+            <option value="ALL">Toate departamentele</option>
+          </select>
+
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+            <span className="text-slate-600 font-medium whitespace-nowrap">KM &gt;</span>
+            <input
+              type="number"
+              step="500"
+              min="0"
+              max="50000"
+              value={minKmAnaliza2}
+              onChange={(e) =>
+                onChangeMinKmAnaliza2(Math.max(0, Number(e.target.value) || 0))
+              }
+              aria-label="Prag minim kilometri analiza 2"
+              className="w-20 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+            />
+          </label>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Caută în tabele..."
+              className="w-36 sm:w-44 rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-2.5 text-xs text-slate-900 focus:border-slate-600 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleHideCharts}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+          >
+            {hideCharts ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+            <span>{hideCharts ? 'Arată graficele' : 'Ascunde graficele'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportExcel}
+            disabled={!hasVolvoData}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-700" />
+            <span>Export Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (exportingKey) return;
+              setExportingKey('all');
+              try {
+                await onExportPdf(chartsRef.current);
+              } finally {
+                setExportingKey(null);
+              }
+            }}
+            disabled={!hasVolvoData || exportingKey !== null}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>{exportingKey === 'all' ? 'Se generează...' : 'Export PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {!hasVolvoData ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <p className="text-sm text-slate-600">
+            Importă datele Volvo și GITS din tabul <span className="font-semibold">⚙ Import</span> pentru a genera cele 6 tabele și graficele aferente.
+          </p>
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Mergi la Import Excel</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Visual Comparison Charts (toggleable via Ascunde graficele) */}
+          {!hideCharts && (topBestChart.length > 0 || topOverChart.length > 0) && (
+            <div
+              ref={chartsRef}
+              data-analiza2-charts="true"
+              className="grid grid-cols-1 gap-4 xl:grid-cols-2"
+            >
+              {/* Chart A: Top Buni Punctaj + Consum */}
+              <section
+                ref={chartBestRef}
+                data-pdf-block="true"
+                className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+              >
+                <div className="border-b border-slate-200 px-4 py-2.5 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                      Top Buni (GITS vs. Normat)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Verde = Gol GITS · Gri = Normat
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-pdf-hide="true"
+                    onClick={async () => {
+                      if (!chartBestRef.current || exportingKey) return;
+                      setExportingKey('best');
+                      try {
+                        await exportSingleElementToPdf({
+                          element: chartBestRef.current,
+                          title: `analiza 2 — Top Buni (${deptFilter})`,
+                          filename: `analiza2_Top_Buni_${new Date().toISOString().slice(0, 10)}.pdf`,
+                        });
+                      } finally {
+                        setExportingKey(null);
+                      }
+                    }}
+                    disabled={exportingKey !== null}
+                    title="Exportă acest grafic ca PDF"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                  >
+                    <FileText className="h-3 w-3 text-red-700" />
+                    <span>{exportingKey === 'best' ? '...' : 'PDF'}</span>
+                  </button>
+                </div>
+                <div className="p-3 space-y-2 bg-slate-50/40">
+                  {topBestChart.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-3 text-center">
+                      Niciun șofer în top buni pentru filtrul curent.
+                    </p>
+                  ) : (
+                    topBestChart.map((r) => (
+                      <div
+                        key={`best-${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`}
+                        className="grid grid-cols-12 items-center gap-2 text-xs"
+                      >
+                        <div className="col-span-4 truncate font-medium text-slate-800">
+                          {r.numeSofer}{' '}
+                          <span className="font-mono-num text-slate-400">({r.anFabricatie})</span>
+                        </div>
+                        <div className="col-span-5 space-y-0.5">
+                          <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-600"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  ((r.consumGits ?? 0) / maxConsBest) * 100
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full bg-slate-500"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  ((r.consumNormat ?? 0) / maxConsBest) * 100
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="col-span-3 text-right font-mono-num whitespace-nowrap text-slate-700">
+                          <span className="font-semibold text-emerald-700">
+                            {fmtRo(r.consumGits, 1)}
+                          </span>{' '}
+                          / {fmtRo(r.consumNormat, 1)} ·{' '}
+                          <span className="text-slate-800 font-semibold">
+                            {fmtRo(r.scorGeneral, 0)}p
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+
+              {/* Chart B: Top Depășiri consum gol GITS vs Normat */}
+              <section
+                ref={chartOverRef}
+                data-pdf-block="true"
+                className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+              >
+                <div className="border-b border-slate-200 px-4 py-2.5 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                      Top Depășiri vs. Normat
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Diferență Gol GITS &minus; Normat (L/100 și litri)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-pdf-hide="true"
+                    onClick={async () => {
+                      if (!chartOverRef.current || exportingKey) return;
+                      setExportingKey('over');
+                      try {
+                        await exportSingleElementToPdf({
+                          element: chartOverRef.current,
+                          title: `analiza 2 — Top Depasiri vs Normat (${deptFilter})`,
+                          filename: `analiza2_Top_Depasiri_${new Date().toISOString().slice(0, 10)}.pdf`,
+                        });
+                      } finally {
+                        setExportingKey(null);
+                      }
+                    }}
+                    disabled={exportingKey !== null}
+                    title="Exportă acest grafic ca PDF"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                  >
+                    <FileText className="h-3 w-3 text-red-700" />
+                    <span>{exportingKey === 'over' ? '...' : 'PDF'}</span>
+                  </button>
+                </div>
+                <div className="p-3 space-y-2 bg-slate-50/40">
+                  {topOverChart.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-3 text-center">
+                      Nicio depășire detectată pentru filtrul curent.
+                    </p>
+                  ) : (
+                    topOverChart.map((r) => {
+                      const diff = (r.consumGits ?? 0) - (r.consumNormat ?? 0);
+                      const liters = computeExcessLiters(diff, r.km);
+                      const pct = Math.min(100, Math.max(4, (Math.abs(diff) / maxOverDiff) * 100));
+                      return (
+                        <div
+                          key={`over-${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`}
+                          className="grid grid-cols-12 items-center gap-2 text-xs"
+                        >
+                          <div className="col-span-4 truncate font-medium text-slate-800">
+                            {r.numeSofer}{' '}
+                            <span className="font-mono-num text-slate-400">({r.nrCamion})</span>
+                          </div>
+                          <div className="col-span-4">
+                            <div className="h-2.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full ${diff >= 2 ? 'bg-red-600' : 'bg-amber-500'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div
+                            className={`col-span-4 text-right font-mono-num font-semibold whitespace-nowrap ${
+                              diff >= 2 ? 'text-red-700' : 'text-amber-700'
+                            }`}
+                          >
+                            +{fmtRo(diff, 2)} L/100
+                            {liters != null ? ` (+${Math.round(liters).toLocaleString('ro-RO')} L)` : ''}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* The 3 Comparison Pairs (6 Exact Ranking Tables) */}
+          <div className="space-y-6">
+            {filteredPairs.map((pair) => (
+              <div key={pair.id} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                {renderRankingCard(pair.leftTitle, pair.leftRows, 'good')}
+                {renderRankingCard(pair.rightTitle, pair.rightRows, 'warn')}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

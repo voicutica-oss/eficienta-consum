@@ -1,0 +1,441 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Award, ChevronDown, ChevronUp, FileText } from 'lucide-react';
+import {
+  AnalysisSettings,
+  AnnualTopDriverItem,
+  AppStorageState,
+} from '../types/fleet';
+import {
+  computeAnnualTop3Drivers,
+  fmtRo,
+  getAvailableGitsYears,
+} from '../utils/fleetEngine';
+import { exportSingleElementToPdf } from '../utils/pdfExport';
+
+interface AnnualTopDriversSectionProps {
+  state: AppStorageState;
+  settings: AnalysisSettings;
+  departments: string[];
+}
+
+const MEDAL_CONFIG: Record<
+  AnnualTopDriverItem['medal'],
+  {
+    label: string;
+    rimStroke: string;
+    faceFill: string;
+    innerStroke: string;
+    ribbonLeft: string;
+    ribbonRight: string;
+    numFill: string;
+    accentText: string;
+    surfaceBg: string;
+    barColor: string;
+  }
+> = {
+  AUR: {
+    label: 'Medalie de Aur',
+    rimStroke: '#b45309',
+    faceFill: '#fef3c7',
+    innerStroke: '#f59e0b',
+    ribbonLeft: '#d97706',
+    ribbonRight: '#92400e',
+    numFill: '#78350f',
+    accentText: 'text-amber-800',
+    surfaceBg: 'bg-amber-50/35',
+    barColor: 'bg-amber-500',
+  },
+  ARGINT: {
+    label: 'Medalie de Argint',
+    rimStroke: '#475569',
+    faceFill: '#f1f5f9',
+    innerStroke: '#94a3b8',
+    ribbonLeft: '#64748b',
+    ribbonRight: '#334155',
+    numFill: '#1e293b',
+    accentText: 'text-slate-700',
+    surfaceBg: 'bg-slate-50/55',
+    barColor: 'bg-slate-500',
+  },
+  BRONZ: {
+    label: 'Medalie de Bronz',
+    rimStroke: '#9a3412',
+    faceFill: '#ffedd5',
+    innerStroke: '#ea580c',
+    ribbonLeft: '#c2410c',
+    ribbonRight: '#7c2d12',
+    numFill: '#7c2d12',
+    accentText: 'text-orange-800',
+    surfaceBg: 'bg-orange-50/25',
+    barColor: 'bg-orange-600',
+  },
+};
+
+const MedalBadgeSvg: React.FC<{
+  rank: 1 | 2 | 3;
+  medal: AnnualTopDriverItem['medal'];
+}> = ({ rank, medal }) => {
+  const cfg = MEDAL_CONFIG[medal];
+  return (
+    <svg
+      width="42"
+      height="48"
+      viewBox="0 0 42 48"
+      fill="none"
+      aria-label={`Locul ${rank} - ${cfg.label}`}
+      className="shrink-0"
+    >
+      <path d="M12 2H19.5L21 14H14.5L12 2Z" fill={cfg.ribbonLeft} />
+      <path d="M30 2H22.5L21 14H27.5L30 2Z" fill={cfg.ribbonRight} />
+      <circle
+        cx="21"
+        cy="28"
+        r="15.5"
+        fill={cfg.faceFill}
+        stroke={cfg.rimStroke}
+        strokeWidth="2"
+      />
+      <circle
+        cx="21"
+        cy="28"
+        r="11.5"
+        fill="none"
+        stroke={cfg.innerStroke}
+        strokeWidth="1.25"
+        strokeDasharray="2 2"
+      />
+      <text
+        x="21"
+        y="33"
+        textAnchor="middle"
+        fill={cfg.numFill}
+        fontSize="14"
+        fontWeight="800"
+        fontFamily="JetBrains Mono, ui-monospace, monospace"
+      >
+        {rank}
+      </text>
+    </svg>
+  );
+};
+
+export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = ({
+  state,
+  settings,
+  departments,
+}) => {
+  const availableYears = useMemo(
+    () => getAvailableGitsYears(state.gits),
+    [state.gits]
+  );
+  const currentCalendarYear = new Date().getFullYear();
+
+  const [selectedYear, setSelectedYear] = useState<number>(() =>
+    availableYears.includes(currentCalendarYear)
+      ? currentCalendarYear
+      : availableYears[0] || currentCalendarYear
+  );
+  const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [showCriteria, setShowCriteria] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (availableYears.length === 0) return;
+    if (!availableYears.includes(selectedYear)) {
+      setSelectedYear(
+        availableYears.includes(currentCalendarYear)
+          ? currentCalendarYear
+          : availableYears[0]
+      );
+    }
+  }, [availableYears, selectedYear, currentCalendarYear]);
+
+  const result = useMemo(
+    () =>
+      computeAnnualTop3Drivers(state, selectedYear, {
+        deptFilter,
+        tonnageCoeff: settings.tonnageCoeff,
+        minKmScor: settings.minKmScor,
+        comunitateMinDays: settings.comunitateMinDays,
+        overLimitThreshold: settings.overLimitThreshold,
+      }),
+    [state, selectedYear, deptFilter, settings]
+  );
+
+  if (availableYears.length === 0) {
+    return null;
+  }
+
+  const handleExportPdf = async () => {
+    if (!sectionRef.current || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportSingleElementToPdf({
+        element: sectionRef.current,
+        title: `Top 3 Soferi Anual (${result.year}) — Clasament Riguros`,
+        subtitle: `Departament: ${deptFilter === 'ALL' ? 'Toti' : deptFilter} · ${result.eligibleCount} eligibili (>= ${result.minKmThreshold.toLocaleString('ro-RO')} km, >= ${result.minMonthsThreshold} luni)`,
+        filename: `Top3_Soferi_Anual_${result.year}_${deptFilter}.pdf`,
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      data-pdf-block="true"
+      className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+    >
+      {/* Header */}
+      <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Award className="mt-0.5 h-4 w-4 text-amber-700 shrink-0" />
+          <div className="min-w-0">
+            <h3 className="font-display text-sm font-bold text-slate-900">
+              Top 3 Șoferi Anual ({result.year}) — Clasament Riguros
+            </h3>
+            <p className="text-[11px] text-slate-500 font-mono-num">
+              Doar agregare anuală · {result.eligibleCount} eligibili din{' '}
+              {result.totalActiveDriversInYear} șoferi activi (≥{' '}
+              {result.minKmThreshold.toLocaleString('ro-RO')} km · ≥{' '}
+              {result.minMonthsThreshold}{' '}
+              {result.minMonthsThreshold === 1 ? 'lună' : 'luni'})
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            aria-label="Filtru departament Top 3 anual"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:bg-white focus:outline-none"
+          >
+            <option value="ALL">Toate flotele</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            aria-label="Selectează anul pentru Top 3 Șoferi"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+          >
+            {availableYears.map((y) => (
+              <option key={y} value={y}>
+                Anul {y}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            data-pdf-hide="true"
+            onClick={() => setShowCriteria((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <span>Criterii</span>
+            {showCriteria ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-pdf-hide="true"
+            onClick={() => void handleExportPdf()}
+            disabled={result.top3.length === 0 || exportingPdf}
+            title="Exportă Top 3 Șoferi Anual ca PDF"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <FileText className="h-3.5 w-3.5 text-red-700" />
+            <span>{exportingPdf ? 'Se generează...' : 'PDF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Rigorous Methodology Note */}
+      {showCriteria && (
+        <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 text-[11px] text-slate-600 space-y-1">
+          <div className="font-semibold text-slate-800">
+            Metodologie Indice Riguros Anual (0–100 puncte):
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-num">
+            {result.hasVolvoTelemetry ? (
+              <>
+                <span>40% Eficiență vs. Normat (GITS + Volvo Gol)</span>
+                <span>20% Volum KM &amp; Litri economisiți (cu ajustare tonaj)</span>
+                <span>15% Constanță lunară (luni în normă &amp; stabilitate)</span>
+                <span>15% Telemetrie Volvo (Scor, Eco, Croazieră, Ralanti)</span>
+                <span>10% Tendință evoluție anuală</span>
+              </>
+            ) : (
+              <>
+                <span>46% Eficiență vs. Normat GITS</span>
+                <span>24% Volum KM &amp; Litri economisiți (cu ajustare tonaj)</span>
+                <span>18% Constanță lunară (luni în normă &amp; stabilitate)</span>
+                <span>12% Tendință evoluție anuală</span>
+              </>
+            )}
+          </div>
+          <div className="text-slate-500">
+            Șoferii lichidați și șoferii/camioanele bifate „Exclus din calcul” sunt excluși automat.
+          </div>
+        </div>
+      )}
+
+      {result.top3.length === 0 ? (
+        <div className="p-8 text-center text-xs text-slate-500">
+          Nu există șoferi eligibili cu consum normat și activitate GITS suficientă în anul{' '}
+          <span className="font-semibold text-slate-700">{result.year}</span>
+          {deptFilter !== 'ALL' ? ` pentru departamentul ${deptFilter}` : ''}.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-200">
+          {result.top3.map((driver) => {
+            const cfg = MEDAL_CONFIG[driver.medal];
+            const pillars = [
+              { label: 'Normat', val: driver.breakdown.normScore },
+              { label: 'KM & Economie', val: driver.breakdown.volumeScore },
+              { label: 'Constanță', val: driver.breakdown.consistencyScore },
+              ...(driver.breakdown.telemetryScore != null
+                ? [{ label: 'Volvo', val: driver.breakdown.telemetryScore }]
+                : []),
+              { label: 'Tendință', val: driver.breakdown.trendScore },
+            ];
+
+            return (
+              <article
+                key={driver.driverKey}
+                className={`p-4 flex flex-col justify-between gap-3.5 ${cfg.surfaceBg}`}
+              >
+                {/* Top Medal + Score Row */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MedalBadgeSvg rank={driver.rank} medal={driver.medal} />
+                    <div className="min-w-0">
+                      <div className={`text-[11px] font-bold uppercase tracking-wide ${cfg.accentText}`}>
+                        Locul {driver.rank} · {cfg.label}
+                      </div>
+                      <h4 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                        {driver.displayName}
+                      </h4>
+                      <div className="text-[11px] text-slate-500 font-mono-num truncate">
+                        {driver.dept} · {driver.primaryTruck}
+                        {driver.primaryTruckYear ? ` (${driver.primaryTruckYear})` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className="text-[10px] font-medium text-slate-500">
+                      Indice
+                    </div>
+                    <div className="font-mono-num text-xl font-extrabold text-slate-900 leading-none">
+                      {fmtRo(driver.rigorousIndex, 1)}
+                    </div>
+                    <div className="font-mono-num text-[10px] text-slate-400">
+                      / 100 p
+                    </div>
+                  </div>
+                </div>
+
+                {/* Rigorous Annual Metrics Table (unboxed hairline rows) */}
+                <div className="divide-y divide-slate-200/80 border-y border-slate-200/80 text-xs">
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-slate-600">Gol vs. Normat:</span>
+                    <span className="font-mono-num font-semibold text-slate-900">
+                      {fmtRo(driver.avgGolGits, 2)} / {fmtRo(driver.avgNormat, 2)}{' '}
+                      <span
+                        className={
+                          (driver.diffFromNorm ?? 0) <= 0
+                            ? 'text-emerald-700 font-bold'
+                            : 'text-red-700 font-bold'
+                        }
+                      >
+                        (
+                        {driver.diffFromNorm != null
+                          ? `${driver.diffFromNorm > 0 ? '+' : ''}${fmtRo(driver.diffFromNorm, 2)}`
+                          : '—'}
+                        )
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-slate-600">Economie reală an:</span>
+                    <span
+                      className={`font-mono-num font-bold ${
+                        (driver.litersSaved ?? 0) >= 0
+                          ? 'text-emerald-700'
+                          : 'text-red-700'
+                      }`}
+                    >
+                      {driver.litersSaved != null
+                        ? `${driver.litersSaved > 0 ? '+' : ''}${driver.litersSaved.toLocaleString('ro-RO')} L`
+                        : '—'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-slate-600">Distanță &amp; Activitate:</span>
+                    <span className="font-mono-num font-semibold text-slate-900">
+                      {driver.totalKm.toLocaleString('ro-RO')} km · {driver.activeMonths}/
+                      {driver.totalYearMonths} luni
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-slate-600">Constanță &amp; Tonaj:</span>
+                    <span className="font-mono-num font-slate-800">
+                      {driver.monthsWithinNorm}/{driver.evalMonthsCount} luni OK
+                      {driver.avgTon != null ? ` · ${fmtRo(driver.avgTon, 1)} t` : ''}
+                    </span>
+                  </div>
+
+                  {driver.volvoScore != null && (
+                    <div className="flex items-center justify-between py-1.5">
+                      <span className="text-slate-600">Telemetrie Volvo:</span>
+                      <span className="font-mono-num font-semibold text-slate-800">
+                        Scor {fmtRo(driver.volvoScore, 1)}
+                        {driver.ecoPct != null ? ` · Eco ${fmtRo(driver.ecoPct, 0)}%` : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 5-Pillar Compact Progress Breakdown */}
+                <div className="space-y-1.5">
+                  {pillars.map((p) => (
+                    <div key={p.label} className="grid grid-cols-12 items-center gap-2 text-[10px]">
+                      <span className="col-span-4 text-slate-600 truncate">
+                        {p.label}
+                      </span>
+                      <div className="col-span-6 h-1.5 rounded-xs bg-slate-200/80 overflow-hidden">
+                        <div
+                          className={`h-full ${cfg.barColor}`}
+                          style={{ width: `${Math.max(4, Math.min(100, p.val))}%` }}
+                        />
+                      </div>
+                      <span className="col-span-2 text-right font-mono-num font-semibold text-slate-700">
+                        {fmtRo(p.val, 0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+};
