@@ -18,8 +18,8 @@ export default defineConfig(() => {
         injectRegister: null,
         includeAssets: ['apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
-          name: 'Consum Flotă',
-          short_name: 'Consum',
+          name: 'Eficienta Condus',
+          short_name: 'Eficienta Condus',
           description:
             'Aplicație pentru analiza automată a consumului de combustibil (Analiză și Analiză 2) cu import din GITS și Volvo și export în Excel sau PDF.',
           theme_color: '#334155',

@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {showSearch && (
           <div className="relative hidden sm:block w-52 lg:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -92,7 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onGoToImport}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
         >
           <Upload className="h-3.5 w-3.5 text-slate-500" />
           <span>Importă</span>
@@ -103,7 +103,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onExportPdf}
           disabled={exportingPdf}
           title="Exportă analiza sau graficele curente în format PDF"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
         >
           <FileText className="h-3.5 w-3.5 text-red-700" />
           <span>{exportingPdf ? 'PDF...' : 'Exportă PDF'}</span>
@@ -112,10 +112,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onExportWorkbook}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap shrink-0"
+          title="Exportă analiza completă (.xlsx)"
+          className="inline-flex items-center gap-1 rounded-md bg-gradient-to-b from-slate-600 to-slate-700 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap shrink-0"
         >
-          <Download className="h-3.5 w-3.5" />
-          <span>Exportă Analize (.xlsx)</span>
+          <Download className="h-3 w-3" />
+          <span>Export analiza</span>
         </button>
       </div>
     </header>

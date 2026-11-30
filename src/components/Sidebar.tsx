@@ -131,7 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'import',
       label: 'Import & Backup',
-      subtitle: 'Excel & Backup PC',
+      subtitle: 'Excel, PC & Google Drive',
       count: '',
       icon: <Settings className="h-4 w-4 shrink-0" />,
     },

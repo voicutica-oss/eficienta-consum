@@ -380,7 +380,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
                 <span>Încarcă Backup Criptat</span>
                 <input
                   type="file"
-                  accept=".json,.cfbackup"
+                  accept=".json,.cfbackup,application/json,*/*"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];

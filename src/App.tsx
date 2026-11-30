@@ -88,7 +88,12 @@ import {
   saveAutoBackupToIdb,
   saveStateToIdb,
 } from './utils/idbStorage';
-import { getStoredPcFolderHandle, saveRealDataToPcFolder } from './utils/pcFolderSync';
+import {
+  getMobileFolderConnected,
+  getStoredPcFolderHandle,
+  saveRealDataToMobileFolder,
+  saveRealDataToPcFolder,
+} from './utils/pcFolderSync';
 
 const HIDE_CHARTS_KEY = 'consumflota_hide_charts_v1';
 
@@ -284,6 +289,12 @@ export default function App() {
         false
       ).catch(() => {
         // Silent if permission needs user gesture later
+      });
+    }
+    // Or mirror silently to mobile folder on Capacitor Android if enabled
+    if (Capacitor.isNativePlatform() && getMobileFolderConnected() && hasSubstantialData(snapshot)) {
+      void saveRealDataToMobileFolder(snapshot, pinRef.current, false).catch(() => {
+        // Ignore if storage permission not granted yet
       });
     }
   }, []);
