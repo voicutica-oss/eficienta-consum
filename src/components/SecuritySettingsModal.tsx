@@ -346,7 +346,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
             )}
           </div>
 
-          {/* 4. Auto-Backup IndexedDB (10m), Local PC Folder & Google Drive */}
+          {/* 4. Auto-Backup IndexedDB (10m) & Local PC Folder */}
           <BackupSyncPanel
             realState={realState}
             pin={pin}

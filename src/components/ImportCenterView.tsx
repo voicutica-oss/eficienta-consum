@@ -323,14 +323,14 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         </button>
       </section>
 
-      {/* Auto-Backup IndexedDB, PC Folder & Google Drive Sync */}
+      {/* Auto-Backup IndexedDB & PC Folder */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">
-            Salvare Automată (IndexedDB, Folder PC &amp; Google Drive)
+            Salvare Automată Locală (IndexedDB &amp; Folder PC)
           </h3>
           <p className="text-xs text-slate-500">
-            Sincronizează datele reale într-un folder dedicat pe PC sau în Google Drive pentru a nu mai fi nevoie să refaci modificările.
+            Salvează datele reale local în browser și într-un folder dedicat pe PC, fără conexiune cloud.
           </p>
         </div>
         <BackupSyncPanel

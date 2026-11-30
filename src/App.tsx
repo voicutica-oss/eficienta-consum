@@ -1654,8 +1654,8 @@ export default function App() {
                       </h2>
                       <p className="text-xs text-slate-600">
                         {!isAuthenticated
-                          ? 'Ești în Mod Public (Date Fictive). Autentifică-te în 2 pași pentru a importa fișiere, a accesa Folderul PC sau Google Drive.'
-                          : 'Dezactivează „Mod Fictiv (Demo)” pentru a accesa importul și sincronizarea datelor reale.'}
+                          ? 'Ești în Mod Public (Date Fictive). Autentifică-te în 2 pași pentru a importa fișiere și a accesa backup-ul local pe PC.'
+                          : 'Dezactivează „Mod Fictiv (Demo)” pentru a accesa importul și salvarea datelor reale.'}
                       </p>
                       <button
                         type="button"

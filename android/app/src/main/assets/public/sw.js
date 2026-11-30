@@ -84,7 +84,10 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "f1cbc1c13b514583bfc1fdcde5fc471a"
   }, {
     "url": "index.html",
-    "revision": "df57a5f13774c85c40ca74fa0a0a92f7"
+    "revision": "06e1aaa1a3dfcbfce6de92b1c977b1d5"
+  }, {
+    "url": "favicon.ico",
+    "revision": "45f9dfef2b9a7c0555ea4df70e5b57f1"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "e40256116e0b487d9fcaca65c0f62d32"
@@ -92,34 +95,37 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-Dh7kMjfJ.js",
+    "url": "assets/web-oOQvZLlF.js",
     "revision": null
   }, {
-    "url": "assets/web-C9nzUq_b.js",
+    "url": "assets/web-CniBQCUC.js",
     "revision": null
   }, {
-    "url": "assets/web-9DGrdTc3.js",
+    "url": "assets/web-C_-j0sQi.js",
     "revision": null
   }, {
     "url": "assets/purify.es-BQJV6A36.js",
     "revision": null
   }, {
-    "url": "assets/index.es-B4EzQpOu.js",
+    "url": "assets/index.es-bvbpMjnG.js",
     "revision": null
   }, {
-    "url": "assets/index-DBMIoIfp.css",
+    "url": "assets/index-DdS43Rel.css",
     "revision": null
   }, {
-    "url": "assets/index-ANButg1h.js",
+    "url": "assets/index-CJGUwVNa.js",
     "revision": null
   }, {
-    "url": "assets/html2canvas-DCyebTTc.js",
+    "url": "assets/html2canvas-C86fAvic.js",
     "revision": null
   }, {
     "url": "assets/aistudio/sw_daac8d4c.js",
     "revision": null
   }, {
     "url": "assets/aistudio/index_09f8b31e.html",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_dac38776.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_a07f1509.png",
@@ -153,6 +159,9 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/image_173c6f1d.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_0c5273d9.png",
     "revision": null
   }, {
     "url": "assets/aistudio/icon-512_72235ad7.png",
