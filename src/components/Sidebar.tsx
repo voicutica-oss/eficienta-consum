@@ -138,8 +138,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const content = (
-    <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200 w-64">
-      <div>
+    <div className="flex h-full flex-col bg-white border-r border-slate-200 w-64 overflow-y-auto">
+      <div className="shrink-0">
         <div className="flex h-14 items-center justify-between border-b border-slate-200 px-5">
           <div className="flex items-center gap-2.5">
             <img
