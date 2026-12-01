@@ -186,12 +186,14 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
     <section
       ref={sectionRef}
       data-pdf-block="true"
-      className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+      className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
     >
       {/* Header */}
-      <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="border-b border-slate-100 px-4 py-3.5 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-start gap-2.5 min-w-0">
-          <Award className="mt-0.5 h-4 w-4 text-amber-700 shrink-0" />
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700 shrink-0">
+            <Award className="h-4 w-4" />
+          </span>
           <div className="min-w-0">
             <h3 className="font-display text-sm font-bold text-slate-900">
               Top 3 Șoferi Anual ({result.year}) — Clasament Riguros
@@ -211,7 +213,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
             aria-label="Filtru departament Top 3 anual"
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
           >
             <option value="ALL">Toate flotele</option>
             {departments.map((d) => (
@@ -225,7 +227,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             aria-label="Selectează anul pentru Top 3 Șoferi"
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-900 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
           >
             {availableYears.map((y) => (
               <option key={y} value={y}>
@@ -238,7 +240,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             type="button"
             data-pdf-hide="true"
             onClick={() => setShowCriteria((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <span>Criterii</span>
             {showCriteria ? (
@@ -254,7 +256,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             onClick={() => void handleExportPdf()}
             disabled={result.top3.length === 0 || exportingPdf}
             title="Exportă Top 3 Șoferi Anual ca PDF"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
             <span>{exportingPdf ? 'Se generează...' : 'PDF'}</span>
@@ -299,7 +301,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           {deptFilter !== 'ALL' ? ` pentru departamentul ${deptFilter}` : ''}.
         </div>
       ) : (
-        <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-200">
+        <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-100">
           {result.top3.map((driver) => {
             const cfg = MEDAL_CONFIG[driver.medal];
             const pillars = [
@@ -349,7 +351,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                 </div>
 
                 {/* Rigorous Annual Metrics Table (unboxed hairline rows) */}
-                <div className="divide-y divide-slate-200/80 border-y border-slate-200/80 text-xs">
+                <div className="divide-y divide-slate-200/70 border-y border-slate-200/70 text-xs">
                   <div className="flex items-center justify-between py-1.5">
                     <span className="text-slate-600">Gol vs. Normat:</span>
                     <span className="font-mono-num font-semibold text-slate-900">
@@ -419,9 +421,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                       <span className="col-span-4 text-slate-600 truncate">
                         {p.label}
                       </span>
-                      <div className="col-span-6 h-1.5 rounded-xs bg-slate-200/80 overflow-hidden">
+                      <div className="col-span-6 h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
                         <div
-                          className={`h-full ${cfg.barColor}`}
+                          className={`h-full rounded-full ${cfg.barColor}`}
                           style={{ width: `${Math.max(4, Math.min(100, p.val))}%` }}
                         />
                       </div>

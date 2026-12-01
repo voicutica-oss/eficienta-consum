@@ -59,7 +59,7 @@ export const AuthLockModal: React.FC<AuthLockModalProps> = ({
       <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 text-white shadow-2xl space-y-5 my-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-b from-slate-600 to-slate-700 text-white shadow-inner shrink-0">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 shrink-0">
               <Lock className="h-5 w-5" />
             </div>
             <div>
@@ -134,7 +134,7 @@ export const AuthLockModal: React.FC<AuthLockModalProps> = ({
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-3 text-xs font-semibold text-white shadow hover:from-slate-500 hover:to-slate-600 transition-all"
+              className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500 transition-colors"
             >
               Continuă la Pasul 2 &rarr;
             </button>

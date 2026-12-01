@@ -448,7 +448,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors"
               >
                 Salvează Setările
               </button>

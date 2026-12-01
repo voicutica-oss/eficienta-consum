@@ -40,24 +40,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   const showSearch = activeTab === 'gits' || activeTab === 'volvo';
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6">
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/85 backdrop-blur-md px-4 sm:px-6">
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="rounded-md p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+          className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors lg:hidden"
           aria-label="Deschide meniul"
         >
           <Menu className="h-5 w-5" />
         </button>
         <div className="flex items-center gap-2 text-sm min-w-0 truncate">
-          <span className="text-slate-500 hidden md:inline whitespace-nowrap">
+          <span className="text-slate-400 font-medium hidden md:inline whitespace-nowrap">
             {current.section}
           </span>
           <span className="text-slate-300 hidden md:inline" aria-hidden="true">
             /
           </span>
-          <h1 className="font-display font-semibold text-slate-900 truncate">
+          <h1 className="font-display font-bold tracking-tight text-slate-950 truncate">
             {current.page}
           </h1>
         </div>
@@ -66,19 +66,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {showSearch && (
           <div className="relative hidden sm:block w-52 lg:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder="Caută șofer / camion..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200/90 bg-slate-50/80 py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onChangeSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 aria-label="Șterge căutarea"
               >
                 <X className="h-3.5 w-3.5" />
@@ -92,7 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onGoToImport}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 transition-all duration-150 whitespace-nowrap shrink-0"
         >
           <Upload className="h-3.5 w-3.5 text-slate-500" />
           <span>Importă</span>
@@ -103,9 +103,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onExportPdf}
           disabled={exportingPdf}
           title="Exportă analiza sau graficele curente în format PDF"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
         >
-          <FileText className="h-3.5 w-3.5 text-red-700" />
+          <FileText className="h-3.5 w-3.5 text-red-600" />
           <span>{exportingPdf ? 'PDF...' : 'Exportă PDF'}</span>
         </button>
 
@@ -113,9 +113,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onExportWorkbook}
           title="Exportă analiza completă (.xlsx)"
-          className="inline-flex items-center gap-1 rounded-md bg-gradient-to-b from-slate-600 to-slate-700 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs hover:bg-emerald-800 active:scale-[0.99] transition-all duration-150 whitespace-nowrap shrink-0"
         >
-          <Download className="h-3 w-3" />
+          <Download className="h-3 w-3 text-emerald-400" />
           <span>Export analiza</span>
         </button>
       </div>

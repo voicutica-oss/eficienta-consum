@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
+  Bar,
+  BarChart,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -54,7 +56,7 @@ const CumulativeTooltip: React.FC<{
   if (!pt) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs space-y-1.5 min-w-[230px]">
+    <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs space-y-1.5 min-w-[235px]">
       <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
         {pt.label} (Cumulativ An)
       </div>
@@ -104,10 +106,16 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       ? currentCalendarYear
       : availableYears[0] || currentCalendarYear
   );
-  const [exportingKey, setExportingKey] = useState<'full' | 'chart1' | 'chart2' | null>(null);
+  const [exportingKey, setExportingKey] = useState<
+    'full' | 'chart1' | 'chart2' | 'chart3' | 'chart4' | null
+  >(null);
+  const [monthlyMetric, setMonthlyMetric] = useState<'gol' | 'km'>('gol');
+  const [annualMetric, setAnnualMetric] = useState<'gol' | 'km'>('gol');
   const sectionRef = useRef<HTMLElement>(null);
   const chart1Ref = useRef<HTMLDivElement>(null);
   const chart2Ref = useRef<HTMLDivElement>(null);
+  const chart3Ref = useRef<HTMLDivElement>(null);
+  const chart4Ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (availableYears.length === 0) return;
@@ -125,6 +133,39 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     [state, selectedYear, comunitateMinDays]
   );
 
+  const yearlyComparison = useMemo(() => {
+    const ascYears = [...availableYears].sort((a, b) => a - b);
+    const allDeptsSet = new Set<string>();
+    const rows = ascYears.map((y) => {
+      const rep = computeAnnualReport(state, y, comunitateMinDays);
+      const golByDept: Record<string, number | null> = {};
+      const kmByDept: Record<string, number> = {};
+      for (const d of rep.departments) {
+        allDeptsSet.add(d);
+        const m = rep.byDept[d];
+        golByDept[d] =
+          m?.avgGol != null && Number.isFinite(m.avgGol)
+            ? Math.round(m.avgGol * 100) / 100
+            : null;
+        kmByDept[d] = m?.km ?? 0;
+      }
+      return {
+        year: String(y),
+        golByDept,
+        kmByDept,
+        totalKm: rep.totalKm,
+        avgGol:
+          rep.avgGol != null && Number.isFinite(rep.avgGol)
+            ? Math.round(rep.avgGol * 100) / 100
+            : null,
+      };
+    });
+    return {
+      rows,
+      departments: Array.from(allDeptsSet),
+    };
+  }, [state, availableYears, comunitateMinDays]);
+
   if (availableYears.length === 0 || report.months.length === 0) {
     return null;
   }
@@ -136,7 +177,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     intl?.avgGol != null && ext?.avgGol != null ? intl.avgGol - ext.avgGol : null;
 
   const handleExport = async (
-    key: 'full' | 'chart1' | 'chart2',
+    key: 'full' | 'chart1' | 'chart2' | 'chart3' | 'chart4',
     el: HTMLElement | null,
     title: string,
     filename: string
@@ -159,12 +200,14 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     <section
       ref={sectionRef}
       data-pdf-block="true"
-      className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+      className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
     >
       {/* Header */}
-      <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <CalendarRange className="h-4 w-4 text-slate-600 shrink-0" />
+      <div className="border-b border-slate-100 px-4 py-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700 shrink-0">
+            <CalendarRange className="h-4 w-4" />
+          </span>
           <div>
             <h3 className="font-display text-sm font-bold text-slate-900">
               Raport Anual — Cumulat {report.year} &amp; Comparație Flote
@@ -193,7 +236,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             aria-label="Selectează anul pentru Raport Anual"
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-900 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
           >
             {availableYears.map((y) => (
               <option key={y} value={y}>
@@ -214,7 +257,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               )
             }
             disabled={exportingKey !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
             <span>{exportingKey === 'full' ? 'Se generează...' : 'Export PDF'}</span>
@@ -223,7 +266,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       </div>
 
       {/* Annual Fleet Comparison Strip */}
-      <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-200 border-b border-slate-200 bg-slate-50/40">
+      <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-100 border-b border-slate-100 bg-slate-50/40">
         <div className="p-4 space-y-1">
           <div className="text-[11px] font-semibold text-slate-500">
             Total Flotă ({report.year})
@@ -463,6 +506,286 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   );
                 })}
               </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Monthly (Month-by-Month) & Multi-Year Annual Evolution by Department */}
+      <div className="p-4 pt-0 grid grid-cols-1 gap-5 xl:grid-cols-2 border-t border-slate-100">
+        {/* Chart 3: Monthly Evolution by Department (Non-cumulative, month by month) */}
+        <div ref={chart3Ref} className="rounded-lg bg-white pt-4">
+          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">
+                Evoluție Lunară pe Departamente ({report.year}) — Lună cu Lună
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                {monthlyMetric === 'gol'
+                  ? `Consum mediu Gol (L/100 km) individual pe fiecare lună · ${report.departments.join(', ')}`
+                  : `Kilometraj realizat lunar pe fiecare departament · ${report.departments.join(', ')}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0" data-pdf-hide="true">
+              <div className="inline-flex rounded-xl bg-slate-100/90 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setMonthlyMetric('gol')}
+                  className={`rounded-lg px-2.5 py-0.5 font-semibold transition-all ${
+                    monthlyMetric === 'gol'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Consum Gol
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthlyMetric('km')}
+                  className={`rounded-lg px-2.5 py-0.5 font-semibold transition-all ${
+                    monthlyMetric === 'km'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  KM / Lună
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleExport(
+                    'chart3',
+                    chart3Ref.current,
+                    `Evolutie Lunara pe Departamente ${report.year}`,
+                    `Evolutie_Lunara_Departamente_${report.year}.pdf`
+                  )
+                }
+                disabled={exportingKey !== null}
+                title="Exportă graficul lunar pe departamente ca PDF"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <FileText className="h-3 w-3 text-red-700" />
+                <span>{exportingKey === 'chart3' ? '...' : 'PDF'}</span>
+              </button>
+            </div>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              {monthlyMetric === 'gol' ? (
+                <LineChart
+                  data={report.months}
+                  margin={{ top: 8, right: 16, left: -8, bottom: 2 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={false}
+                    domain={[
+                      (dataMin: number) => Math.max(0, Math.floor(dataMin - 2)),
+                      (dataMax: number) => Math.ceil(dataMax + 2),
+                    ]}
+                    tickFormatter={(v: number) => `${v} L`}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => {
+                      const num = typeof value === 'number' ? value : Number(value);
+                      return [
+                        Number.isFinite(num) ? `${fmtRo(num, 2)} L/100` : '—',
+                        String(name),
+                      ];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                  {report.departments.map((d, idx) => {
+                    const style = getDeptStyle(d, idx);
+                    return (
+                      <Line
+                        key={d}
+                        type="monotone"
+                        dataKey={`avgGolByDept.${d}`}
+                        name={`${d} (Gol lunar)`}
+                        stroke={style.stroke}
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: style.stroke }}
+                        connectNulls
+                      />
+                    );
+                  })}
+                </LineChart>
+              ) : (
+                <BarChart
+                  data={report.months}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 2 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v: number) =>
+                      v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value: unknown, name: unknown) => {
+                      const num = typeof value === 'number' ? value : Number(value);
+                      return [
+                        Number.isFinite(num)
+                          ? `${Math.round(num).toLocaleString('ro-RO')} km`
+                          : '—',
+                        String(name),
+                      ];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                  {report.departments.map((d, idx) => {
+                    const style = getDeptStyle(d, idx);
+                    return (
+                      <Bar
+                        key={d}
+                        dataKey={`kmByDept.${d}`}
+                        name={`KM ${d}`}
+                        fill={style.stroke}
+                        radius={[4, 4, 0, 0]}
+                      />
+                    );
+                  })}
+                </BarChart>
+              )}
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Chart 4: Annual Evolution by Department (Year-over-Year) */}
+        <div ref={chart4Ref} className="rounded-lg bg-white pt-4">
+          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">
+                Evoluție Anuală pe Departamente (Comparație pe Ani)
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                {annualMetric === 'gol'
+                  ? `Consum mediu anual Gol (L/100 km) per departament · ${yearlyComparison.rows.map((r) => r.year).join(', ')}`
+                  : `Kilometraj total anual per departament · ${yearlyComparison.rows.map((r) => r.year).join(', ')}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0" data-pdf-hide="true">
+              <div className="inline-flex rounded-xl bg-slate-100/90 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setAnnualMetric('gol')}
+                  className={`rounded-lg px-2.5 py-0.5 font-semibold transition-all ${
+                    annualMetric === 'gol'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Consum Gol
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnnualMetric('km')}
+                  className={`rounded-lg px-2.5 py-0.5 font-semibold transition-all ${
+                    annualMetric === 'km'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  KM Anual
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleExport(
+                    'chart4',
+                    chart4Ref.current,
+                    'Evolutie Anuala pe Departamente',
+                    `Evolutie_Anuala_Departamente_${new Date().toISOString().slice(0, 10)}.pdf`
+                  )
+                }
+                disabled={exportingKey !== null}
+                title="Exportă graficul anual pe departamente ca PDF"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <FileText className="h-3 w-3 text-red-700" />
+                <span>{exportingKey === 'chart4' ? '...' : 'PDF'}</span>
+              </button>
+            </div>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={yearlyComparison.rows}
+                margin={{ top: 8, right: 16, left: -4, bottom: 2 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="year"
+                  tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={false}
+                  domain={
+                    annualMetric === 'gol'
+                      ? [
+                          (dataMin: number) => Math.max(0, Math.floor(dataMin - 2)),
+                          (dataMax: number) => Math.ceil(dataMax + 2),
+                        ]
+                      : [0, 'auto']
+                  }
+                  tickFormatter={(v: number) =>
+                    annualMetric === 'gol'
+                      ? `${v} L`
+                      : v >= 1000
+                        ? `${Math.round(v / 1000)}k`
+                        : `${v}`
+                  }
+                />
+                <Tooltip
+                  formatter={(value: unknown, name: unknown) => {
+                    const num = typeof value === 'number' ? value : Number(value);
+                    if (!Number.isFinite(num)) return ['—', String(name)];
+                    return [
+                      annualMetric === 'gol'
+                        ? `${fmtRo(num, 2)} L/100`
+                        : `${Math.round(num).toLocaleString('ro-RO')} km`,
+                      String(name),
+                    ];
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                {yearlyComparison.departments.map((d, idx) => {
+                  const style = getDeptStyle(d, idx);
+                  return (
+                    <Bar
+                      key={d}
+                      dataKey={annualMetric === 'gol' ? `golByDept.${d}` : `kmByDept.${d}`}
+                      name={annualMetric === 'gol' ? `${d} (Gol anual)` : `KM ${d}`}
+                      fill={style.stroke}
+                      radius={[4, 4, 0, 0]}
+                    />
+                  );
+                })}
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </div>

@@ -346,7 +346,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [analizaRows]
   );
 
-  const filteredRows = useMemo(() => {
+  const { filteredRows, deptStatusCounts } = useMemo(() => {
     const withMeta = activeComputedVolvo.map((row) => {
       const diff = getDiffFromNorm(row);
       return {
@@ -358,13 +358,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     });
 
-    const list = withMeta.filter((x) => {
-      if (statusFilter !== 'ALL' && x.status !== statusFilter) return false;
+    const byDept = withMeta.filter((x) => {
       if (deptFilter !== 'ALL' && x.row.c.dep !== deptFilter) return false;
       return true;
     });
 
-    return list.sort((a, b) => (b.row.r.d ?? 0) - (a.row.r.d ?? 0));
+    const counts = {
+      ALL: byDept.length,
+      Economie: byDept.filter((x) => x.status === 'Economie').length,
+      Normal: byDept.filter((x) => x.status === 'Normal').length,
+      Depășire: byDept.filter((x) => x.status === 'Depășire').length,
+    };
+
+    const list = byDept.filter((x) => {
+      if (statusFilter !== 'ALL' && x.status !== statusFilter) return false;
+      return true;
+    });
+
+    return {
+      filteredRows: list.sort((a, b) => (b.row.r.d ?? 0) - (a.row.r.d ?? 0)),
+      deptStatusCounts: counts,
+    };
   }, [activeComputedVolvo, fleet, settings.overLimitThreshold, statusFilter, deptFilter]);
 
   const isDefaultSettings =
@@ -419,11 +433,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             Dashboard
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -433,8 +447,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {availableMonths.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-              <Calendar className="h-3.5 w-3.5 text-slate-600" />
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <Calendar className="h-3.5 w-3.5 text-emerald-700" />
               <select
                 value={selectedMonth}
                 onChange={(e) => onChangeMonth(e.target.value)}
@@ -454,7 +468,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={onToggleHideCharts}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             {hideCharts ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
             <span>{hideCharts ? 'Arată graficele' : 'Ascunde graficele'}</span>
@@ -463,21 +477,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('evolutie_soferi')}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             Evoluție Șoferi
           </button>
           <button
             type="button"
             onClick={() => onNavigate('analiza')}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             ANALIZA
           </button>
           <button
             type="button"
             onClick={() => onNavigate('analiza2')}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             analiza 2
           </button>
@@ -485,16 +499,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             type="button"
             onClick={onExportBoth}
             disabled={computedVolvo.length === 0 && gits.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-3.5 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 disabled:opacity-40 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 disabled:opacity-40 whitespace-nowrap shrink-0"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5 text-emerald-300" />
             <span>Export Excel</span>
           </button>
           <button
             type="button"
             onClick={() => void handleExportDashboardPdf()}
             disabled={(computedVolvo.length === 0 && gits.length === 0) || exportingPdf !== null}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
             <span>{exportingPdf === 'dashboard' ? 'Se generează...' : 'Export PDF'}</span>
@@ -503,7 +517,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Formula Parameters Bar */}
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+      <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)] flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex items-center gap-2 text-xs text-slate-700">
           <SlidersHorizontal className="h-3.5 w-3.5 text-slate-600 shrink-0" />
           <span>
@@ -656,16 +670,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 />
               </div>
             )}
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
               <p className="text-sm text-slate-600">
                 Nu există date Volvo încărcate pentru KPI-urile din Dashboard.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('import')}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800"
               >
-                <Upload className="h-3.5 w-3.5" />
+                <Upload className="h-3.5 w-3.5 text-emerald-300" />
                 <span>Importă Excel Volvo &amp; GITS</span>
               </button>
             </div>
@@ -682,12 +696,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
             >
             {/* Card 1: Consum Total (GITS & Volvo Connect) */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>Consum Total</span>
-                <Fuel className="h-4 w-4 text-slate-400" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                  <Fuel className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <div className="mt-1.5 space-y-1">
+              <div className="mt-2 space-y-1">
                 <div className="flex items-baseline justify-between gap-2 font-mono-num">
                   <span className="text-[11px] font-sans font-semibold text-slate-500">GITS</span>
                   <span className="text-lg font-bold text-slate-900">
@@ -703,7 +719,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="mt-2 border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
+              <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-slate-500">GITS:</span>
                   <span>
@@ -720,18 +736,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Card 2: Camioane & KM (GITS & Volvo Connect) */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>Camioane &amp; KM</span>
-                <Truck className="h-4 w-4 text-slate-400" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                  <Truck className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <div className="mt-1.5 font-mono-num text-xl font-bold text-slate-900">
+              <div className="mt-2 font-mono-num text-2xl font-bold text-slate-900">
                 {kpis.truckCount}{' '}
-                <span className="text-xs font-normal text-slate-500">
+                <span className="text-xs font-sans font-normal text-slate-500">
                   cam. · {kpis.driverCount} șoferi
                 </span>
               </div>
-              <div className="mt-2 border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
+              <div className="mt-3 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-slate-500">Volvo ({kpis.truckCountVolvo} cam.):</span>
                   <span className="font-semibold text-slate-800">
@@ -748,32 +766,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Card 3: Eficiență Medie */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>Scor Mediu</span>
-                <Gauge className="h-4 w-4 text-slate-600" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                  <Gauge className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <div className="mt-1.5 font-mono-num text-2xl font-bold text-slate-800">
+              <div className="mt-2 font-mono-num text-2xl font-bold text-slate-900">
                 {kpis.avgScore != null ? fmtRo(kpis.avgScore, 1) : '—'}{' '}
-                <span className="text-xs font-normal text-slate-500">puncte</span>
+                <span className="text-xs font-sans font-normal text-slate-500">puncte</span>
               </div>
-              <div className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500 font-mono-num">
-                Economie Volvo: {kpis.avgEconomiePct != null ? `${fmtRo(kpis.avgEconomiePct, 1)}%` : '—'}
+              <div className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500 font-mono-num">
+                Economie Volvo: <span className="font-semibold text-slate-700">{kpis.avgEconomiePct != null ? `${fmtRo(kpis.avgEconomiePct, 1)}%` : '—'}</span>
               </div>
             </div>
 
             {/* Card 4: % Șoferi cu Depășire Limită Consum */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>% Depășire Limită</span>
-                <AlertTriangle
-                  className={`h-4 w-4 ${
-                    (kpis.overLimitDriverPct ?? 0) > 25 ? 'text-red-600' : 'text-slate-400'
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                    (kpis.overLimitDriverPct ?? 0) > 25
+                      ? 'bg-red-50 text-red-600'
+                      : 'bg-emerald-50 text-emerald-700'
                   }`}
-                />
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
               </div>
               <div
-                className={`mt-1.5 font-mono-num text-2xl font-bold ${
+                className={`mt-2 font-mono-num text-2xl font-bold ${
                   kpis.overLimitDriverPct == null
                     ? 'text-slate-400'
                     : kpis.overLimitDriverPct > 25
@@ -785,7 +809,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? `${fmtRo(kpis.overLimitDriverPct, 1)}%`
                   : '—'}
               </div>
-              <div className="mt-2 border-t border-slate-100 pt-1.5 space-y-0.5 text-[11px] text-slate-500 font-mono-num">
+              <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-500 font-mono-num">
                 <div>
                   {kpis.overLimitDriversCount} din {kpis.evaluatedDriversCount} șoferi
                 </div>
@@ -800,36 +824,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Card 5: Distribuție Status (Economie / Normal / Depășire + Litri) */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:col-span-2 lg:col-span-2 xl:col-span-1">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)] sm:col-span-2 lg:col-span-2 xl:col-span-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>Status vs. Normat</span>
-                <TrendingDown className="h-4 w-4 text-slate-400" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+                  <TrendingDown className="h-3.5 w-3.5" />
+                </span>
               </div>
-              <div className="mt-2 grid grid-cols-3 gap-1.5 text-xs">
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2 py-1.5">
+              <div className="mt-2.5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-2.5 text-xs">
+                <div className="pr-2">
                   <StatusText status="Economie" />
-                  <div className="mt-0.5 font-mono-num text-base font-bold text-emerald-800">
+                  <div className="mt-1 font-mono-num text-lg font-bold text-emerald-700">
                     {kpis.countEconomie}
                   </div>
-                  <div className="font-mono-num text-[10px] font-semibold text-emerald-700 truncate">
+                  <div className="font-mono-num text-[10px] font-semibold text-emerald-600 truncate">
                     {Math.round(kpis.totalLitersSaved).toLocaleString('ro-RO')} L
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
+                <div className="px-2">
                   <StatusText status="Normal" />
-                  <div className="mt-0.5 font-mono-num text-base font-bold text-slate-800">
+                  <div className="mt-1 font-mono-num text-lg font-bold text-slate-800">
                     {kpis.countNormal}
                   </div>
                   <div className="font-mono-num text-[10px] text-slate-500">
                     în normă
                   </div>
                 </div>
-                <div className="rounded-lg border border-red-200 bg-red-50/70 px-2 py-1.5">
+                <div className="pl-2">
                   <StatusText status="Depășire" />
-                  <div className="mt-0.5 font-mono-num text-base font-bold text-red-800">
+                  <div className="mt-1 font-mono-num text-lg font-bold text-red-700">
                     {kpis.countDepasire}
                   </div>
-                  <div className="font-mono-num text-[10px] font-semibold text-red-700 truncate">
+                  <div className="font-mono-num text-[10px] font-semibold text-red-600 truncate">
                     +{Math.round(kpis.totalLitersExcess).toLocaleString('ro-RO')} L
                   </div>
                 </div>
@@ -871,9 +897,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <section
             ref={deptPerfRef}
             data-pdf-block="true"
-            className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+            className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
           >
-            <div className="border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="border-b border-slate-100 px-4 py-3 flex items-center justify-between gap-2">
               <div className="flex items-baseline gap-2.5">
                 <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                   Performanță Departamente
@@ -888,7 +914,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={() => void handleExportDeptPerfPdf()}
                   disabled={exportingPdf !== null}
                   title="Exportă Performanță Departamente ca PDF"
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
                 >
                   <FileText className="h-3 w-3 text-red-700" />
                   <span>{exportingPdf === 'dept' ? '...' : 'PDF'}</span>
@@ -896,42 +922,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('analiza')}
-                  className="text-xs font-semibold text-slate-700 hover:text-slate-900 hover:underline shrink-0"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 hover:underline shrink-0"
                 >
                   ANALIZA &rarr;
                 </button>
               </div>
             </div>
-            <div className="p-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-100">
               {analizaRows.map((dept) => {
                 const kmBarVal = dept.condusVolvoKm > 0 ? dept.condusVolvoKm : dept.kmGits;
                 return (
                   <div
                     key={dept.departament}
-                    className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-1.5"
+                    className="p-4 space-y-2 transition-colors hover:bg-slate-50/50"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-bold text-slate-900">
+                        <span className="text-xs font-bold tracking-tight text-slate-900">
                           {dept.departament}
                         </span>
                         <span className="font-mono-num text-[11px] text-slate-500 truncate">
                           {dept.truckCount} cam · {dept.driverCount} șof
                         </span>
                       </div>
-                      <span className="font-mono-num text-[11px] font-semibold text-slate-700 shrink-0">
+                      <span className="font-mono-num text-xs font-bold text-slate-800 shrink-0">
                         {dept.medieScor != null ? `${fmtRo(dept.medieScor, 1)} p` : '—'}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-xs bg-slate-200 overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                       <div
-                        className="h-full bg-slate-600"
+                        className="h-full rounded-full bg-slate-800"
                         style={{
                           width: `${Math.max(4, (kmBarVal / maxDeptKm) * 100)}%`,
                         }}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-slate-600 font-mono-num">
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-600 font-mono-num">
                       <div>
                         Volvo: {dept.condusVolvoKm.toLocaleString('ro-RO')} km ·{' '}
                         {dept.litriVolvo.toLocaleString('ro-RO')} L
@@ -954,8 +980,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </section>
 
           {/* Driver / Truck Status Table with Frozen Header & Name Column + Resizable Columns */}
-          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 px-4 py-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
+            <div className="border-b border-slate-100 px-4 py-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                   Status Șoferi &amp; Camioane
@@ -965,12 +991,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <select
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
                   aria-label="Filtru departament status șoferi și camioane"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+                  className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
                 >
                   {departments.map((d) => (
                     <option key={d} value={d}>
@@ -980,30 +1006,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <option value="ALL">Toate departamentele</option>
                 </select>
 
-                {(
-                  [
-                    { key: 'ALL', label: `Toate (${activeComputedVolvo.length})` },
-                    { key: 'Economie', label: `Economie (${kpis.countEconomie})` },
-                    { key: 'Normal', label: `Normal (${kpis.countNormal})` },
-                    { key: 'Depășire', label: `Depășire (${kpis.countDepasire})` },
-                  ] as const
-                ).map((item) => {
-                  const active = statusFilter === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setStatusFilter(item.key)}
-                      className={`rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
-                        active
-                          ? 'border-slate-700 bg-slate-700 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+                <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-slate-100/90 p-0.5">
+                  {(
+                    [
+                      { key: 'ALL', label: `Toate (${deptStatusCounts.ALL})` },
+                      { key: 'Economie', label: `Economie (${deptStatusCounts.Economie})` },
+                      { key: 'Normal', label: `Normal (${deptStatusCounts.Normal})` },
+                      { key: 'Depășire', label: `Depășire (${deptStatusCounts.Depășire})` },
+                    ] as const
+                  ).map((item) => {
+                    const active = statusFilter === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setStatusFilter(item.key)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1015,7 +1043,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   }
                   disabled={filteredRows.length === 0}
                   title="Exportă tabelul Status Șoferi & Camioane ca PDF"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
                 >
                   <FileText className="h-3.5 w-3.5 text-red-700" />
                   <span>PDF</span>
@@ -1025,7 +1053,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <DualScrollContainer maxHeightClass="max-h-[60vh]">
               <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
-                <thead className="sticky top-0 z-30 bg-slate-100 text-slate-800">
+                <thead className="sticky top-0 z-30 bg-slate-50/95 text-slate-600 backdrop-blur-xs">
                   <tr>
                     {TABLE_COLS.map((c, idx) => {
                       const w = getWidth(c.key);
@@ -1034,8 +1062,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <th
                           key={c.key}
                           style={{ width: `${w}px`, minWidth: `${w}px` }}
-                          className={`relative border-b border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap ${
-                            isFirst ? 'sticky left-0 z-40 border-r border-slate-200 px-4' : ''
+                          className={`relative border-b border-slate-200/90 bg-slate-50/95 px-3 py-2.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${
+                            isFirst ? 'sticky left-0 z-40 border-r border-slate-200/80 px-4' : ''
                           } ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                         >
                           <span className="truncate block pr-2">{c.label}</span>
@@ -1050,10 +1078,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </thead>
                 <tbody>
                   {filteredRows.slice(0, 150).map(({ row, diff, liters, status, isSold }) => (
-                    <tr key={`${row.idx}-${row.c.pl}`} className="group hover:bg-slate-50">
+                    <tr key={`${row.idx}-${row.c.pl}`} className="group transition-colors hover:bg-emerald-50/35">
                       <td
                         style={{ width: `${getWidth('sofer')}px`, minWidth: `${getWidth('sofer')}px` }}
-                        className="sticky left-0 z-20 border-b border-r border-slate-100 bg-white group-hover:bg-slate-50 px-4 py-2 font-medium text-slate-900 truncate"
+                        className="sticky left-0 z-20 border-b border-r border-slate-100 bg-white group-hover:bg-[#f4fbf7] px-4 py-2.5 font-semibold text-slate-900 truncate"
                       >
                         {row.c.name}
                       </td>

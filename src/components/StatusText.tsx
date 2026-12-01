@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle, CheckCircle2, Minus, TrendingDown } from 'lucide-react';
 import { RowStatus } from '../types/fleet';
 import { fmtRo } from '../utils/fleetEngine';
 
@@ -31,10 +32,10 @@ export const StatusText: React.FC<StatusTextProps> = ({
         title={titleDetail}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
+        <TrendingDown className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
         <span>Economie</span>
         {litersText && (
-          <span className="font-mono-num font-bold text-emerald-700">
+          <span className="font-mono-num font-bold text-emerald-800">
             ({litersText})
           </span>
         )}
@@ -47,10 +48,10 @@ export const StatusText: React.FC<StatusTextProps> = ({
         title={titleDetail}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 whitespace-nowrap"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-red-600 shrink-0" aria-hidden="true" />
+        <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0" aria-hidden="true" />
         <span>Depășire</span>
         {litersText && (
-          <span className="font-mono-num font-bold text-red-700">
+          <span className="font-mono-num font-bold text-red-800">
             ({litersText})
           </span>
         )}
@@ -63,14 +64,14 @@ export const StatusText: React.FC<StatusTextProps> = ({
         title={titleDetail}
         className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+        <CheckCircle2 className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
         <span>Normal</span>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 whitespace-nowrap">
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-300 shrink-0" aria-hidden="true" />
+      <Minus className="h-3.5 w-3.5 text-slate-300 shrink-0" aria-hidden="true" />
       <span>Fără normă</span>
     </span>
   );

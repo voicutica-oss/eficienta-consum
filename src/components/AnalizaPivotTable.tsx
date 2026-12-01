@@ -560,9 +560,9 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
       {/* Title & Expand/Reset toolbar */}
-      <div className="border-b border-slate-200 px-5 py-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="border-b border-slate-100 px-5 py-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
             Parametri Șoferi &amp; Vehicule

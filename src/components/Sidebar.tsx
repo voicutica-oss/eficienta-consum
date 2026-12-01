@@ -138,31 +138,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const content = (
-    <div className="flex h-full flex-col bg-white border-r border-slate-200 w-64 overflow-y-auto">
+    <div className="flex h-full flex-col bg-white border-r border-slate-200/80 w-64 overflow-y-auto">
       <div className="shrink-0">
-        <div className="flex h-14 items-center justify-between border-b border-slate-200 px-5">
+        <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-5">
           <div className="flex items-center gap-2.5">
-            <img
-              src="/pwa-192x192.png?v=2"
-              alt="Consum Flotă"
-              className="h-7 w-7 rounded-md object-cover border border-slate-400/40"
-            />
-            <span className="font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-              CONSUM NOU
-            </span>
+            <div className="h-8 w-8 rounded-xl bg-emerald-50 border border-emerald-200/80 p-0.5 shadow-2xs shrink-0 overflow-hidden">
+              <img
+                src="/pwa-192x192.png?v=2"
+                alt="Eficienta Condus"
+                className="h-full w-full rounded-[9px] object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <span className="font-display text-sm font-bold tracking-tight text-slate-950 whitespace-nowrap block leading-tight">
+                Eficienta Condus
+              </span>
+            </div>
           </div>
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:hidden"
             aria-label="Închide meniul"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-3 py-5">
-          <div className="px-2 pb-2 text-xs font-medium text-slate-500">
+        <div className="px-3 py-4">
+          <div className="px-2.5 pb-2 text-[11px] font-semibold tracking-wide text-slate-400">
             Foi de calcul
           </div>
           <nav className="space-y-1" aria-label="Foi de calcul">
@@ -176,23 +180,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectTab(item.id);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors ${
+                  className={`group w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left transition-all duration-150 ${
                     active
-                      ? 'bg-gradient-to-r from-slate-700 to-slate-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-950'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={active ? 'text-slate-200' : 'text-slate-400'}>
+                    <span
+                      className={`transition-colors ${
+                        active ? 'text-emerald-400' : 'text-slate-400 group-hover:text-slate-600'
+                      }`}
+                    >
                       {item.icon}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold leading-tight truncate">
+                      <div className="text-[13px] font-semibold leading-tight truncate">
                         {item.label}
                       </div>
                       <div
-                        className={`text-xs truncate mt-0.5 ${
-                          active ? 'text-slate-200/90' : 'text-slate-500'
+                        className={`text-[11px] truncate mt-0.5 ${
+                          active ? 'text-slate-300' : 'text-slate-500'
                         }`}
                       >
                         {item.subtitle}
@@ -203,7 +211,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {item.alertCount && item.alertCount > 0 ? (
                       <span
                         className={`inline-flex items-center gap-0.5 font-mono-num text-[11px] font-semibold ${
-                          active ? 'text-amber-200' : 'text-amber-700'
+                          active ? 'text-amber-300' : 'text-amber-600'
                         }`}
                         title={`${item.alertCount} atenționări`}
                       >
@@ -213,8 +221,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     ) : null}
                     {item.count ? (
                       <span
-                        className={`font-mono-num text-xs whitespace-nowrap ${
-                          active ? 'text-slate-200/90' : 'text-slate-400'
+                        className={`font-mono-num text-[11px] whitespace-nowrap ${
+                          active ? 'text-slate-300' : 'text-slate-400'
                         }`}
                       >
                         {item.count}
@@ -228,15 +236,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500 space-y-3">
+      <div className="mt-auto border-t border-slate-200/80 px-4 py-3.5 text-xs text-slate-500 space-y-3 bg-slate-50/40">
         <div>
           <button
             type="button"
             onClick={() => setParamsOpen((prev) => !prev)}
-            className="flex w-full items-center justify-between text-left font-medium text-slate-700 hover:text-slate-900"
+            className="flex w-full items-center justify-between text-left font-medium text-slate-700 hover:text-slate-950 transition-colors"
           >
             <span className="inline-flex items-center gap-1.5">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-600" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
               <span>Parametri calcul normă</span>
             </span>
             <span className="inline-flex items-center gap-1 font-mono-num text-[11px] text-slate-500">
@@ -246,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           {paramsOpen && (
-            <div className="mt-2.5 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200/80 bg-white p-3">
               <label className="flex items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-600">Coef. tonaj:</span>
                 <input
@@ -261,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       tonnageCoeff: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -278,7 +286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       overLimitThreshold: Math.max(0.1, Number(e.target.value) || 0.5),
                     })
                   }
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -295,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       minKmScor: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -312,7 +320,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       minKmAnaliza2: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right font-mono-num text-[11px] font-semibold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
                 />
               </label>
               {(Math.abs(settings.tonnageCoeff - DEFAULT_SETTINGS.tonnageCoeff) >= 0.001 ||
@@ -322,7 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings(DEFAULT_SETTINGS)}
-                  className="flex w-full items-center justify-center gap-1 rounded border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="flex w-full items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Reset parametri</span>
@@ -332,18 +340,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        <div className="border-t border-slate-100 pt-2.5 space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="border-t border-slate-200/70 pt-2.5 space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
             <span>Rânduri Volvo</span>
-            <span className="font-mono-num font-semibold text-slate-800">{volvoCount}</span>
+            <span className="font-mono-num font-semibold text-slate-900">{volvoCount}</span>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between text-[11px]">
             <span>Curse GITS</span>
-            <span className="font-mono-num font-semibold text-slate-800">{gitsCount}</span>
+            <span className="font-mono-num font-semibold text-slate-900">{gitsCount}</span>
           </div>
 
-          <div className="pt-2 border-t border-slate-100 space-y-1.5">
-            <label className="flex items-center justify-between cursor-pointer rounded-lg border border-slate-200 bg-slate-50 p-2 hover:bg-slate-100 transition-colors">
+          <div className="pt-2 border-t border-slate-200/70 space-y-2">
+            <label className="flex items-center justify-between cursor-pointer rounded-xl border border-slate-200/90 bg-white px-2.5 py-2 hover:border-slate-300 transition-colors">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <ShieldCheck className={`h-4 w-4 ${security.privacyModeActive ? 'text-emerald-600' : 'text-slate-400'}`} />
                 <span>Mod Fictiv (Demo)</span>
@@ -352,7 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="checkbox"
                 checked={security.privacyModeActive || !isAuthenticated}
                 onChange={(e) => onTogglePrivacyMode(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-600 cursor-pointer"
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-700 cursor-pointer"
               />
             </label>
             <div className="grid grid-cols-2 gap-1.5">
@@ -362,17 +370,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenSecurityModal();
                   onCloseMobile();
                 }}
-                className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                className="flex items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-white py-1.5 px-2 text-[11px] font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                <ShieldCheck className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                 <span className="truncate">Setări 2FA</span>
               </button>
               <button
                 type="button"
                 onClick={onLockApp}
-                className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                className="flex items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-white py-1.5 px-2 text-[11px] font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors"
               >
-                <Lock className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                <Lock className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                 <span className="truncate">{isAuthenticated ? 'Blochează' : 'Autentifică'}</span>
               </button>
             </div>
@@ -388,7 +396,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

@@ -6,13 +6,14 @@ import {
   CloudDownload,
   CloudUpload,
   Database,
+  ExternalLink,
   FolderOpen,
   HardDriveDownload,
   HardDriveUpload,
   Mail,
   RefreshCw,
 } from 'lucide-react';
-import { AppStorageState } from '../types/fleet';
+import { AnalysisSettings, AppStorageState } from '../types/fleet';
 import {
   AutoBackupMeta,
   getAutoBackupMetaFromIdb,
@@ -34,9 +35,15 @@ import {
   setMobileFolderConnected,
 } from '../utils/pcFolderSync';
 import { importEncryptedBackup } from '../utils/security';
+import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from '../utils/fleetEngine';
+import { buildAllFleetExcelFilesForDrive } from '../utils/exporters';
 import {
+  buildDriveFolderUrl,
   checkExistingDriveBackup,
+  DEFAULT_DRIVE_FOLDER_ID,
+  DRIVE_BACKUP_FILE_NAME,
   DriveSyncMeta,
+  extractDriveFolderId,
   getAccessToken,
   getCurrentDriveUser,
   googleDriveLogout,
@@ -45,8 +52,10 @@ import {
   isValidEmail,
   loadLastDriveSyncMeta,
   loadRealDataFromGoogleDrive,
+  loadSavedDriveFolderInput,
   loadSavedTargetDriveEmail,
-  saveRealDataToGoogleDrive,
+  saveAllFleetDataToGoogleDrive,
+  saveDriveFolderInput,
   saveTargetDriveEmail,
 } from '../utils/googleDriveSync';
 
@@ -65,8 +74,16 @@ type ConfirmAction =
   | { kind: 'pc_restore' }
   | { kind: 'mobile_restore' }
   | { kind: 'idb_restore' }
-  | { kind: 'drive_save'; overwriting: boolean; targetEmail: string; connectedEmail: string }
-  | { kind: 'drive_restore'; connectedEmail: string }
+  | {
+      kind: 'drive_save';
+      overwriting: boolean;
+      targetEmail: string;
+      connectedEmail: string;
+      folderName: string;
+      folderId: string;
+      fileNames: string[];
+    }
+  | { kind: 'drive_restore'; connectedEmail: string; folderName: string }
   | null;
 
 const TRIGGER_LABELS: Record<AutoBackupMeta['trigger'], string> = {
@@ -74,6 +91,16 @@ const TRIGGER_LABELS: Record<AutoBackupMeta['trigger'], string> = {
   page_unload: 'la închidere pagină',
   manual: 'manual',
 };
+
+function readCurrentAnalysisSettings(): AnalysisSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AnalysisSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
 
 const GoogleLogoSvg: React.FC = () => (
   <svg
@@ -120,7 +147,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   );
 
   // Google Drive state (token kept strictly in memory via googleDriveSync)
-  const [targetDriveEmail, setTargetDriveEmail] = useState<string>(() => loadSavedTargetDriveEmail());
+  const [targetDriveEmail, setTargetDriveEmail] = useState<string>(() =>
+    loadSavedTargetDriveEmail()
+  );
+  const [driveFolderInput, setDriveFolderInput] = useState<string>(() =>
+    loadSavedDriveFolderInput()
+  );
   const [driveUser, setDriveUser] = useState<User | null>(() => getCurrentDriveUser());
   const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
   const [driveMeta, setDriveMeta] = useState<DriveSyncMeta | null>(() => loadLastDriveSyncMeta());
@@ -181,6 +213,11 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     saveTargetDriveEmail(value);
   };
 
+  const handleDriveFolderChange = (value: string) => {
+    setDriveFolderInput(value);
+    saveDriveFolderInput(value);
+  };
+
   const handleDriveLogin = async () => {
     const cleanEmail = targetDriveEmail.trim();
     if (cleanEmail && !isValidEmail(cleanEmail)) {
@@ -227,17 +264,56 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       onNotify('Adresa de email introdusă nu este validă.');
       return;
     }
+    const cleanFolder = driveFolderInput.trim();
+    if (cleanFolder && !extractDriveFolderId(cleanFolder)) {
+      onNotify('Link-ul sau ID-ul folderului Google Drive nu este valid.');
+      return;
+    }
+
     try {
       setBusy('drive_check');
-      const existing = await checkExistingDriveBackup();
+      const { existing, folder } = await checkExistingDriveBackup(cleanFolder || undefined);
+      const excelFiles = buildAllFleetExcelFilesForDrive(realState, readCurrentAnalysisSettings());
+      const fileNames = [DRIVE_BACKUP_FILE_NAME, ...excelFiles.map((f) => f.name)];
+
       setConfirmAction({
         kind: 'drive_save',
         overwriting: Boolean(existing),
         targetEmail: cleanTarget,
         connectedEmail: driveUser?.email || '',
+        folderName: folder.name || 'ConsumFlota_Date',
+        folderId: folder.id || DEFAULT_DRIVE_FOLDER_ID,
+        fileNames,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica Google Drive.';
+      if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
+        setNeedsDriveAuth(true);
+      }
+      onNotify(msg);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePrepareDriveRestore = async () => {
+    const token = await getAccessToken();
+    if (!token || needsDriveAuth) {
+      setNeedsDriveAuth(true);
+      onNotify('Conectează-te mai întâi cu Google Drive.');
+      return;
+    }
+    const cleanFolder = driveFolderInput.trim();
+    try {
+      setBusy('drive_check');
+      const { folder } = await checkExistingDriveBackup(cleanFolder || undefined);
+      setConfirmAction({
+        kind: 'drive_restore',
+        connectedEmail: driveUser?.email || '',
+        folderName: folder.name || 'folderul configurat',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica folderul Google Drive.';
       if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
         setNeedsDriveAuth(true);
       }
@@ -379,16 +455,22 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     if (act.kind === 'drive_save') {
       try {
         setBusy('drive_save');
-        const meta = await saveRealDataToGoogleDrive(
+        const excelFiles = buildAllFleetExcelFilesForDrive(
+          realState,
+          readCurrentAnalysisSettings()
+        );
+        const meta = await saveAllFleetDataToGoogleDrive(
           realState,
           pin,
-          act.targetEmail || undefined
+          excelFiles,
+          act.targetEmail || undefined,
+          driveFolderInput.trim() || undefined
         );
         setDriveMeta(meta);
         onNotify(
-          meta.sharedWithEmail
-            ? `Datele au fost salvate în Google Drive (${meta.accountEmail}) și partajate către ${meta.sharedWithEmail}.`
-            : `Datele au fost salvate în Google Drive (${meta.accountEmail || 'cont Google'}).`
+          `Salvate ${meta.savedFileNames?.length ?? 1} fișiere în folderul Google Drive „${
+            meta.folderName || act.folderName
+          }”.`
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Eroare la salvarea în Google Drive.';
@@ -405,9 +487,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     if (act.kind === 'drive_restore') {
       try {
         setBusy('drive_restore');
-        const restored = await loadRealDataFromGoogleDrive(pin);
+        const restored = await loadRealDataFromGoogleDrive(
+          pin,
+          driveFolderInput.trim() || undefined
+        );
         onRestoreState(restored);
-        onNotify('Datele reale au fost restaurate din Google Drive.');
+        onNotify('Datele reale au fost restaurate din folderul Google Drive.');
       } catch (err) {
         const msg =
           err instanceof Error
@@ -434,6 +519,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
 
   const connectedEmail = driveUser?.email || '';
   const cleanTargetEmail = targetDriveEmail.trim();
+  const resolvedFolderUrl = buildDriveFolderUrl(driveFolderInput);
   const willShareDifferentEmail =
     Boolean(cleanTargetEmail) &&
     isValidEmail(cleanTargetEmail) &&
@@ -445,28 +531,51 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       {confirmAction && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5 text-amber-950">
           <div className="font-bold text-xs">Confirmă acțiunea</div>
-          <p className="text-[11px] leading-relaxed">
-            {confirmAction.kind === 'pc_restore' &&
-              'Încarci datele din folderul local PC ("ConsumFlota_Date") și înlocuiești datele curente din aplicație?'}
-            {confirmAction.kind === 'mobile_restore' &&
-              'Încarci datele din folderul telefonului ("Documente/ConsumFlota_Date") și înlocuiești datele curente din aplicație?'}
-            {confirmAction.kind === 'idb_restore' &&
-              'Restaurezi ultima copie de siguranță reală salvată automat în IndexedDB?'}
+          <div className="text-[11px] leading-relaxed space-y-1.5">
+            {confirmAction.kind === 'pc_restore' && (
+              <p>
+                Încarci datele din folderul local PC (&quot;ConsumFlota_Date&quot;) și înlocuiești
+                datele curente din aplicație?
+              </p>
+            )}
+            {confirmAction.kind === 'mobile_restore' && (
+              <p>
+                Încarci datele din folderul telefonului (&quot;Documente/ConsumFlota_Date&quot;) și
+                înlocuiești datele curente din aplicație?
+              </p>
+            )}
+            {confirmAction.kind === 'idb_restore' && (
+              <p>Restaurezi ultima copie de siguranță reală salvată automat în IndexedDB?</p>
+            )}
             {confirmAction.kind === 'drive_save' && (
               <>
-                {confirmAction.overwriting
-                  ? `Actualizezi și suprascrii backup-ul criptat „consumflota_baza_date.cfbackup.json” din Google Drive (${confirmAction.connectedEmail || 'contul conectat'})?`
-                  : `Creezi și salvezi backup-ul criptat „consumflota_baza_date.cfbackup.json” în folderul „ConsumFlota_Date” din Google Drive (${confirmAction.connectedEmail || 'contul conectat'})?`}
+                <p>
+                  {confirmAction.overwriting
+                    ? `Actualizezi și suprascrii toate fișierele în folderul Google Drive „${confirmAction.folderName}” (${confirmAction.connectedEmail || 'contul conectat'})?`
+                    : `Salvezi toate datele și rapoartele în folderul Google Drive „${confirmAction.folderName}” (${confirmAction.connectedEmail || 'contul conectat'})?`}
+                </p>
+                <div className="rounded-lg border border-amber-200 bg-white/80 px-2.5 py-1.5 font-mono text-[10px] text-slate-800">
+                  {confirmAction.fileNames.join(' · ')}
+                </div>
                 {confirmAction.targetEmail &&
-                confirmAction.connectedEmail &&
-                confirmAction.targetEmail.toLowerCase() !== confirmAction.connectedEmail.toLowerCase()
-                  ? ` Backup-ul va fi partajat automat și cu adresa ${confirmAction.targetEmail}.`
-                  : ''}
+                  confirmAction.connectedEmail &&
+                  confirmAction.targetEmail.toLowerCase() !==
+                    confirmAction.connectedEmail.toLowerCase() && (
+                    <p>
+                      Fișierele vor fi partajate automat și cu adresa{' '}
+                      <span className="font-semibold">{confirmAction.targetEmail}</span>.
+                    </p>
+                  )}
               </>
             )}
-            {confirmAction.kind === 'drive_restore' &&
-              `Încarci backup-ul din Google Drive (${confirmAction.connectedEmail || 'contul conectat'}) și înlocuiești datele curente din aplicație?`}
-          </p>
+            {confirmAction.kind === 'drive_restore' && (
+              <p>
+                Încarci backup-ul din folderul Google Drive „{confirmAction.folderName}” (
+                {confirmAction.connectedEmail || 'contul conectat'}) și înlocuiești datele curente
+                din aplicație?
+              </p>
+            )}
+          </div>
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -478,7 +587,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             <button
               type="button"
               onClick={() => void executeConfirmedAction()}
-              className="rounded-lg bg-slate-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+              className="rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-900"
             >
               Confirmă
             </button>
@@ -496,16 +605,21 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           <span className="text-[10px] font-semibold text-emerald-700">Pe dispozitiv</span>
         </div>
         <p className="text-[11px] text-slate-500">
-          Salvează automat exclusiv datele tale reale (niciodată datele fictive) la fiecare 10 minute și la închiderea aplicației, local pe dispozitiv.
+          Salvează automat exclusiv datele tale reale (niciodată datele fictive) la fiecare 10
+          minute și la închiderea aplicației, local pe dispozitiv.
         </p>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white rounded-lg border border-slate-200 px-2.5 py-1.5">
           {localIdbMeta ? (
             <span>
-              Ultimul backup: <span className="font-semibold text-slate-900">{fmtDate(localIdbMeta.savedAt)}</span>{' '}
-              ({TRIGGER_LABELS[localIdbMeta.trigger]}) · {localIdbMeta.gitsCount} GITS, {localIdbMeta.volvoCount} Volvo
+              Ultimul backup:{' '}
+              <span className="font-semibold text-slate-900">{fmtDate(localIdbMeta.savedAt)}</span>{' '}
+              ({TRIGGER_LABELS[localIdbMeta.trigger]}) · {localIdbMeta.gitsCount} GITS,{' '}
+              {localIdbMeta.volvoCount} Volvo
             </span>
           ) : (
-            <span className="text-slate-400">Niciun backup automat creat încă (se creează automat după import).</span>
+            <span className="text-slate-400">
+              Niciun backup automat creat încă (se creează automat după import).
+            </span>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -692,12 +806,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         )}
       </div>
 
-      {/* 3. Google Drive Cloud Backup (with user-entered email) */}
+      {/* 3. Google Drive Cloud Backup & Full Excel Reports in User Folder */}
       <div className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-bold text-slate-900">
             <Cloud className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Google Drive (Cont &amp; Email ales de tine)</span>
+            <span>Google Drive — Salvare Completă în Folderul Tău</span>
           </div>
           {!needsDriveAuth && connectedEmail ? (
             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
@@ -710,39 +824,76 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         </div>
 
         <p className="text-[11px] text-slate-500">
-          Introdu adresa de email Google în care dorești să se salveze backup-ul criptat (folderul{' '}
-          <span className="font-semibold text-slate-700">ConsumFlota_Date</span> din Google Drive).
+          Salvează baza de date criptată (.cfbackup.json) și toate rapoartele Excel (Analize,
+          Volvo, GITS, Camioane, Șoferi) direct în folderul Google Drive configurat mai jos.
         </p>
 
-        <label className="block space-y-1">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-            <Mail className="h-3 w-3 text-slate-500" />
-            <span>Email Google Drive destinație</span>
-          </span>
-          <input
-            type="email"
-            value={targetDriveEmail}
-            onChange={(e) => handleTargetEmailChange(e.target.value)}
-            placeholder="exemplu@gmail.com"
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
-          />
-        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+              <Mail className="h-3 w-3 text-slate-500" />
+              <span>Email Google Drive</span>
+            </span>
+            <input
+              type="email"
+              value={targetDriveEmail}
+              onChange={(e) => handleTargetEmailChange(e.target.value)}
+              placeholder="voicutica@gmail.com"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700">
+              <span className="flex items-center gap-1.5">
+                <FolderOpen className="h-3 w-3 text-slate-500" />
+                <span>Link sau ID Folder Drive</span>
+              </span>
+              <a
+                href={resolvedFolderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline"
+              >
+                <span>Deschide folder</span>
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            </span>
+            <input
+              type="text"
+              value={driveFolderInput}
+              onChange={(e) => handleDriveFolderChange(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
+            />
+          </label>
+        </div>
 
         {willShareDifferentEmail && !needsDriveAuth && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] text-emerald-900">
-            Conectat ca <span className="font-semibold">{connectedEmail}</span> — la salvare, backup-ul va fi partajat automat și cu{' '}
-            <span className="font-semibold">{cleanTargetEmail}</span> (sau apasă „Schimbă contul Google” pentru a te autentifica direct cu această adresă).
+            Conectat ca <span className="font-semibold">{connectedEmail}</span> — la salvare,
+            fișierele vor fi partajate și cu{' '}
+            <span className="font-semibold">{cleanTargetEmail}</span> (sau apasă „Schimbă contul
+            Google”).
           </div>
         )}
 
         {driveMeta && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
-            Ultima salvare Drive:{' '}
-            <span className="font-semibold text-slate-900">{fmtDate(driveMeta.savedAt)}</span> · Cont:{' '}
-            <span className="font-semibold text-slate-800">{driveMeta.accountEmail || '—'}</span>
-            {driveMeta.sharedWithEmail ? (
-              <span> · Partajat cu {driveMeta.sharedWithEmail}</span>
-            ) : null}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600 space-y-0.5">
+            <div>
+              Ultima salvare Drive:{' '}
+              <span className="font-semibold text-slate-900">{fmtDate(driveMeta.savedAt)}</span> ·
+              Folder:{' '}
+              <span className="font-semibold text-slate-800">
+                {driveMeta.folderName || 'ConsumFlota_Date'}
+              </span>{' '}
+              · Cont: <span className="font-semibold text-slate-800">{driveMeta.accountEmail || '—'}</span>
+            </div>
+            {driveMeta.savedFileNames && driveMeta.savedFileNames.length > 0 && (
+              <div className="text-[10px] text-slate-500">
+                Fișiere salvate: {driveMeta.savedFileNames.join(', ')}
+              </div>
+            )}
           </div>
         )}
 
@@ -772,19 +923,19 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
               >
                 <CloudUpload className="h-3.5 w-3.5" />
-                <span>{busy === 'drive_save' ? 'Se salvează...' : 'Salvează în Google Drive'}</span>
+                <span>
+                  {busy === 'drive_save' ? 'Se salvează tot...' : 'Salvează tot în Folder Drive'}
+                </span>
               </button>
 
               <button
                 type="button"
                 disabled={busy !== null}
-                onClick={() =>
-                  setConfirmAction({ kind: 'drive_restore', connectedEmail: connectedEmail })
-                }
+                onClick={() => void handlePrepareDriveRestore()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
               >
                 <CloudDownload className="h-3.5 w-3.5" />
-                <span>Încarcă din Google Drive</span>
+                <span>Încarcă din Folder Drive</span>
               </button>
 
               <button

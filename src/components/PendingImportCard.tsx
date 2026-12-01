@@ -68,9 +68,9 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
   const absentDrivers = pending.diffPreview?.absentDrivers ?? [];
 
   return (
-    <div className="rounded-xl border border-slate-300 bg-slate-100/90 p-4">
+    <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-4 shadow-xs">
       <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 text-white shrink-0">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-emerald-300 shrink-0">
           <FileSpreadsheet className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1 space-y-3">
@@ -410,7 +410,7 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                   type="button"
                   disabled={pending.selectedTargets.length === 0}
                   onClick={() => onConfirm('add')}
-                  className="rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 disabled:opacity-40 transition-colors"
+                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40 transition-colors"
                 >
                   Salvează selecția (Adaugă / Actualizează)
                 </button>

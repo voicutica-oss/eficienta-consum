@@ -305,27 +305,29 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       </div>
 
       {/* Total Camioane Summary Strip (Volvo + CAMIOANE list) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
             <span>Total Camioane în Volvo</span>
-            <Truck className="h-4 w-4 text-slate-400" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+              <Truck className="h-3.5 w-3.5" />
+            </span>
           </div>
-          <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+          <div className="mt-1.5 font-mono-num text-2xl font-bold text-slate-900">
             {volvoTruckStats.total}{' '}
-            <span className="text-xs font-normal text-slate-500">camioane</span>
+            <span className="text-xs font-sans font-normal text-slate-500">camioane</span>
           </div>
-          <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+          <div className="mt-2 border-t border-slate-100 pt-2 text-[11px] font-mono-num text-slate-600">
             {volvoTruckStats.unsoldInVolvo} active · {volvoTruckStats.soldCount} vândute cu activitate
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <div className="text-xs font-medium text-slate-500">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
+          <div className="text-xs font-semibold text-slate-600">
             Distribuție Volvo pe Flote
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num text-xs">
-            {activeDeptsForDisplay.map((d) => {
+          <div className="mt-2.5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-2.5 font-mono-num text-xs">
+            {activeDeptsForDisplay.map((d, idx) => {
               const colorCls =
                 d === 'EXTERN'
                   ? 'text-sky-700'
@@ -335,11 +337,11 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                       ? 'text-emerald-700'
                       : 'text-violet-700';
               return (
-                <div key={d} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 min-w-0">
+                <div key={d} className={`${idx > 0 ? 'pl-2' : ''} pr-2 min-w-0`}>
                   <div className={`text-[10px] font-sans font-semibold truncate ${colorCls}`}>
                     {d === 'COMUNITATE' ? 'COMUN.' : d}
                   </div>
-                  <div className="text-base font-bold text-slate-900">
+                  <div className="mt-0.5 text-lg font-bold text-slate-900">
                     {volvoTruckStats.deptCounts[d] || 0}
                   </div>
                 </div>
@@ -348,24 +350,24 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <div className="text-xs font-medium text-slate-500">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
+          <div className="text-xs font-semibold text-slate-600">
             Listă CAMIOANE (cu prima cursă)
           </div>
-          <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+          <div className="mt-1.5 font-mono-num text-2xl font-bold text-slate-900">
             {fleetSummary.startedFleetCount}{' '}
-            <span className="text-xs font-normal text-slate-500">
+            <span className="text-xs font-sans font-normal text-slate-500">
               din {fleetSummary.totalFleet} total
             </span>
           </div>
-          <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+          <div className="mt-2 border-t border-slate-100 pt-2 text-[11px] font-mono-num text-slate-600">
             {fleetSummary.totalUnsold} active · {fleetSummary.totalSold} vândute
             {fleetSummary.excludedSold > 0 ? ` (${fleetSummary.excludedSold} excluse)` : ''} · {fleetSummary.notStartedYetCount} fără cursă
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-          <div className="text-xs font-medium text-slate-500">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
+          <div className="text-xs font-semibold text-slate-600">
             Ultima Lună — Curse vs. Parcare
           </div>
           {monthlyTruckRows.length > 0 ? (
@@ -373,13 +375,13 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
               const latest = monthlyTruckRows[monthlyTruckRows.length - 1];
               return (
                 <>
-                  <div className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+                  <div className="mt-1.5 font-mono-num text-2xl font-bold text-slate-900">
                     {latest.totalTrucks}{' '}
-                    <span className="text-xs font-normal text-slate-500">
+                    <span className="text-xs font-sans font-normal text-slate-500">
                       ({latest.shortLabel})
                     </span>
                   </div>
-                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] font-mono-num text-slate-600">
+                  <div className="mt-2 border-t border-slate-100 pt-2 text-[11px] font-mono-num text-slate-600">
                     {latest.activeTrucks} cu curse · {latest.parkedCount} pe parcare · {latest.soldWithTripsCount} vândute
                   </div>
                 </>
@@ -393,33 +395,22 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
 
       {/* Monthly Truck Breakdown Section */}
       {monthlyTruckRows.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowMonthlyBreakdown((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 text-left hover:bg-slate-50/70 transition-colors"
-          >
-            <div>
-              <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-                Situație Camioane pe Luni — Active, Vândute cu Curse, Flote &amp; Pe Parcare
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Un camion este numărat începând cu luna primei sale curse. Totalul lunar include camioanele vândute care au efectuat curse în luna respectivă.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  exportMonthlyTruckBreakdownToPdf(monthlyTruckRows, activeDeptsForDisplay);
-                }}
-                title="Exportă Situația Camioanelor pe Luni ca PDF"
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <FileText className="h-3 w-3 text-red-700" />
-                <span>PDF</span>
-              </button>
+        <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
+          <div className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => setShowMonthlyBreakdown((v) => !v)}
+              aria-expanded={showMonthlyBreakdown}
+              className="flex flex-1 items-center justify-between gap-2 text-left rounded-lg px-1 py-0.5 -mx-1 hover:bg-slate-50/80 transition-colors min-w-0"
+            >
+              <div className="min-w-0">
+                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                  Situație Camioane pe Luni — Active, Vândute cu Curse, Flote &amp; Pe Parcare
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Un camion este numărat începând cu luna primei sale curse. Totalul lunar include camioanele vândute care au efectuat curse în luna respectivă.
+                </p>
+              </div>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 shrink-0">
                 {showMonthlyBreakdown ? (
                   <>
@@ -433,8 +424,19 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                   </>
                 )}
               </span>
-            </div>
-          </button>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportMonthlyTruckBreakdownToPdf(monthlyTruckRows, activeDeptsForDisplay)
+              }
+              title="Exportă Situația Camioanelor pe Luni ca PDF"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+            >
+              <FileText className="h-3 w-3 text-red-700" />
+              <span>PDF</span>
+            </button>
+          </div>
 
           {showMonthlyBreakdown && (
             <div className="overflow-x-auto">
@@ -558,21 +560,21 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       )}
 
       {rows.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
           <p className="text-sm text-slate-600">
             <span className="font-semibold">IMPORT VOLVO</span> este gol. Importă fișierul din tabul <span className="font-semibold">⚙ Import</span>.
           </p>
           <button
             type="button"
             onClick={onGoToImport}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload className="h-3.5 w-3.5 text-emerald-300" />
             <span>Importă Excel Volvo</span>
           </button>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
           <DualScrollContainer>
             <table className="w-max table-fixed border-separate border-spacing-0 text-xs font-mono-num">
               <thead className="sticky top-0 z-30">

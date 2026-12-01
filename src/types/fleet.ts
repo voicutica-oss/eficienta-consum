@@ -113,6 +113,7 @@ export interface AnnualMonthPoint {
   kmIntern: number;
   kmComunitate: number;
   kmByDept: Record<string, number>;
+  avgGolByDept: Record<string, number | null>;
   litriTotal: number;
   avgGolMonth: number | null;
   cumKmTotal: number;

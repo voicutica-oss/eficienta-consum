@@ -12,11 +12,15 @@ import { AppStorageState } from '../types/fleet';
 import { hasSubstantialData } from './idbStorage';
 import { exportEncryptedBackup, importEncryptedBackup } from './security';
 
-export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+export const SCOPES = ['https://www.googleapis.com/auth/drive'] as const;
+
+export const DEFAULT_DRIVE_FOLDER_ID = '17cSXVspc_MnDC8ZQplEtQfx1ewQz0lCz';
+export const DEFAULT_DRIVE_FOLDER_URL = `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}`;
 
 const DRIVE_FOLDER_NAME = 'ConsumFlota_Date';
-const DRIVE_BACKUP_FILE_NAME = 'consumflota_baza_date.cfbackup.json';
+export const DRIVE_BACKUP_FILE_NAME = 'consumflota_baza_date.cfbackup.json';
 const TARGET_EMAIL_STORAGE_KEY = 'consumflota_drive_target_email_v1';
+const TARGET_FOLDER_STORAGE_KEY = 'consumflota_drive_folder_v1';
 const LAST_SYNC_META_KEY = 'consumflota_drive_last_meta_v1';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -31,12 +35,66 @@ export interface DriveSyncMeta {
   accountEmail: string;
   sharedWithEmail?: string;
   fileName: string;
+  folderId?: string;
+  folderName?: string;
+  savedFileNames?: string[];
 }
 
 export interface ExistingDriveBackupInfo {
   id: string;
   name: string;
   modifiedTime?: string;
+}
+
+export interface DriveUploadFileItem {
+  name: string;
+  blob: Blob;
+  mimeType: string;
+}
+
+export function extractDriveFolderId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const urlMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);
+  if (urlMatch?.[1]) return urlMatch[1];
+
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idParamMatch?.[1]) return idParamMatch[1];
+
+  if (/^[a-zA-Z0-9_-]{15,}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+export function buildDriveFolderUrl(folderIdOrInput: string): string {
+  const id = extractDriveFolderId(folderIdOrInput) || DEFAULT_DRIVE_FOLDER_ID;
+  return `https://drive.google.com/drive/folders/${id}`;
+}
+
+export function loadSavedDriveFolderInput(): string {
+  try {
+    const stored = localStorage.getItem(TARGET_FOLDER_STORAGE_KEY);
+    if (stored !== null && stored.trim().length > 0) return stored;
+    return DEFAULT_DRIVE_FOLDER_URL;
+  } catch {
+    return DEFAULT_DRIVE_FOLDER_URL;
+  }
+}
+
+export function saveDriveFolderInput(input: string): void {
+  try {
+    const clean = input.trim();
+    if (clean) {
+      localStorage.setItem(TARGET_FOLDER_STORAGE_KEY, clean);
+    } else {
+      localStorage.removeItem(TARGET_FOLDER_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function isValidEmail(email: string): boolean {
@@ -142,8 +200,11 @@ export async function googleDriveSignIn(
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       throw new Error('Autentificarea Google a fost anulată.');
     }
-    if (code === 'auth/popup-blocked' || code === 'auth/web-storage-unsupported' || msg.toLowerCase().includes('invalid')) {
-      // Fallback redirect method or clear explanatory message for Capacitor native / restrictive WebViews
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/web-storage-unsupported' ||
+      msg.toLowerCase().includes('invalid')
+    ) {
       try {
         const provider = new GoogleAuthProvider();
         for (const scope of SCOPES) {
@@ -162,7 +223,10 @@ export async function googleDriveSignIn(
         'Pe unele telefoane ferestrele pop-up Google sunt blocate. Folosește butonul „Descarcă Backup Criptat” din Securitate & 2FA sau deschide aplicația în browser.'
       );
     }
-    if (msg.toLowerCase().includes('disallowed_useragent') || code === 'auth/operation-not-supported-in-this-environment') {
+    if (
+      msg.toLowerCase().includes('disallowed_useragent') ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
       throw new Error(
         'Conectarea Google Drive necesită browserul web (Chrome / Safari) pe telefon.'
       );
@@ -193,7 +257,39 @@ async function driveFetch(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
-async function findDriveFolderId(): Promise<string | null> {
+export async function verifyDriveFolderAccess(
+  folderId: string
+): Promise<{ id: string; name: string }> {
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      folderId
+    )}?fields=id,name,mimeType,trashed&supportsAllDrives=true`
+  );
+  if (res.status === 404 || res.status === 403) {
+    const email = auth.currentUser?.email || 'contul curent';
+    throw new Error(
+      `Folderul Google Drive (${folderId}) nu a fost găsit sau contul ${email} nu are acces de scriere în el.`
+    );
+  }
+  if (!res.ok) {
+    throw new Error('Nu s-a putut verifica folderul țintă din Google Drive.');
+  }
+  const data = (await res.json()) as {
+    id: string;
+    name: string;
+    mimeType?: string;
+    trashed?: boolean;
+  };
+  if (data.trashed) {
+    throw new Error('Folderul selectat este în Coșul de gunoi (Trash) în Google Drive.');
+  }
+  if (data.mimeType !== 'application/vnd.google-apps.folder') {
+    throw new Error('Link-ul sau ID-ul introdus nu indică un folder Google Drive valid.');
+  }
+  return { id: data.id, name: data.name };
+}
+
+async function findFallbackDriveFolderId(): Promise<{ id: string; name: string } | null> {
   const q = encodeURIComponent(
     `name = '${DRIVE_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
   );
@@ -204,11 +300,11 @@ async function findDriveFolderId(): Promise<string | null> {
     throw new Error('Nu s-a putut verifica folderul din Google Drive.');
   }
   const data = (await res.json()) as { files?: Array<{ id: string; name: string }> };
-  return data.files?.[0]?.id ?? null;
+  return data.files?.[0] ?? null;
 }
 
-async function findOrCreateDriveFolderId(): Promise<string> {
-  const existing = await findDriveFolderId();
+async function findOrCreateFallbackDriveFolder(): Promise<{ id: string; name: string }> {
+  const existing = await findFallbackDriveFolderId();
   if (existing) return existing;
 
   const res = await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id,name', {
@@ -222,29 +318,110 @@ async function findOrCreateDriveFolderId(): Promise<string> {
   if (!res.ok) {
     throw new Error('Nu s-a putut crea folderul ConsumFlota_Date în Google Drive.');
   }
-  const created = (await res.json()) as { id: string };
-  return created.id;
+  return (await res.json()) as { id: string; name: string };
 }
 
-export async function checkExistingDriveBackup(): Promise<ExistingDriveBackupInfo | null> {
-  const folderId = await findDriveFolderId();
+export async function resolveTargetDriveFolder(
+  folderInput?: string
+): Promise<{ id: string; name: string }> {
+  const raw = (folderInput ?? loadSavedDriveFolderInput()).trim();
+  const explicitId = extractDriveFolderId(raw);
+  if (explicitId) {
+    return verifyDriveFolderAccess(explicitId);
+  }
+  return findOrCreateFallbackDriveFolder();
+}
+
+async function findFileInDriveFolder(
+  fileName: string,
+  folderId: string | null
+): Promise<ExistingDriveBackupInfo | null> {
+  const escaped = fileName.replace(/'/g, "\\'");
   const qRaw = folderId
-    ? `name = '${DRIVE_BACKUP_FILE_NAME}' and '${folderId}' in parents and trashed = false`
-    : `name = '${DRIVE_BACKUP_FILE_NAME}' and trashed = false`;
+    ? `name = '${escaped}' and '${folderId}' in parents and trashed = false`
+    : `name = '${escaped}' and trashed = false`;
   const q = encodeURIComponent(qRaw);
   const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&spaces=drive`
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true`
   );
   if (!res.ok) {
-    throw new Error('Nu s-a putut verifica backup-ul existent din Google Drive.');
+    throw new Error(`Nu s-a putut verifica fișierul „${fileName}” din Google Drive.`);
   }
   const data = (await res.json()) as { files?: ExistingDriveBackupInfo[] };
   return data.files?.[0] ?? null;
 }
 
+export async function checkExistingDriveBackup(
+  folderInput?: string
+): Promise<{ existing: ExistingDriveBackupInfo | null; folder: { id: string; name: string } }> {
+  const raw = (folderInput ?? loadSavedDriveFolderInput()).trim();
+  const explicitId = extractDriveFolderId(raw);
+
+  if (explicitId) {
+    const folder = await verifyDriveFolderAccess(explicitId);
+    const existing = await findFileInDriveFolder(DRIVE_BACKUP_FILE_NAME, folder.id);
+    return { existing, folder };
+  }
+
+  const fallback = await findFallbackDriveFolderId();
+  const existing = await findFileInDriveFolder(DRIVE_BACKUP_FILE_NAME, fallback?.id ?? null);
+  return {
+    existing,
+    folder: fallback ?? { id: '', name: DRIVE_FOLDER_NAME },
+  };
+}
+
+async function upsertFileInDriveFolder(
+  fileName: string,
+  content: Blob | string,
+  mimeType: string,
+  folderId: string
+): Promise<{ id: string; name: string; modifiedTime?: string }> {
+  const existingFile = await findFileInDriveFolder(fileName, folderId);
+
+  const boundary = `consumflota_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metadata = existingFile
+    ? { name: fileName, mimeType }
+    : { name: fileName, parents: [folderId], mimeType };
+
+  const headerPart =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${mimeType}\r\n\r\n`;
+  const footerPart = `\r\n--${boundary}--`;
+  const multipartBody = new Blob([headerPart, content, footerPart]);
+
+  const uploadUrl = existingFile
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+        existingFile.id
+      )}?uploadType=multipart&fields=id,name,modifiedTime&supportsAllDrives=true`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime&supportsAllDrives=true`;
+
+  const res = await driveFetch(uploadUrl, {
+    method: existingFile ? 'PATCH' : 'POST',
+    headers: {
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body: multipartBody,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Nu s-a putut încărca fișierul „${fileName}” în Google Drive.${errText ? ` (${res.status})` : ''}`
+    );
+  }
+
+  return (await res.json()) as { id: string; name: string; modifiedTime?: string };
+}
+
 async function grantWriterPermission(fileOrFolderId: string, emailAddress: string): Promise<void> {
   const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileOrFolderId)}/permissions?sendNotificationEmail=true`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileOrFolderId
+    )}/permissions?sendNotificationEmail=true&supportsAllDrives=true`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -260,55 +437,46 @@ async function grantWriterPermission(fileOrFolderId: string, emailAddress: strin
     throw new Error(
       errText.includes('invalid')
         ? `Adresa de email „${emailAddress}” nu este validă pentru Google Drive.`
-        : `Nu s-a putut partaja backup-ul către ${emailAddress}.`
+        : `Nu s-a putut partaja fișierul către ${emailAddress}.`
     );
   }
 }
 
-export async function saveRealDataToGoogleDrive(
+export async function saveAllFleetDataToGoogleDrive(
   realState: AppStorageState,
   pin: string,
-  targetEmail?: string
+  extraFiles: DriveUploadFileItem[],
+  targetEmail?: string,
+  folderInput?: string
 ): Promise<DriveSyncMeta> {
   if (!hasSubstantialData(realState)) {
     throw new Error('Nu există date reale de salvat în Google Drive.');
   }
 
+  const folder = await resolveTargetDriveFolder(folderInput);
   const encryptedContent = await exportEncryptedBackup(realState, pin);
-  const folderId = await findOrCreateDriveFolderId();
-  const existingFile = await checkExistingDriveBackup();
 
-  const boundary = `consumflota_boundary_${Date.now()}`;
-  const metadata = existingFile
-    ? { name: DRIVE_BACKUP_FILE_NAME, mimeType: 'application/json' }
-    : { name: DRIVE_BACKUP_FILE_NAME, parents: [folderId], mimeType: 'application/json' };
+  const backupUploaded = await upsertFileInDriveFolder(
+    DRIVE_BACKUP_FILE_NAME,
+    encryptedContent,
+    'application/json; charset=UTF-8',
+    folder.id
+  );
 
-  const multipartBody =
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${JSON.stringify(metadata)}\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${encryptedContent}\r\n` +
-    `--${boundary}--`;
+  const savedFileNames: string[] = [backupUploaded.name || DRIVE_BACKUP_FILE_NAME];
+  const uploadedIds: string[] = [backupUploaded.id];
 
-  const uploadUrl = existingFile
-    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFile.id)}?uploadType=multipart&fields=id,name,modifiedTime`
-    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime`;
-
-  const res = await driveFetch(uploadUrl, {
-    method: existingFile ? 'PATCH' : 'POST',
-    headers: {
-      'Content-Type': `multipart/related; boundary=${boundary}`,
-    },
-    body: multipartBody,
-  });
-
-  if (!res.ok) {
-    throw new Error('Nu s-a putut încărca backup-ul în Google Drive.');
+  for (const fileItem of extraFiles) {
+    const uploaded = await upsertFileInDriveFolder(
+      fileItem.name,
+      fileItem.blob,
+      fileItem.mimeType,
+      folder.id
+    );
+    savedFileNames.push(uploaded.name || fileItem.name);
+    uploadedIds.push(uploaded.id);
   }
 
-  const uploaded = (await res.json()) as { id: string; name: string; modifiedTime?: string };
   const connectedEmail = auth.currentUser?.email || '';
   const cleanTarget = targetEmail?.trim() || '';
   let sharedWithEmail: string | undefined;
@@ -318,29 +486,54 @@ export async function saveRealDataToGoogleDrive(
     isValidEmail(cleanTarget) &&
     cleanTarget.toLowerCase() !== connectedEmail.toLowerCase()
   ) {
-    await grantWriterPermission(folderId, cleanTarget);
-    await grantWriterPermission(uploaded.id, cleanTarget);
-    sharedWithEmail = cleanTarget;
+    try {
+      await grantWriterPermission(folder.id, cleanTarget);
+      for (const fId of uploadedIds) {
+        await grantWriterPermission(fId, cleanTarget);
+      }
+      sharedWithEmail = cleanTarget;
+    } catch {
+      // If user lacks permission to re-share a shared folder, files are still saved inside the folder
+    }
   }
 
   const meta: DriveSyncMeta = {
-    savedAt: uploaded.modifiedTime || new Date().toISOString(),
+    savedAt: backupUploaded.modifiedTime || new Date().toISOString(),
     accountEmail: connectedEmail,
     sharedWithEmail,
-    fileName: uploaded.name || DRIVE_BACKUP_FILE_NAME,
+    fileName: backupUploaded.name || DRIVE_BACKUP_FILE_NAME,
+    folderId: folder.id,
+    folderName: folder.name,
+    savedFileNames,
   };
   saveLastDriveSyncMeta(meta);
   return meta;
 }
 
-export async function loadRealDataFromGoogleDrive(pin: string): Promise<AppStorageState> {
-  const existingFile = await checkExistingDriveBackup();
-  if (!existingFile) {
-    throw new Error(`Nu s-a găsit fișierul „${DRIVE_BACKUP_FILE_NAME}” în Google Drive.`);
+export async function saveRealDataToGoogleDrive(
+  realState: AppStorageState,
+  pin: string,
+  targetEmail?: string,
+  folderInput?: string
+): Promise<DriveSyncMeta> {
+  return saveAllFleetDataToGoogleDrive(realState, pin, [], targetEmail, folderInput);
+}
+
+export async function loadRealDataFromGoogleDrive(
+  pin: string,
+  folderInput?: string
+): Promise<AppStorageState> {
+  const { existing } = await checkExistingDriveBackup(folderInput);
+  if (!existing) {
+    throw new Error(
+      `Nu s-a găsit fișierul „${DRIVE_BACKUP_FILE_NAME}” în folderul Google Drive specificat.`
+    );
   }
 
   const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingFile.id)}?alt=media`
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      existing.id
+    )}?alt=media&supportsAllDrives=true`
   );
   if (!res.ok) {
     throw new Error('Nu s-a putut descărca backup-ul din Google Drive.');

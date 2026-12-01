@@ -805,7 +805,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       </section>
 
       {/* Month-over-Month Matrix Table */}
-      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
         <div className="border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm font-bold text-slate-900">

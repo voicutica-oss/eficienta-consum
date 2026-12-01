@@ -5,6 +5,8 @@ import {
   Analiza2Pair,
   Analiza2RowItem,
   AnalizaDeptRow,
+  AnalysisSettings,
+  AppStorageState,
   ComputedVolvoRow,
   DriverDeptMap,
   DriverEvolutionSummary,
@@ -15,7 +17,12 @@ import {
   MonthlyTruckCountRow,
 } from '../types/fleet';
 import {
+  computeAllVolvoRows,
+  computeAnaliza2Pairs,
+  computeAnalizaSummary,
   computeExcessLiters,
+  DEFAULT_SETTINGS,
+  filterExcludedSoldTrucks,
   getDiffFromNorm,
   getRowStatus,
   GITS_HEADERS,
@@ -245,17 +252,25 @@ export function exportAnaliza2ToExcel(pairs: Analiza2Pair[]): void {
   void saveExcelWorkbook(wb, `analiza_2_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
+export function buildBothAnalysesWorkbook(
+  analizaRows: AnalizaDeptRow[],
+  pairs: Analiza2Pair[]
+): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, buildAnalizaSheet(analizaRows), 'ANALIZA');
+  XLSX.utils.book_append_sheet(wb, buildAnaliza2PairedSheet(pairs), 'analiza 2');
+  return wb;
+}
+
 export function exportBothAnalysesToExcel(
   analizaRows: AnalizaDeptRow[],
   pairs: Analiza2Pair[]
 ): void {
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, buildAnalizaSheet(analizaRows), 'ANALIZA');
-  XLSX.utils.book_append_sheet(wb, buildAnaliza2PairedSheet(pairs), 'analiza 2');
+  const wb = buildBothAnalysesWorkbook(analizaRows, pairs);
   void saveExcelWorkbook(wb, `Consum_Flota_Analize_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-export function exportVolvo49ToExcel(rows: ComputedVolvoRow[]): void {
+export function buildVolvo49Workbook(rows: ComputedVolvoRow[]): XLSX.WorkBook {
   const g1 = Array<string>(49).fill('');
   g1[0] = 'VOLVO';
   g1[16] = 'CALCULE';
@@ -286,10 +301,15 @@ export function exportVolvo49ToExcel(rows: ComputedVolvoRow[]): void {
   }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'IMPORT VOLVO');
+  return wb;
+}
+
+export function exportVolvo49ToExcel(rows: ComputedVolvoRow[]): void {
+  const wb = buildVolvo49Workbook(rows);
   void saveExcelWorkbook(wb, `IMPORT_VOLVO_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-export function exportGitsToExcel(trips: GitsRecord[]): void {
+export function buildGitsWorkbook(trips: GitsRecord[]): XLSX.WorkBook {
   const aoa: (string | number)[][] = [
     [...GITS_HEADERS],
     ...trips.map((g) => [
@@ -309,6 +329,11 @@ export function exportGitsToExcel(trips: GitsRecord[]): void {
   ws['!cols'] = GITS_HEADERS.map(() => ({ wch: 18 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'GITS');
+  return wb;
+}
+
+export function exportGitsToExcel(trips: GitsRecord[]): void {
+  const wb = buildGitsWorkbook(trips);
   void saveExcelWorkbook(wb, `GITS_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
@@ -1101,7 +1126,7 @@ export function exportAnalizaPivotToPdf(
   void saveJsPdf(doc, `ANALIZA_Parametri_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
-export function exportCamioaneToExcel(fleet: FleetTruckMap, plates: string[]): void {
+export function buildCamioaneWorkbook(fleet: FleetTruckMap, plates: string[]): XLSX.WorkBook {
   const aoa: (string | number)[][] = [
     ['LISTĂ CAMIOANE FLOTĂ', '', '', '', '', '', ''],
     [
@@ -1139,15 +1164,20 @@ export function exportCamioaneToExcel(fleet: FleetTruckMap, plates: string[]): v
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Camioane');
+  return wb;
+}
+
+export function exportCamioaneToExcel(fleet: FleetTruckMap, plates: string[]): void {
+  const wb = buildCamioaneWorkbook(fleet, plates);
   void saveExcelWorkbook(wb, `Lista_Camioane_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-export function exportSoferiToExcel(
+export function buildSoferiWorkbook(
   dept: DriverDeptMap,
   liquidatedDrivers: LiquidatedDriverMap,
   excludedDrivers: ExcludedDriverMap,
   drivers: string[]
-): void {
+): XLSX.WorkBook {
   const aoa: (string | number)[][] = [
     ['LISTĂ ȘOFERI FLOTĂ', '', '', ''],
     ['Nume Prenume', 'Departament', 'Lichidat', 'Exclus din calcul'],
@@ -1163,7 +1193,107 @@ export function exportSoferiToExcel(
   ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 12 }, { wch: 18 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Soferi');
+  return wb;
+}
+
+export function exportSoferiToExcel(
+  dept: DriverDeptMap,
+  liquidatedDrivers: LiquidatedDriverMap,
+  excludedDrivers: ExcludedDriverMap,
+  drivers: string[]
+): void {
+  const wb = buildSoferiWorkbook(dept, liquidatedDrivers, excludedDrivers, drivers);
   void saveExcelWorkbook(wb, `Lista_Soferi_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+const XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function workbookToXlsxBlob(wb: XLSX.WorkBook): Blob {
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  return new Blob([out], { type: XLSX_MIME });
+}
+
+export function buildAllFleetExcelFilesForDrive(
+  realState: AppStorageState,
+  settings: AnalysisSettings = DEFAULT_SETTINGS
+): Array<{ name: string; blob: Blob; mimeType: string }> {
+  const files: Array<{ name: string; blob: Blob; mimeType: string }> = [];
+  const calc = filterExcludedSoldTrucks(realState);
+  const computedVolvo = computeAllVolvoRows(
+    calc,
+    settings.tonnageCoeff,
+    settings.minKmScor
+  );
+
+  if (computedVolvo.length > 0 || calc.gits.length > 0) {
+    const analizaRows = computeAnalizaSummary(
+      computedVolvo,
+      calc,
+      settings.comunitateMinDays
+    );
+    const analiza2Pairs = computeAnaliza2Pairs(
+      computedVolvo,
+      'EXTERN',
+      settings.minKmAnaliza2,
+      realState.liquidatedDrivers
+    );
+    files.push({
+      name: 'Consum_Flota_Analize.xlsx',
+      blob: workbookToXlsxBlob(buildBothAnalysesWorkbook(analizaRows, analiza2Pairs)),
+      mimeType: XLSX_MIME,
+    });
+  }
+
+  if (computedVolvo.length > 0) {
+    files.push({
+      name: 'IMPORT_VOLVO.xlsx',
+      blob: workbookToXlsxBlob(buildVolvo49Workbook(computedVolvo)),
+      mimeType: XLSX_MIME,
+    });
+  }
+
+  if (realState.gits.length > 0) {
+    files.push({
+      name: 'GITS_Curse.xlsx',
+      blob: workbookToXlsxBlob(buildGitsWorkbook(realState.gits)),
+      mimeType: XLSX_MIME,
+    });
+  }
+
+  const plates = Object.keys(realState.fleet).sort();
+  if (plates.length > 0) {
+    files.push({
+      name: 'Lista_Camioane.xlsx',
+      blob: workbookToXlsxBlob(buildCamioaneWorkbook(realState.fleet, plates)),
+      mimeType: XLSX_MIME,
+    });
+  }
+
+  const drivers = Array.from(
+    new Set([
+      ...Object.keys(realState.dept),
+      ...Object.keys(realState.liquidatedDrivers || {}),
+      ...Object.keys(realState.excludedDrivers || {}),
+    ])
+  ).sort();
+  if (drivers.length > 0) {
+    files.push({
+      name: 'Lista_Soferi.xlsx',
+      blob: workbookToXlsxBlob(
+        buildSoferiWorkbook(
+          realState.dept,
+          realState.liquidatedDrivers || {},
+          realState.excludedDrivers || {},
+          drivers
+        )
+      ),
+      mimeType: XLSX_MIME,
+    });
+  }
+
+  return files;
+}
+
 
 

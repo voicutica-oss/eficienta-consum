@@ -238,8 +238,8 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
             <Download className="h-3.5 w-3.5 text-emerald-700" />
             <span>Export Excel</span>
           </button>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800 transition-colors whitespace-nowrap">
-            <Upload className="h-3.5 w-3.5" />
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap">
+            <Upload className="h-3.5 w-3.5 text-emerald-300" />
             <span>Importă Excel</span>
             <input
               type="file"
@@ -256,7 +256,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
       </div>
 
       {/* Departments Management Strip */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="font-semibold text-slate-700 mr-1">Departamente:</span>
           {DEFAULT_DEPARTMENTS.map((d) => (
@@ -392,7 +392,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
         <DualScrollContainer maxHeightClass="max-h-[70vh]">
           <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
             <thead className="sticky top-0 z-30">

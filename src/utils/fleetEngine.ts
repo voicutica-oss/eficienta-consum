@@ -1327,16 +1327,20 @@ export function computeAnnualReport(
       v != null && Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
 
     const kmByDept: Record<string, number> = {};
+    const avgGolByDept: Record<string, number | null> = {};
     const cumKmByDept: Record<string, number> = {};
     const cumAvgGolByDept: Record<string, number | null> = {};
 
     for (const d of activeDepartments) {
       const mKm = mb.kmByDept[d] || 0;
+      const mGolDen = mb.golDenByDept[d] || 0;
+      const mGolNum = mb.golNumByDept[d] || 0;
       cumKmDept[d] = (cumKmDept[d] || 0) + mKm;
-      cumGolNumDept[d] = (cumGolNumDept[d] || 0) + (mb.golNumByDept[d] || 0);
-      cumGolDenDept[d] = (cumGolDenDept[d] || 0) + (mb.golDenByDept[d] || 0);
+      cumGolNumDept[d] = (cumGolNumDept[d] || 0) + mGolNum;
+      cumGolDenDept[d] = (cumGolDenDept[d] || 0) + mGolDen;
 
       kmByDept[d] = Math.round(mKm);
+      avgGolByDept[d] = round2(mGolDen > 0 ? mGolNum / mGolDen : null);
       cumKmByDept[d] = Math.round(cumKmDept[d]);
       cumAvgGolByDept[d] = round2(
         cumGolDenDept[d] > 0 ? cumGolNumDept[d] / cumGolDenDept[d] : null
@@ -1352,6 +1356,7 @@ export function computeAnnualReport(
       kmIntern: kmByDept.INTERN || 0,
       kmComunitate: kmByDept.COMUNITATE || 0,
       kmByDept,
+      avgGolByDept,
       litriTotal: Math.round(mb.litriTotal),
       avgGolMonth: round2(mb.golDenTotal > 0 ? mb.golNumTotal / mb.golDenTotal : null),
       cumKmTotal: Math.round(cumKmTotal),
