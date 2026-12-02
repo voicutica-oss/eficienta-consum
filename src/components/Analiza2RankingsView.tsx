@@ -4,6 +4,7 @@ import {
   Analiza2Pair,
   Analiza2RowItem,
   DriverDeptMap,
+  QuickSaveDriverInput,
   RowStatus,
   UnregisteredDriverSuggestion,
 } from '../types/fleet';
@@ -35,10 +36,8 @@ interface Analiza2RankingsViewProps {
   onGoToImport: () => void;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
   registeredDeptMap?: DriverDeptMap;
-  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
-  onQuickSaveAllDrivers?: (
-    items: Array<{ driverKey: string; department: string; newName?: string }>
-  ) => void;
+  onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
+  onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
 }
 
 const COLUMNS = [

@@ -84,7 +84,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "f1cbc1c13b514583bfc1fdcde5fc471a"
   }, {
     "url": "index.html",
-    "revision": "10f52ea81a368a9bfc01d04208267361"
+    "revision": "4a094c60f59462204c5f11d602dfa601"
   }, {
     "url": "favicon.ico",
     "revision": "45f9dfef2b9a7c0555ea4df70e5b57f1"
@@ -95,28 +95,28 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-d_mesOk4.js",
+    "url": "assets/web-LdYPElOK.js",
     "revision": null
   }, {
-    "url": "assets/web-DWuSxEI5.js",
+    "url": "assets/web-D4vsAL4M.js",
     "revision": null
   }, {
-    "url": "assets/web-CoPB0izt.js",
+    "url": "assets/web-3dWrNNvo.js",
     "revision": null
   }, {
     "url": "assets/purify.es-BQJV6A36.js",
     "revision": null
   }, {
-    "url": "assets/index.es-Dtn6f-IH.js",
+    "url": "assets/index.es-C3yboX84.js",
     "revision": null
   }, {
-    "url": "assets/index-BnS8tjAz.css",
+    "url": "assets/index-CyXmGuOk.js",
     "revision": null
   }, {
-    "url": "assets/index-BPqW4ioe.js",
+    "url": "assets/index-BBJg8pT7.css",
     "revision": null
   }, {
-    "url": "assets/html2canvas-D45MNxeM.js",
+    "url": "assets/html2canvas-DEmujrL8.js",
     "revision": null
   }, {
     "url": "assets/aistudio/sw_daac8d4c.js",
@@ -171,6 +171,9 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/image_173c6f1d.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_10687afa.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_0c5273d9.png",

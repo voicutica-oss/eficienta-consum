@@ -4,6 +4,7 @@ import {
   AnalysisSettings,
   AnnualTopDriverItem,
   AppStorageState,
+  QuickSaveDriverInput,
   UnregisteredDriverSuggestion,
 } from '../types/fleet';
 import {
@@ -19,10 +20,8 @@ interface AnnualTopDriversSectionProps {
   settings: AnalysisSettings;
   departments: string[];
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
-  onQuickSaveAllDrivers?: (
-    items: Array<{ driverKey: string; department: string; newName?: string }>
-  ) => void;
+  onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
+  onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
 }
 
 const MEDAL_CONFIG: Record<

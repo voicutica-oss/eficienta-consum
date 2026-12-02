@@ -351,6 +351,14 @@ export interface UnregisteredDriverSuggestion {
   sources: ('Volvo' | 'GITS')[];
 }
 
+export interface QuickSaveDriverInput {
+  driverKey: string;
+  department: string;
+  newName?: string;
+  liquidated?: boolean;
+  excluded?: boolean;
+}
+
 export type PendingImportTarget = 'gits' | 'volvo' | 'camioane' | 'soferi' | 'multi';
 
 export interface DetectedWorkbookSheets {

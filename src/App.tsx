@@ -10,6 +10,7 @@ import {
   NormRulesConfig,
   PendingImportState,
   PendingImportTarget,
+  QuickSaveDriverInput,
   SecuritySettings,
   SheetTab,
 } from './types/fleet';
@@ -1117,12 +1118,11 @@ export default function App() {
   );
 
   const applyQuickSaveDriversToState = useCallback(
-    (
-      prev: AppStorageState,
-      items: Array<{ driverKey: string; department: string; newName?: string }>
-    ) => {
+    (prev: AppStorageState, items: QuickSaveDriverInput[]) => {
       const renameMap = new Map<string, string>();
       const nextDept = { ...prev.dept };
+      const nextLiq = { ...(prev.liquidatedDrivers || {}) };
+      const nextExcl = { ...(prev.excludedDrivers || {}) };
       let savedCount = 0;
 
       for (const item of items) {
@@ -1132,14 +1132,23 @@ export default function App() {
         if (!oldKey || !targetKey) continue;
         if (oldKey !== targetKey) {
           renameMap.set(oldKey, targetKey);
+          delete nextLiq[oldKey];
+          delete nextExcl[oldKey];
         }
         nextDept[targetKey] = cleanDept;
+        if (item.liquidated) nextLiq[targetKey] = true;
+        if (item.excluded) nextExcl[targetKey] = true;
         savedCount++;
       }
 
       if (renameMap.size === 0) {
         return {
-          nextState: { ...prev, dept: nextDept },
+          nextState: {
+            ...prev,
+            dept: nextDept,
+            liquidatedDrivers: nextLiq,
+            excludedDrivers: nextExcl,
+          },
           savedCount,
           updatedTripsCount: 0,
         };
@@ -1183,6 +1192,8 @@ export default function App() {
         nextState: {
           ...prev,
           dept: nextDept,
+          liquidatedDrivers: nextLiq,
+          excludedDrivers: nextExcl,
           gits: updatedTripsCount > 0 ? nextGits : prev.gits,
           volvo: volvoChanged ? nextVolvo : prev.volvo,
         },
@@ -1194,37 +1205,45 @@ export default function App() {
   );
 
   const handleQuickSaveDriver = useCallback(
-    (driverKey: string, department: string, newName?: string) => {
+    (item: QuickSaveDriverInput) => {
       if (!guardRealDataMutation()) return;
-      const oldKey = norm(driverKey);
-      const targetKey = norm(newName || driverKey);
-      const cleanDept = normalizeDeptName(department) || 'EXTERN';
+      const oldKey = norm(item.driverKey);
+      const targetKey = norm(item.newName || item.driverKey);
+      const cleanDept = normalizeDeptName(item.department) || 'EXTERN';
       if (!oldKey || !targetKey) return;
 
       let updatedTripsCount = 0;
       updateState((prev) => {
         const res = applyQuickSaveDriversToState(prev, [
-          { driverKey: oldKey, department: cleanDept, newName },
+          { ...item, driverKey: oldKey, department: cleanDept },
         ]);
         updatedTripsCount = res.updatedTripsCount;
         return res.nextState;
       });
 
+      const flags = [
+        item.liquidated ? 'Lichidat' : '',
+        item.excluded ? 'Exclus din calcul' : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const metaSuffix = flags ? `${cleanDept}, ${flags}` : cleanDept;
+
       if (oldKey !== targetKey) {
         notify(
-          `„${oldKey}” → „${targetKey}” (${cleanDept}) salvat în ȘOFERI${
+          `„${oldKey}” → „${targetKey}” (${metaSuffix}) salvat în ȘOFERI${
             updatedTripsCount > 0 ? ` și actualizat pe ${updatedTripsCount} curse GITS` : ''
           }.`
         );
       } else {
-        notify(`Șoferul „${targetKey}” a fost salvat în ȘOFERI (${cleanDept}).`);
+        notify(`Șoferul „${targetKey}” a fost salvat în ȘOFERI (${metaSuffix}).`);
       }
     },
     [guardRealDataMutation, updateState, applyQuickSaveDriversToState, notify]
   );
 
   const handleQuickSaveAllDrivers = useCallback(
-    (items: Array<{ driverKey: string; department: string; newName?: string }>) => {
+    (items: QuickSaveDriverInput[]) => {
       if (!guardRealDataMutation()) return;
       if (items.length === 0) return;
 
@@ -1375,23 +1394,33 @@ export default function App() {
         notify('Departamentele implicite nu pot fi șterse.');
         return;
       }
-      let usedBy = 0;
-      for (const meta of Object.values(state.fleet || {})) {
-        if (normalizeDeptName(meta?.d) === clean) usedBy++;
-      }
-      for (const val of Object.values(state.dept || {})) {
-        if (normalizeDeptName(val) === clean) usedBy++;
-      }
-      if (usedBy > 0) {
-        notify(
-          `Departamentul „${clean}” este folosit de ${usedBy} camioane/șoferi. Mută-i mai întâi în alt departament.`
-        );
-        return;
-      }
+
+      let reassignedCount = 0;
       updateState((prev) => {
         const nextCustom = (prev.customDepartments || []).filter(
           (d) => normalizeDeptName(d) !== clean
         );
+
+        let fleetChanged = false;
+        const nextFleet = { ...prev.fleet };
+        for (const [pl, meta] of Object.entries(nextFleet)) {
+          if (normalizeDeptName(meta?.d) === clean) {
+            nextFleet[pl] = { ...meta, d: 'EXTERN' };
+            fleetChanged = true;
+            reassignedCount++;
+          }
+        }
+
+        let deptChanged = false;
+        const nextDept = { ...prev.dept };
+        for (const [dr, val] of Object.entries(nextDept)) {
+          if (normalizeDeptName(val) === clean) {
+            nextDept[dr] = 'EXTERN';
+            deptChanged = true;
+            reassignedCount++;
+          }
+        }
+
         let nextNormRules = prev.normRules;
         if (nextNormRules?.rules) {
           const cleanedRules = { ...nextNormRules.rules };
@@ -1406,8 +1435,11 @@ export default function App() {
             nextNormRules = { ...nextNormRules, rules: cleanedRules };
           }
         }
+
         return {
           ...prev,
+          fleet: fleetChanged ? nextFleet : prev.fleet,
+          dept: deptChanged ? nextDept : prev.dept,
           customDepartments: nextCustom,
           normRules: nextNormRules,
         };
@@ -1415,9 +1447,13 @@ export default function App() {
       if (analiza2DeptFilter === clean) {
         setAnaliza2DeptFilter('EXTERN');
       }
-      notify(`Departamentul „${clean}” a fost șters.`);
+      notify(
+        reassignedCount > 0
+          ? `Departamentul „${clean}” a fost șters (${reassignedCount} camioane/șoferi mutați în EXTERN).`
+          : `Departamentul „${clean}” a fost șters.`
+      );
     },
-    [guardRealDataMutation, state.fleet, state.dept, updateState, notify, analiza2DeptFilter]
+    [guardRealDataMutation, updateState, notify, analiza2DeptFilter]
   );
 
   const handleAddGitsTrip = useCallback(
@@ -1760,7 +1796,6 @@ export default function App() {
                     fleet={activeState.fleet}
                     volvo={activeState.volvo}
                     gits={activeState.gits}
-                    driversCount={activeDriversCount}
                     statusMessage={messages.c}
                     departments={allDepartments}
                     onAddDepartment={handleAddDepartment}
@@ -1768,16 +1803,7 @@ export default function App() {
                     normRules={activeState.normRules || DEFAULT_NORM_RULES}
                     onUpdateNormRules={handleUpdateNormRules}
                     onApplyNormRules={handleApplyNormRules}
-                    pendingImport={pendingImport}
-                    onSelectFile={(f) => handleQueueImport('camioane', f)}
-                    onTogglePendingTarget={handleTogglePendingTarget}
-                    onToggleTruckDiff={handleToggleTruckDiff}
-                    onToggleDriverDiff={handleToggleDriverDiff}
-                    onToggleAbsentTruck={handleToggleAbsentTruck}
-                    onToggleAbsentDriver={handleToggleAbsentDriver}
-                    onBatchDiffSelect={handleBatchDiffSelect}
-                    onConfirmImport={handleConfirmImport}
-                    onCancelImport={() => setPendingImport(null)}
+                    onGoToImport={() => setActiveTab('import')}
                     onUpdateTruck={handleUpdateTruck}
                     onToggleTruckAltConsum={handleToggleTruckAltConsum}
                     onToggleTruckSold={handleToggleTruckSold}
@@ -1794,22 +1820,11 @@ export default function App() {
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     excludedDrivers={activeState.excludedDrivers || {}}
                     volvo={activeState.volvo}
-                    gitsCount={activeState.gits.length}
-                    trucksCount={Object.keys(activeState.fleet).length}
                     statusMessage={messages.s}
                     departments={allDepartments}
                     onAddDepartment={handleAddDepartment}
                     onDeleteDepartment={handleDeleteDepartment}
-                    pendingImport={pendingImport}
-                    onSelectFile={(f) => handleQueueImport('soferi', f)}
-                    onTogglePendingTarget={handleTogglePendingTarget}
-                    onToggleTruckDiff={handleToggleTruckDiff}
-                    onToggleDriverDiff={handleToggleDriverDiff}
-                    onToggleAbsentTruck={handleToggleAbsentTruck}
-                    onToggleAbsentDriver={handleToggleAbsentDriver}
-                    onBatchDiffSelect={handleBatchDiffSelect}
-                    onConfirmImport={handleConfirmImport}
-                    onCancelImport={() => setPendingImport(null)}
+                    onGoToImport={() => setActiveTab('import')}
                     onUpdateDriverDept={handleUpdateDriverDept}
                     onToggleDriverLiquidated={handleToggleDriverLiquidated}
                     onToggleDriverExcluded={handleToggleDriverExcluded}

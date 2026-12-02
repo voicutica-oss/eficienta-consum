@@ -2974,27 +2974,213 @@ function parseCamioaneMatrix(rows: unknown[][]): FleetTruckMap {
   return parsed;
 }
 
+const KNOWN_SOFERI_DEPTS = new Set([
+  'EXTERN',
+  'INTERN',
+  'COMUNITATE',
+  'FRIGO',
+  'PRELATA',
+  'BASCU',
+  'BASCULANTA',
+  'CISTERNA',
+  'LOGISTICA',
+  'ATELIER',
+  'MECANIC',
+  'BIROU',
+  'DISPECER',
+  'CONTAINER',
+]);
+
+const FORBIDDEN_SOFERI_DEPT_TOKENS = new Set([
+  'DEPARTAMENT',
+  'DEPT',
+  'SOFER',
+  'SOFERI',
+  'NUME',
+  'PRENUME',
+  'NUME PRENUME',
+  'NUME SI PRENUME',
+  'NUME SOFER',
+  'ANGAJAT',
+  'DRIVER',
+  'LICHIDAT',
+  'LICHIDATI',
+  'EXCLUS',
+  'EXCLUS DIN CALCUL',
+  'EXCLUSI',
+  'INCLUS',
+  'ACTIV',
+  'STATUS',
+  'DA',
+  'NU',
+  'YES',
+  'NO',
+  'TRUE',
+  'FALSE',
+  'NR',
+  'NR CRT',
+  'CRT',
+  'TOTAL',
+  'TOTAL GENERAL',
+  'OBS',
+  'OBSERVATII',
+  'DATA',
+  'TELEFON',
+  'CNP',
+  'LISTA SOFERI',
+  'LISTA SOFERI FLOTA',
+]);
+
+function cleanSoferiDeptToken(raw: unknown): string {
+  const n = norm(raw);
+  if (!n) return '';
+  if (FORBIDDEN_SOFERI_DEPT_TOKENS.has(n)) return '';
+  if (/^\d+([.,]\d+)?$/.test(n)) return '';
+  if (n.length > 28) return '';
+  return n;
+}
+
+function isSkippableSoferiName(nameNorm: string): boolean {
+  if (!nameNorm) return true;
+  if (FORBIDDEN_SOFERI_DEPT_TOKENS.has(nameNorm)) return true;
+  if (/^\d+$/.test(nameNorm)) return true;
+  return false;
+}
+
 function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
   const parsed: DriverDeptMap = {};
-  rows.forEach((r) => {
-    if (!r) return;
-    let nume = '';
-    let d = '';
-    if (r[2] != null && String(r[2]).trim() !== '') {
-      nume = `${r[0] || ''} ${r[1] || ''}`;
-      d = String(r[2]);
-    } else if (r[0] && r[1]) {
-      nume = String(r[0]);
-      d = String(r[1]);
+  if (!rows || rows.length === 0) return parsed;
+
+  let headerRowIdx = -1;
+  let fullNameCol = -1;
+  let numeCol = -1;
+  let prenumeCol = -1;
+  let deptCol = -1;
+
+  const scanLimit = Math.min(rows.length, 15);
+  for (let i = 0; i < scanLimit; i++) {
+    const r = rows[i];
+    if (!Array.isArray(r)) continue;
+    const norms = r.map((cell) => norm(cell));
+
+    const fCol = norms.findIndex(
+      (c) =>
+        c === 'NUME PRENUME' ||
+        c === 'NUME SI PRENUME' ||
+        c === 'NUME SOFER' ||
+        c === 'SOFER' ||
+        c === 'ANGAJAT' ||
+        c === 'DRIVER'
+    );
+    const nCol = norms.findIndex((c) => c === 'NUME' || c === 'NUME DE FAMILIE');
+    const pCol = norms.findIndex((c) => c === 'PRENUME');
+    const dCol = norms.findIndex(
+      (c) => c === 'DEPARTAMENT' || c === 'DEPT' || c.startsWith('DEPARTAMENT ')
+    );
+
+    if (dCol >= 0 || fCol >= 0 || (nCol >= 0 && pCol >= 0)) {
+      headerRowIdx = i;
+      fullNameCol = fCol >= 0 ? fCol : nCol >= 0 && pCol < 0 ? nCol : -1;
+      numeCol = nCol;
+      prenumeCol = pCol;
+      deptCol = dCol;
+      break;
+    }
+  }
+
+  if (headerRowIdx >= 0) {
+    for (const r of rows.slice(headerRowIdx + 1)) {
+      if (!Array.isArray(r)) continue;
+      let rawName = '';
+      if (fullNameCol >= 0) {
+        rawName = String(r[fullNameCol] ?? '').trim();
+      } else if (numeCol >= 0 || prenumeCol >= 0) {
+        const p1 = numeCol >= 0 ? String(r[numeCol] ?? '').trim() : '';
+        const p2 = prenumeCol >= 0 ? String(r[prenumeCol] ?? '').trim() : '';
+        rawName = `${p1} ${p2}`.trim();
+      } else if (r[0] != null) {
+        rawName = String(r[0]).trim();
+      }
+
+      const nKey = norm(rawName);
+      if (isSkippableSoferiName(nKey)) continue;
+
+      const depUpper =
+        deptCol >= 0 ? cleanSoferiDeptToken(r[deptCol]) || 'EXTERN' : 'EXTERN';
+      parsed[nKey] = depUpper;
+    }
+    return parsed;
+  }
+
+  // Fallback for headerless sheets: inspect column cardinalities before assigning departments
+  const candidateRows = rows.filter((r) => {
+    if (!Array.isArray(r) || r.length === 0) return false;
+    const c0 = norm(r[0]);
+    return Boolean(c0) && !isSkippableSoferiName(c0);
+  });
+
+  if (candidateRows.length === 0) return parsed;
+
+  const analyzeCol = (colIdx: number) => {
+    const unique = new Set<string>();
+    let nonEmpty = 0;
+    let knownDeptHits = 0;
+    for (const r of candidateRows) {
+      const tok = cleanSoferiDeptToken(r[colIdx]);
+      if (!tok) continue;
+      nonEmpty++;
+      unique.add(tok);
+      if (KNOWN_SOFERI_DEPTS.has(tok)) knownDeptHits++;
+    }
+    return { uniqueCount: unique.size, nonEmpty, knownDeptHits };
+  };
+
+  const c1 = analyzeCol(1);
+  const c2 = analyzeCol(2);
+  const col0HasSpacesCount = candidateRows.filter((r) =>
+    norm(r[0]).includes(' ')
+  ).length;
+  const col0MostlyFullNames = col0HasSpacesCount >= candidateRows.length * 0.6;
+
+  const col2LooksLikeDept =
+    c2.nonEmpty > 0 &&
+    (c2.knownDeptHits > 0 ||
+      (c2.uniqueCount <= 5 && candidateRows.length >= 6 && col0MostlyFullNames === false));
+
+  const col1LooksLikeDept =
+    !col2LooksLikeDept &&
+    c1.nonEmpty > 0 &&
+    (c1.knownDeptHits > 0 ||
+      (col0MostlyFullNames && c1.uniqueCount <= Math.max(4, Math.floor(candidateRows.length / 2))));
+
+  for (const r of candidateRows) {
+    let rawName = '';
+    let depUpper = 'EXTERN';
+
+    if (col2LooksLikeDept) {
+      rawName = `${r[0] ?? ''} ${r[1] ?? ''}`.trim();
+      depUpper = cleanSoferiDeptToken(r[2]) || 'EXTERN';
+    } else if (col1LooksLikeDept) {
+      rawName = String(r[0] ?? '').trim();
+      depUpper = cleanSoferiDeptToken(r[1]) || 'EXTERN';
     } else {
-      return;
+      // [Nume, Prenume] or single column [Nume Prenume] — combine columns without treating Prenume as a department
+      const p0 = String(r[0] ?? '').trim();
+      const p1 = r[1] != null ? String(r[1]).trim() : '';
+      const p1Norm = norm(p1);
+      const p1LooksLikeName =
+        Boolean(p1Norm) &&
+        !FORBIDDEN_SOFERI_DEPT_TOKENS.has(p1Norm) &&
+        !/^\d+([.,]\d+)?$/.test(p1Norm);
+      rawName = !col0MostlyFullNames && p1LooksLikeName ? `${p0} ${p1}`.trim() : p0;
+      depUpper = 'EXTERN';
     }
 
-    const depUpper = d.trim().toUpperCase();
-    const nKey = norm(nume);
-    if (!depUpper || depUpper === 'DEPARTAMENT' || !nKey) return;
+    const nKey = norm(rawName);
+    if (isSkippableSoferiName(nKey)) continue;
     parsed[nKey] = depUpper;
-  });
+  }
+
   return parsed;
 }
 

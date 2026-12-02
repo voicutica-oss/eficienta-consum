@@ -20,7 +20,6 @@ import {
   FleetTruckMeta,
   GitsRecord,
   NormRulesConfig,
-  PendingImportState,
   VolvoRawRow,
 } from '../types/fleet';
 import {
@@ -39,13 +38,11 @@ import { exportCamioaneToExcel, exportCamioaneToPdf } from '../utils/exporters';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
-import { PendingImportCard } from './PendingImportCard';
 
 interface CamioaneViewProps {
   fleet: FleetTruckMap;
   volvo: VolvoRawRow[];
   gits: GitsRecord[];
-  driversCount: number;
   statusMessage: string;
   departments: string[];
   onAddDepartment: (name: string) => void;
@@ -53,19 +50,7 @@ interface CamioaneViewProps {
   normRules: NormRulesConfig;
   onUpdateNormRules: (next: NormRulesConfig) => void;
   onApplyNormRules: (mode: 'missing_only' | 'overwrite_matching') => void;
-  pendingImport: PendingImportState | null;
-  onSelectFile: (file: File) => void;
-  onTogglePendingTarget: (target: 'gits' | 'volvo' | 'camioane' | 'soferi') => void;
-  onToggleTruckDiff: (plateKey: string) => void;
-  onToggleDriverDiff: (driverKey: string) => void;
-  onToggleAbsentTruck?: (plateKey: string) => void;
-  onToggleAbsentDriver?: (driverKey: string) => void;
-  onBatchDiffSelect: (
-    kind: 'camioane' | 'soferi',
-    action: 'all' | 'none' | 'new_only'
-  ) => void;
-  onConfirmImport: (mode: 'add' | 'rep') => void;
-  onCancelImport: () => void;
+  onGoToImport: () => void;
   onUpdateTruck: (plateKey: string, field: keyof FleetTruckMeta, value: string) => void;
   onToggleTruckAltConsum: (plateKey: string, altConsum: boolean) => void;
   onToggleTruckSold: (plateKey: string, sold: boolean) => void;
@@ -148,7 +133,6 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   fleet,
   volvo,
   gits,
-  driversCount,
   statusMessage,
   departments,
   onAddDepartment,
@@ -156,16 +140,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   normRules,
   onUpdateNormRules,
   onApplyNormRules,
-  pendingImport,
-  onSelectFile,
-  onTogglePendingTarget,
-  onToggleTruckDiff,
-  onToggleDriverDiff,
-  onToggleAbsentTruck,
-  onToggleAbsentDriver,
-  onBatchDiffSelect,
-  onConfirmImport,
-  onCancelImport,
+  onGoToImport,
   onUpdateTruck,
   onToggleTruckAltConsum,
   onToggleTruckSold,
@@ -409,25 +384,6 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {(pendingImport?.target === 'camioane' || pendingImport?.target === 'multi') && (
-        <PendingImportCard
-          pending={pendingImport}
-          counts={{
-            gits: gits.length,
-            volvo: volvo.length,
-            camioane: Object.keys(fleet).length,
-            soferi: driversCount,
-          }}
-          onToggleTarget={onTogglePendingTarget}
-          onToggleTruckDiff={onToggleTruckDiff}
-          onToggleDriverDiff={onToggleDriverDiff}
-          onToggleAbsentTruck={onToggleAbsentTruck}
-          onToggleAbsentDriver={onToggleAbsentDriver}
-          onBatchDiffSelect={onBatchDiffSelect}
-          onConfirm={onConfirmImport}
-          onCancel={onCancelImport}
-        />
-      )}
 
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -471,20 +427,14 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
             <Download className="h-3.5 w-3.5 text-emerald-700" />
             <span>Export Excel</span>
           </button>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap">
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap"
+          >
             <Upload className="h-3.5 w-3.5 text-emerald-300" />
-            <span>Importă Excel</span>
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onSelectFile(f);
-                e.target.value = '';
-              }}
-            />
-          </label>
+            <span>Import &amp; Backup</span>
+          </button>
         </div>
       </div>
 

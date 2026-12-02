@@ -4,7 +4,7 @@ import {
   DriverDeptMap,
   ExcludedDriverMap,
   LiquidatedDriverMap,
-  PendingImportState,
+  QuickSaveDriverInput,
   UnregisteredDriverSuggestion,
   VolvoRawRow,
 } from '../types/fleet';
@@ -19,7 +19,6 @@ import { exportSoferiToExcel, exportSoferiToPdf } from '../utils/exporters';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
-import { PendingImportCard } from './PendingImportCard';
 import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
 
 interface SoferiViewProps {
@@ -27,25 +26,11 @@ interface SoferiViewProps {
   liquidatedDrivers: LiquidatedDriverMap;
   excludedDrivers: ExcludedDriverMap;
   volvo: VolvoRawRow[];
-  gitsCount: number;
-  trucksCount: number;
   statusMessage: string;
   departments: string[];
   onAddDepartment: (name: string) => void;
   onDeleteDepartment: (name: string) => void;
-  pendingImport: PendingImportState | null;
-  onSelectFile: (file: File) => void;
-  onTogglePendingTarget: (target: 'gits' | 'volvo' | 'camioane' | 'soferi') => void;
-  onToggleTruckDiff: (plateKey: string) => void;
-  onToggleDriverDiff: (driverKey: string) => void;
-  onToggleAbsentTruck?: (plateKey: string) => void;
-  onToggleAbsentDriver?: (driverKey: string) => void;
-  onBatchDiffSelect: (
-    kind: 'camioane' | 'soferi',
-    action: 'all' | 'none' | 'new_only'
-  ) => void;
-  onConfirmImport: (mode: 'add' | 'rep') => void;
-  onCancelImport: () => void;
+  onGoToImport: () => void;
   onUpdateDriverDept: (driverKey: string, department: string) => void;
   onToggleDriverLiquidated: (driverKey: string, liquidated: boolean) => void;
   onToggleDriverExcluded: (driverKey: string, excluded: boolean) => void;
@@ -53,10 +38,8 @@ interface SoferiViewProps {
   onRenameDriver: (oldKey: string, newKey: string) => void;
   onDeleteDriver: (driverKey: string) => void;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
-  onQuickSaveAllDrivers?: (
-    items: Array<{ driverKey: string; department: string; newName?: string }>
-  ) => void;
+  onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
+  onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
 }
 
 const COLS = [
@@ -80,22 +63,11 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   liquidatedDrivers,
   excludedDrivers,
   volvo,
-  gitsCount,
-  trucksCount,
   statusMessage,
   departments,
   onAddDepartment,
   onDeleteDepartment,
-  pendingImport,
-  onSelectFile,
-  onTogglePendingTarget,
-  onToggleTruckDiff,
-  onToggleDriverDiff,
-  onToggleAbsentTruck,
-  onToggleAbsentDriver,
-  onBatchDiffSelect,
-  onConfirmImport,
-  onCancelImport,
+  onGoToImport,
   onUpdateDriverDept,
   onToggleDriverLiquidated,
   onToggleDriverExcluded,
@@ -175,25 +147,6 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {(pendingImport?.target === 'soferi' || pendingImport?.target === 'multi') && (
-        <PendingImportCard
-          pending={pendingImport}
-          counts={{
-            gits: gitsCount,
-            volvo: volvo.length,
-            camioane: trucksCount,
-            soferi: Object.keys(dept).length,
-          }}
-          onToggleTarget={onTogglePendingTarget}
-          onToggleTruckDiff={onToggleTruckDiff}
-          onToggleDriverDiff={onToggleDriverDiff}
-          onToggleAbsentTruck={onToggleAbsentTruck}
-          onToggleAbsentDriver={onToggleAbsentDriver}
-          onBatchDiffSelect={onBatchDiffSelect}
-          onConfirm={onConfirmImport}
-          onCancel={onCancelImport}
-        />
-      )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -248,20 +201,14 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
             <Download className="h-3.5 w-3.5 text-emerald-700" />
             <span>Export Excel</span>
           </button>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap">
+          <button
+            type="button"
+            onClick={onGoToImport}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap"
+          >
             <Upload className="h-3.5 w-3.5 text-emerald-300" />
-            <span>Importă Excel</span>
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onSelectFile(f);
-                e.target.value = '';
-              }}
-            />
-          </label>
+            <span>Import &amp; Backup</span>
+          </button>
         </div>
       </div>
 

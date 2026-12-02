@@ -23,6 +23,7 @@ import {
   GitsRecord,
   LiquidatedDriverMap,
   MonthlyTrendPoint,
+  QuickSaveDriverInput,
   RowStatus,
   SheetTab,
   UnregisteredDriverSuggestion,
@@ -74,10 +75,8 @@ interface DashboardViewProps {
   onExportBoth: () => void;
   departments: string[];
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
-  onQuickSaveAllDrivers?: (
-    items: Array<{ driverKey: string; department: string; newName?: string }>
-  ) => void;
+  onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
+  onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
 }
 
 const TABLE_COLS = [
