@@ -18,6 +18,7 @@ import {
   DriverDiffItem,
   DriverEvolutionSummary,
   DriverMonthlyPoint,
+  ExcludedDriverMap,
   FleetTruckMap,
   GitsRecord,
   ImportDiffPreview,
@@ -29,6 +30,7 @@ import {
   RowStatus,
   SecuritySettings,
   TruckDiffItem,
+  UnregisteredDriverSuggestion,
   ValidationIssues,
   VolvoRawRow,
 } from '../types/fleet';
@@ -1452,6 +1454,7 @@ export function computeAnnualTop3Drivers(
     const rawName = (g.b || '').trim();
     const dKey = norm(rawName);
     if (!dKey) continue;
+    if (!state.dept[dKey]) continue;
     if (state.liquidatedDrivers?.[dKey] || state.excludedDrivers?.[dKey]) continue;
 
     yearMonthsSet.add(mk);
@@ -1542,7 +1545,12 @@ export function computeAnnualTop3Drivers(
       const pl = row.c.pl || plate(row.r.c);
       if (pl && state.fleet[pl]?.exclusDinCalcul) continue;
       const dKey = norm(row.c.name);
-      if (!dKey || state.liquidatedDrivers?.[dKey] || state.excludedDrivers?.[dKey]) {
+      if (
+        !dKey ||
+        !state.dept[dKey] ||
+        state.liquidatedDrivers?.[dKey] ||
+        state.excludedDrivers?.[dKey]
+      ) {
         continue;
       }
       const dKm = row.r.d ?? 0;
@@ -2381,11 +2389,18 @@ export function computeAnaliza2Pairs(
   rows: ComputedVolvoRow[],
   driverDeptFilter: string = 'EXTERN',
   minKmAnaliza2: number = 10000,
-  liquidatedDrivers?: LiquidatedDriverMap
+  liquidatedDrivers?: LiquidatedDriverMap,
+  registeredDrivers?: DriverDeptMap,
+  excludedDrivers?: ExcludedDriverMap
 ): Analiza2Pair[] {
-  const activeRows = liquidatedDrivers
-    ? rows.filter((x) => !liquidatedDrivers[norm(x.c.name)])
-    : rows;
+  const activeRows = rows.filter((x) => {
+    const k = norm(x.c.name);
+    if (!k) return false;
+    if (liquidatedDrivers?.[k]) return false;
+    if (excludedDrivers?.[k]) return false;
+    if (registeredDrivers && !registeredDrivers[k]) return false;
+    return true;
+  });
 
   const ok = (x: ComputedVolvoRow) => x.c.emp != null && x.c.V != null;
   const df = (x: ComputedVolvoRow) => (x.c.emp as number) - (x.c.V as number);
@@ -2515,7 +2530,12 @@ export function computeValidationIssues(state: AppStorageState): ValidationIssue
     else if (ts === 'inc') incompleteTrucks.add(pl);
 
     const k = norm(swap(r.b));
-    if (getDriverState(k, state.dept, state.liquidatedDrivers)) missingDrivers.add(k);
+    if (
+      !state.excludedDrivers?.[k] &&
+      getDriverState(k, state.dept, state.liquidatedDrivers)
+    ) {
+      missingDrivers.add(k);
+    }
   }
 
   return {
@@ -2523,6 +2543,102 @@ export function computeValidationIssues(state: AppStorageState): ValidationIssue
     incompleteTrucks: Array.from(incompleteTrucks).sort(),
     missingDrivers: Array.from(missingDrivers).sort(),
   };
+}
+
+export function computeUnregisteredDriverSuggestions(
+  state: AppStorageState
+): UnregisteredDriverSuggestion[] {
+  const acc = new Map<
+    string,
+    {
+      trucks: Set<string>;
+      deptWeights: Record<string, number>;
+      kmVolvo: number;
+      kmGits: number;
+      inVolvo: boolean;
+      inGits: boolean;
+    }
+  >();
+
+  const ensureEntry = (k: string) => {
+    let item = acc.get(k);
+    if (!item) {
+      item = {
+        trucks: new Set<string>(),
+        deptWeights: {},
+        kmVolvo: 0,
+        kmGits: 0,
+        inVolvo: false,
+        inGits: false,
+      };
+      acc.set(k, item);
+    }
+    return item;
+  };
+
+  for (const r of state.volvo) {
+    const k = norm(swap(r.b));
+    if (!k) continue;
+    if (state.dept[k] || state.liquidatedDrivers?.[k] || state.excludedDrivers?.[k]) {
+      continue;
+    }
+    const pl = plate(r.c);
+    if (pl && state.fleet[pl]?.exclusDinCalcul) continue;
+    const km = r.d ?? 0;
+    const entry = ensureEntry(k);
+    entry.inVolvo = true;
+    entry.kmVolvo += km;
+    if (pl) {
+      entry.trucks.add(pl);
+      const tDept = normalizeDeptName(state.fleet[pl]?.d || '') || 'EXTERN';
+      entry.deptWeights[tDept] = (entry.deptWeights[tDept] || 0) + Math.max(km, 1);
+    }
+  }
+
+  for (const g of state.gits) {
+    const k = norm(g.b);
+    if (!k) continue;
+    if (state.dept[k] || state.liquidatedDrivers?.[k] || state.excludedDrivers?.[k]) {
+      continue;
+    }
+    const pl = plate(g.a);
+    if (pl && state.fleet[pl]?.exclusDinCalcul) continue;
+    const km = g.km > 0 ? g.km : 0;
+    const entry = ensureEntry(k);
+    entry.inGits = true;
+    entry.kmGits += km;
+    if (pl) {
+      entry.trucks.add(pl);
+      const tDept = normalizeDeptName(state.fleet[pl]?.d || '') || 'EXTERN';
+      entry.deptWeights[tDept] = (entry.deptWeights[tDept] || 0) + Math.max(km, 1);
+    }
+  }
+
+  const results: UnregisteredDriverSuggestion[] = [];
+  for (const [driverKey, entry] of acc.entries()) {
+    const topDept =
+      Object.entries(entry.deptWeights).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+      'EXTERN';
+    const sources: ('Volvo' | 'GITS')[] = [];
+    if (entry.inVolvo) sources.push('Volvo');
+    if (entry.inGits) sources.push('GITS');
+
+    results.push({
+      driverKey,
+      suggestedDept: topDept,
+      trucks: Array.from(entry.trucks).sort(),
+      kmVolvo: Math.round(entry.kmVolvo),
+      kmGits: Math.round(entry.kmGits),
+      sources,
+    });
+  }
+
+  return results.sort(
+    (a, b) =>
+      Number(b.sources.includes('Volvo')) - Number(a.sources.includes('Volvo')) ||
+      b.kmVolvo + b.kmGits - (a.kmVolvo + a.kmGits) ||
+      a.driverKey.localeCompare(b.driverKey)
+  );
 }
 
 export function loadStorageState(): { state: AppStorageState; hadStoredKey: boolean } {

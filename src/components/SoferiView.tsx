@@ -5,6 +5,7 @@ import {
   ExcludedDriverMap,
   LiquidatedDriverMap,
   PendingImportState,
+  UnregisteredDriverSuggestion,
   VolvoRawRow,
 } from '../types/fleet';
 import {
@@ -19,6 +20,7 @@ import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
 import { PendingImportCard } from './PendingImportCard';
+import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
 
 interface SoferiViewProps {
   dept: DriverDeptMap;
@@ -50,6 +52,9 @@ interface SoferiViewProps {
   onBatchExcludeLiquidatedDrivers: (excluded: boolean) => void;
   onRenameDriver: (oldKey: string, newKey: string) => void;
   onDeleteDriver: (driverKey: string) => void;
+  unregisteredDrivers?: UnregisteredDriverSuggestion[];
+  onQuickSaveDriver?: (driverKey: string, department: string) => void;
+  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
 }
 
 const COLS = [
@@ -95,6 +100,9 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   onBatchExcludeLiquidatedDrivers,
   onRenameDriver,
   onDeleteDriver,
+  unregisteredDrivers = [],
+  onQuickSaveDriver,
+  onQuickSaveAllDrivers,
 }) => {
   const [newDriver, setNewDriver] = useState('');
   const [newDeptName, setNewDeptName] = useState('');
@@ -312,6 +320,16 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
           </button>
         </div>
       </div>
+
+      {onQuickSaveDriver && onQuickSaveAllDrivers && unregisteredDrivers.length > 0 && (
+        <UnregisteredDriversSuggestionCard
+          drivers={unregisteredDrivers}
+          departments={departments}
+          onSaveDriver={onQuickSaveDriver}
+          onSaveAllDrivers={onQuickSaveAllDrivers}
+          contextLabel="soferi"
+        />
+      )}
 
       {/* Active vs Liquidated History Switcher + Search */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">

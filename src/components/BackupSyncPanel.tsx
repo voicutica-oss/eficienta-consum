@@ -10,6 +10,7 @@ import {
   FolderOpen,
   HardDriveDownload,
   HardDriveUpload,
+  Info,
   Mail,
   RefreshCw,
 } from 'lucide-react';
@@ -528,6 +529,32 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
 
   return (
     <div className="space-y-3 text-xs">
+      <div className="rounded-xl border border-sky-200 bg-sky-50/75 p-3.5 space-y-1.5 text-sky-950">
+        <div className="flex items-center gap-1.5 font-bold text-xs text-sky-900">
+          <Info className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+          <span>Unde găsești backup-urile (de ce folderul Drive sau Telefon poate fi gol)</span>
+        </div>
+        <ul className="space-y-1 text-[11px] leading-relaxed text-sky-900/90">
+          <li>
+            <strong>1. Google Drive (Gmail):</strong> Nu se încarcă nimic automat în folder fără
+            acordul tău. Conectează-te mai jos cu <strong>Sign in with Google</strong> și apasă{' '}
+            <strong>Salvează tot în Folder Drive</strong> ca să apară fișierele în folderul Drive.
+          </li>
+          <li>
+            <strong>2. Telefon:</strong> Dacă folosești aplicația din browser (Chrome), fișierul{' '}
+            <code className="font-mono text-[10px]">.cfbackup.json</code> ajunge în folderul{' '}
+            <strong>Descărcări (Downloads)</strong> al telefonului doar după ce apeși{' '}
+            <strong>Descarcă backup în Telefon</strong>. În APK-ul Android instalat se salvează în{' '}
+            <strong>Documente / ConsumFlota_Date</strong>.
+          </li>
+          <li>
+            <strong>3. Automat (fără intervenție):</strong> Aplicația salvează automat la fiecare 10
+            minute în memoria locală <strong>IndexedDB</strong> de mai jos (folosește{' '}
+            <strong>Restaurează din IndexedDB</strong> dacă ai nevoie).
+          </li>
+        </ul>
+      </div>
+
       {confirmAction && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5 text-amber-950">
           <div className="font-bold text-xs">Confirmă acțiunea</div>
@@ -625,7 +652,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={!hasReal || busy !== null}
+            disabled={busy !== null}
             onClick={() => void onRunAutoBackupNow()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >
@@ -663,7 +690,9 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         <p className="text-[11px] text-slate-500">
           {pcSupported
             ? 'Creează automat un folder ConsumFlota_Date pe calculator unde aplicația salvează criptat datele reale.'
-            : 'Salvează backup-ul criptat în folderul Documente/ConsumFlota_Date sau alege orice folder/fișier de pe telefon.'}
+            : nativeMobile
+              ? 'Salvează backup-ul criptat în folderul Documente/ConsumFlota_Date sau alege orice folder/fișier de pe telefon.'
+              : 'În browserul de pe telefon, fișierul backup (.cfbackup.json) se salvează în folderul Descărcări (Downloads) al telefonului.'}
         </p>
 
         {pcSupported ? (
@@ -681,7 +710,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
               <>
                 <button
                   type="button"
-                  disabled={!hasReal || busy !== null}
+                  disabled={busy !== null}
                   onClick={() => void handleSaveToPcFolder()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
@@ -715,7 +744,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!hasReal || busy !== null}
+              disabled={busy !== null}
               onClick={() => void handleSaveToMobileFolder()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
@@ -729,7 +758,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
 
             <button
               type="button"
-              disabled={!hasReal || busy !== null}
+              disabled={busy !== null}
               onClick={() => void handleExportToAnyPhoneFolder()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
@@ -780,17 +809,17 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!hasReal || busy !== null}
+              disabled={busy !== null}
               onClick={() => void handleExportToAnyPhoneFolder()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
               <HardDriveUpload className="h-3.5 w-3.5" />
-              <span>Salvează backup în Telefon</span>
+              <span>Descarcă backup în Telefon (Descărcări)</span>
             </button>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50">
               <FolderOpen className="h-3.5 w-3.5" />
-              <span>Alege fișier din folder Telefon</span>
+              <span>Încarcă fișier backup din Telefon</span>
               <input
                 type="file"
                 accept=".json,.cfbackup,application/json,*/*"
@@ -918,7 +947,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             <>
               <button
                 type="button"
-                disabled={!hasReal || busy !== null}
+                disabled={busy !== null}
                 onClick={() => void handlePrepareDriveSave()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
               >

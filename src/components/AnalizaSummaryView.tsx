@@ -3,6 +3,8 @@ import { Calendar, Download, Eye, EyeOff, FileText, Upload } from 'lucide-react'
 import {
   AnalizaDeptRow,
   ComputedVolvoRow,
+  DriverDeptMap,
+  ExcludedDriverMap,
   FleetTruckMap,
   LiquidatedDriverMap,
   MonthlyTrendPoint,
@@ -18,7 +20,9 @@ interface AnalizaSummaryViewProps {
   rows: AnalizaDeptRow[];
   volvoRows: ComputedVolvoRow[];
   fleet: FleetTruckMap;
+  dept?: DriverDeptMap;
   liquidatedDrivers: LiquidatedDriverMap;
+  excludedDrivers?: ExcludedDriverMap;
   monthlyTrend: MonthlyTrendPoint[];
   availableMonths: { key: string; label: string }[];
   selectedMonth: string;
@@ -70,7 +74,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   rows,
   volvoRows,
   fleet,
+  dept,
   liquidatedDrivers,
+  excludedDrivers,
   monthlyTrend,
   availableMonths,
   selectedMonth,
@@ -166,15 +172,16 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   const topScoredDrivers = useMemo(
     () =>
       [...volvoRows]
-        .filter(
-          (x) =>
-            !liquidatedDrivers[norm(x.c.name)] &&
-            x.c.sc != null &&
-            (x.r.d ?? 0) >= minKmScor
-        )
+        .filter((x) => {
+          const k = norm(x.c.name);
+          if (!k) return false;
+          if (liquidatedDrivers[k] || excludedDrivers?.[k]) return false;
+          if (dept && !dept[k]) return false;
+          return x.c.sc != null && (x.r.d ?? 0) >= minKmScor;
+        })
         .sort((a, b) => (b.c.sc ?? 0) - (a.c.sc ?? 0))
         .slice(0, 6),
-    [volvoRows, liquidatedDrivers, minKmScor]
+    [volvoRows, liquidatedDrivers, excludedDrivers, dept, minKmScor]
   );
 
   const maxScore = useMemo(

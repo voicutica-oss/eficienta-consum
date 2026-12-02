@@ -1,6 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Calendar, Download, Eye, EyeOff, FileText, Search, Upload } from 'lucide-react';
-import { Analiza2Pair, Analiza2RowItem, RowStatus } from '../types/fleet';
+import {
+  Analiza2Pair,
+  Analiza2RowItem,
+  RowStatus,
+  UnregisteredDriverSuggestion,
+} from '../types/fleet';
 import { computeExcessLiters, fmtRo } from '../utils/fleetEngine';
 import { exportAnaliza2SingleTableToPdf } from '../utils/exporters';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
@@ -8,6 +13,7 @@ import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
 import { StatusText } from './StatusText';
+import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
 
 interface Analiza2RankingsViewProps {
   pairs: Analiza2Pair[];
@@ -26,6 +32,9 @@ interface Analiza2RankingsViewProps {
   onExportExcel: () => void;
   onExportPdf: (chartsContainer?: HTMLElement | null) => Promise<void> | void;
   onGoToImport: () => void;
+  unregisteredDrivers?: UnregisteredDriverSuggestion[];
+  onQuickSaveDriver?: (driverKey: string, department: string) => void;
+  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
 }
 
 const COLUMNS = [
@@ -71,6 +80,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   onExportExcel,
   onExportPdf,
   onGoToImport,
+  unregisteredDrivers = [],
+  onQuickSaveDriver,
+  onQuickSaveAllDrivers,
 }) => {
   const [search, setSearch] = useState('');
   const [exportingKey, setExportingKey] = useState<'all' | 'best' | 'over' | null>(null);
@@ -418,6 +430,16 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {onQuickSaveDriver && onQuickSaveAllDrivers && unregisteredDrivers.length > 0 && (
+        <UnregisteredDriversSuggestionCard
+          drivers={unregisteredDrivers}
+          departments={departments}
+          onSaveDriver={onQuickSaveDriver}
+          onSaveAllDrivers={onQuickSaveAllDrivers}
+          contextLabel="top"
+        />
+      )}
 
       {!hasVolvoData ? (
         <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">

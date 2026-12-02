@@ -4,6 +4,7 @@ import {
   AnalysisSettings,
   AnnualTopDriverItem,
   AppStorageState,
+  UnregisteredDriverSuggestion,
 } from '../types/fleet';
 import {
   computeAnnualTop3Drivers,
@@ -11,11 +12,15 @@ import {
   getAvailableGitsYears,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
+import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
 
 interface AnnualTopDriversSectionProps {
   state: AppStorageState;
   settings: AnalysisSettings;
   departments: string[];
+  unregisteredDrivers?: UnregisteredDriverSuggestion[];
+  onQuickSaveDriver?: (driverKey: string, department: string) => void;
+  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
 }
 
 const MEDAL_CONFIG: Record<
@@ -123,6 +128,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   state,
   settings,
   departments,
+  unregisteredDrivers = [],
+  onQuickSaveDriver,
+  onQuickSaveAllDrivers,
 }) => {
   const availableYears = useMemo(
     () => getAvailableGitsYears(state.gits),
@@ -199,7 +207,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
               Top 3 Șoferi Anual ({result.year}) — Clasament Riguros
             </h3>
             <p className="text-[11px] text-slate-500 font-mono-num">
-              Doar agregare anuală · {result.eligibleCount} eligibili din{' '}
+              Doar șoferii salvați în ȘOFERI · {result.eligibleCount} eligibili din{' '}
               {result.totalActiveDriversInYear} șoferi activi (≥{' '}
               {result.minKmThreshold.toLocaleString('ro-RO')} km · ≥{' '}
               {result.minMonthsThreshold}{' '}
@@ -263,6 +271,18 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           </button>
         </div>
       </div>
+
+      {onQuickSaveDriver && onQuickSaveAllDrivers && unregisteredDrivers.length > 0 && (
+        <div className="border-b border-slate-100 p-3.5">
+          <UnregisteredDriversSuggestionCard
+            drivers={unregisteredDrivers}
+            departments={departments}
+            contextLabel="top"
+            onSaveDriver={onQuickSaveDriver}
+            onSaveAllDrivers={onQuickSaveAllDrivers}
+          />
+        </div>
+      )}
 
       {/* Collapsible Rigorous Methodology Note */}
       {showCriteria && (

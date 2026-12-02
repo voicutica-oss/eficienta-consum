@@ -342,6 +342,15 @@ export interface ValidationIssues {
   missingDrivers: string[];
 }
 
+export interface UnregisteredDriverSuggestion {
+  driverKey: string;
+  suggestedDept: string;
+  trucks: string[];
+  kmVolvo: number;
+  kmGits: number;
+  sources: ('Volvo' | 'GITS')[];
+}
+
 export type PendingImportTarget = 'gits' | 'volvo' | 'camioane' | 'soferi' | 'multi';
 
 export interface DetectedWorkbookSheets {

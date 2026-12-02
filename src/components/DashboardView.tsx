@@ -25,6 +25,7 @@ import {
   MonthlyTrendPoint,
   RowStatus,
   SheetTab,
+  UnregisteredDriverSuggestion,
 } from '../types/fleet';
 import {
   computeExcessLiters,
@@ -72,6 +73,9 @@ interface DashboardViewProps {
   onNavigate: (tab: SheetTab) => void;
   onExportBoth: () => void;
   departments: string[];
+  unregisteredDrivers?: UnregisteredDriverSuggestion[];
+  onQuickSaveDriver?: (driverKey: string, department: string) => void;
+  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
 }
 
 const TABLE_COLS = [
@@ -118,6 +122,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onExportBoth,
   departments,
+  unregisteredDrivers = [],
+  onQuickSaveDriver,
+  onQuickSaveAllDrivers,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | RowStatus>('ALL');
   const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
@@ -891,6 +898,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             state={fullState}
             settings={settings}
             departments={getAllDepartments(fullState)}
+            unregisteredDrivers={unregisteredDrivers}
+            onQuickSaveDriver={onQuickSaveDriver}
+            onQuickSaveAllDrivers={onQuickSaveAllDrivers}
           />
 
           {/* Compact Department Summary from analizaRows (EXTERN, INTERN, COMUNITATE) */}

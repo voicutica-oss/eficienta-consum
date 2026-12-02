@@ -462,6 +462,15 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
             <FileText className="h-3.5 w-3.5 text-red-700" />
             <span>Export PDF</span>
           </button>
+          <button
+            type="button"
+            onClick={() => exportCamioaneToExcel(fleet, filteredPlates)}
+            disabled={filteredPlates.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-emerald-700" />
+            <span>Export Excel</span>
+          </button>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap">
             <Upload className="h-3.5 w-3.5 text-emerald-300" />
             <span>Importă Excel</span>

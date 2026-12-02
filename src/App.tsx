@@ -21,6 +21,7 @@ import {
   computeDriverMonthlyEvolution,
   computeMonthlyConsumptionTrend,
   computeMonthlyTruckBreakdown,
+  computeUnregisteredDriverSuggestions,
   computeValidationIssues,
   DEFAULT_DEPARTMENTS,
   DEFAULT_NORM_RULES,
@@ -544,6 +545,10 @@ export default function App() {
     () => computeAnalizaSummary(computedVolvo, monthFilteredState, settings.comunitateMinDays),
     [computedVolvo, monthFilteredState, settings.comunitateMinDays]
   );
+  const unregisteredDrivers = useMemo(
+    () => computeUnregisteredDriverSuggestions(activeState),
+    [activeState]
+  );
   const analiza2Pairs = useMemo(
     () =>
       activeTab === 'analiza2'
@@ -551,10 +556,20 @@ export default function App() {
             computedVolvo,
             analiza2DeptFilter,
             settings.minKmAnaliza2,
-            calcState.liquidatedDrivers
+            calcState.liquidatedDrivers,
+            calcState.dept,
+            calcState.excludedDrivers
           )
         : [],
-    [activeTab, computedVolvo, analiza2DeptFilter, settings.minKmAnaliza2, calcState.liquidatedDrivers]
+    [
+      activeTab,
+      computedVolvo,
+      analiza2DeptFilter,
+      settings.minKmAnaliza2,
+      calcState.liquidatedDrivers,
+      calcState.dept,
+      calcState.excludedDrivers,
+    ]
   );
   const handleExportBoth = useCallback(() => {
     const pairs =
@@ -564,7 +579,9 @@ export default function App() {
             computedVolvo,
             analiza2DeptFilter,
             settings.minKmAnaliza2,
-            calcState.liquidatedDrivers
+            calcState.liquidatedDrivers,
+            calcState.dept,
+            calcState.excludedDrivers
           );
     exportBothAnalysesToExcel(analizaRows, pairs);
   }, [
@@ -574,6 +591,8 @@ export default function App() {
     analiza2DeptFilter,
     settings.minKmAnaliza2,
     calcState.liquidatedDrivers,
+    calcState.dept,
+    calcState.excludedDrivers,
   ]);
 
   const handleExportCurrentPdf = useCallback(async () => {
@@ -1096,6 +1115,45 @@ export default function App() {
     [guardRealDataMutation, updateState]
   );
 
+  const handleQuickSaveDriver = useCallback(
+    (driverKey: string, department: string) => {
+      if (!guardRealDataMutation()) return;
+      const cleanKey = norm(driverKey);
+      const cleanDept = normalizeDeptName(department) || 'EXTERN';
+      if (!cleanKey) return;
+      updateState((prev) => ({
+        ...prev,
+        dept: { ...prev.dept, [cleanKey]: cleanDept },
+      }));
+      notify(`Șoferul „${cleanKey}” a fost salvat în ȘOFERI (${cleanDept}).`);
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
+  const handleQuickSaveAllDrivers = useCallback(
+    (items: Array<{ driverKey: string; department: string }>) => {
+      if (!guardRealDataMutation()) return;
+      if (items.length === 0) return;
+      let added = 0;
+      updateState((prev) => {
+        const nextDept = { ...prev.dept };
+        for (const item of items) {
+          const cleanKey = norm(item.driverKey);
+          const cleanDept = normalizeDeptName(item.department) || 'EXTERN';
+          if (cleanKey && !nextDept[cleanKey]) {
+            nextDept[cleanKey] = cleanDept;
+            added++;
+          }
+        }
+        return { ...prev, dept: nextDept };
+      });
+      if (added > 0) {
+        notify(`${added} șoferi au fost salvați în lista ȘOFERI.`);
+      }
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
   const handleToggleDriverLiquidated = useCallback(
     (driverKey: string, liquidated: boolean) => {
       if (!guardRealDataMutation()) return;
@@ -1502,6 +1560,9 @@ export default function App() {
                     onNavigate={setActiveTab}
                     onExportBoth={handleExportBoth}
                     departments={allDepartments}
+                    unregisteredDrivers={unregisteredDrivers}
+                    onQuickSaveDriver={handleQuickSaveDriver}
+                    onQuickSaveAllDrivers={handleQuickSaveAllDrivers}
                   />
                 )}
 
@@ -1519,7 +1580,9 @@ export default function App() {
                     rows={analizaRows}
                     volvoRows={computedVolvo}
                     fleet={activeState.fleet}
+                    dept={activeState.dept}
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    excludedDrivers={activeState.excludedDrivers || {}}
                     monthlyTrend={monthlyTrend}
                     availableMonths={availableMonths}
                     selectedMonth={selectedMonth}
@@ -1564,6 +1627,9 @@ export default function App() {
                       exportAnaliza2ToPdf(analiza2Pairs, analiza2DeptFilter, chartsEl)
                     }
                     onGoToImport={() => setActiveTab('import')}
+                    unregisteredDrivers={unregisteredDrivers}
+                    onQuickSaveDriver={handleQuickSaveDriver}
+                    onQuickSaveAllDrivers={handleQuickSaveAllDrivers}
                   />
                 )}
 
@@ -1655,6 +1721,9 @@ export default function App() {
                     onBatchExcludeLiquidatedDrivers={handleBatchExcludeLiquidatedDrivers}
                     onRenameDriver={handleRenameDriver}
                     onDeleteDriver={handleDeleteDriver}
+                    unregisteredDrivers={unregisteredDrivers}
+                    onQuickSaveDriver={handleQuickSaveDriver}
+                    onQuickSaveAllDrivers={handleQuickSaveAllDrivers}
                   />
                 )}
 

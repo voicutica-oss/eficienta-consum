@@ -1236,7 +1236,9 @@ export function buildAllFleetExcelFilesForDrive(
       computedVolvo,
       'EXTERN',
       settings.minKmAnaliza2,
-      realState.liquidatedDrivers
+      realState.liquidatedDrivers,
+      realState.dept,
+      realState.excludedDrivers
     );
     files.push({
       name: 'Consum_Flota_Analize.xlsx',
