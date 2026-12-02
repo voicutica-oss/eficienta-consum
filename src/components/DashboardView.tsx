@@ -74,8 +74,10 @@ interface DashboardViewProps {
   onExportBoth: () => void;
   departments: string[];
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string) => void;
-  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
+  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
+  onQuickSaveAllDrivers?: (
+    items: Array<{ driverKey: string; department: string; newName?: string }>
+  ) => void;
 }
 
 const TABLE_COLS = [

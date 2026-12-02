@@ -3,6 +3,7 @@ import { Calendar, Download, Eye, EyeOff, FileText, Search, Upload } from 'lucid
 import {
   Analiza2Pair,
   Analiza2RowItem,
+  DriverDeptMap,
   RowStatus,
   UnregisteredDriverSuggestion,
 } from '../types/fleet';
@@ -33,8 +34,11 @@ interface Analiza2RankingsViewProps {
   onExportPdf: (chartsContainer?: HTMLElement | null) => Promise<void> | void;
   onGoToImport: () => void;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string) => void;
-  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
+  registeredDeptMap?: DriverDeptMap;
+  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
+  onQuickSaveAllDrivers?: (
+    items: Array<{ driverKey: string; department: string; newName?: string }>
+  ) => void;
 }
 
 const COLUMNS = [
@@ -81,6 +85,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   onExportPdf,
   onGoToImport,
   unregisteredDrivers = [],
+  registeredDeptMap = {},
   onQuickSaveDriver,
   onQuickSaveAllDrivers,
 }) => {
@@ -435,6 +440,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
         <UnregisteredDriversSuggestionCard
           drivers={unregisteredDrivers}
           departments={departments}
+          registeredDeptMap={registeredDeptMap}
           onSaveDriver={onQuickSaveDriver}
           onSaveAllDrivers={onQuickSaveAllDrivers}
           contextLabel="top"

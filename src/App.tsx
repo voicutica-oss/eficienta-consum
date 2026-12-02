@@ -43,6 +43,7 @@ import {
   saveStorageState,
   SECURITY_SETTINGS_KEY,
   SETTINGS_STORAGE_KEY,
+  swap,
 } from './utils/fleetEngine';
 import {
   appendDashboardStatusTableToDoc,
@@ -1115,43 +1116,136 @@ export default function App() {
     [guardRealDataMutation, updateState]
   );
 
-  const handleQuickSaveDriver = useCallback(
-    (driverKey: string, department: string) => {
-      if (!guardRealDataMutation()) return;
-      const cleanKey = norm(driverKey);
-      const cleanDept = normalizeDeptName(department) || 'EXTERN';
-      if (!cleanKey) return;
-      updateState((prev) => ({
-        ...prev,
-        dept: { ...prev.dept, [cleanKey]: cleanDept },
-      }));
-      notify(`Șoferul „${cleanKey}” a fost salvat în ȘOFERI (${cleanDept}).`);
+  const applyQuickSaveDriversToState = useCallback(
+    (
+      prev: AppStorageState,
+      items: Array<{ driverKey: string; department: string; newName?: string }>
+    ) => {
+      const renameMap = new Map<string, string>();
+      const nextDept = { ...prev.dept };
+      let savedCount = 0;
+
+      for (const item of items) {
+        const oldKey = norm(item.driverKey);
+        const targetKey = norm(item.newName || item.driverKey);
+        const cleanDept = normalizeDeptName(item.department) || 'EXTERN';
+        if (!oldKey || !targetKey) continue;
+        if (oldKey !== targetKey) {
+          renameMap.set(oldKey, targetKey);
+        }
+        nextDept[targetKey] = cleanDept;
+        savedCount++;
+      }
+
+      if (renameMap.size === 0) {
+        return {
+          nextState: { ...prev, dept: nextDept },
+          savedCount,
+          updatedTripsCount: 0,
+        };
+      }
+
+      const toVolvoRawName = (normalizedName: string): string => {
+        const parts = normalizedName.trim().split(/\s+/).filter(Boolean);
+        if (parts.length <= 1) return normalizedName.trim();
+        const [firstToken, ...restTokens] = parts;
+        return `${restTokens.join(' ')} ${firstToken}`;
+      };
+
+      let updatedTripsCount = 0;
+      const nextGits = prev.gits.map((g) => {
+        const bKey = norm(g.b);
+        const cKey = norm(g.c);
+        const newB = bKey ? renameMap.get(bKey) : undefined;
+        const newC = cKey ? renameMap.get(cKey) : undefined;
+        if (!newB && !newC) return g;
+        updatedTripsCount++;
+        return {
+          ...g,
+          b: newB || g.b,
+          c: newC || g.c,
+        };
+      });
+
+      let volvoChanged = false;
+      const nextVolvo = prev.volvo.map((r) => {
+        const vKey = norm(swap(r.b));
+        const newV = vKey ? renameMap.get(vKey) : undefined;
+        if (!newV) return r;
+        volvoChanged = true;
+        return {
+          ...r,
+          b: toVolvoRawName(newV),
+        };
+      });
+
+      return {
+        nextState: {
+          ...prev,
+          dept: nextDept,
+          gits: updatedTripsCount > 0 ? nextGits : prev.gits,
+          volvo: volvoChanged ? nextVolvo : prev.volvo,
+        },
+        savedCount,
+        updatedTripsCount,
+      };
     },
-    [guardRealDataMutation, updateState, notify]
+    []
+  );
+
+  const handleQuickSaveDriver = useCallback(
+    (driverKey: string, department: string, newName?: string) => {
+      if (!guardRealDataMutation()) return;
+      const oldKey = norm(driverKey);
+      const targetKey = norm(newName || driverKey);
+      const cleanDept = normalizeDeptName(department) || 'EXTERN';
+      if (!oldKey || !targetKey) return;
+
+      let updatedTripsCount = 0;
+      updateState((prev) => {
+        const res = applyQuickSaveDriversToState(prev, [
+          { driverKey: oldKey, department: cleanDept, newName },
+        ]);
+        updatedTripsCount = res.updatedTripsCount;
+        return res.nextState;
+      });
+
+      if (oldKey !== targetKey) {
+        notify(
+          `„${oldKey}” → „${targetKey}” (${cleanDept}) salvat în ȘOFERI${
+            updatedTripsCount > 0 ? ` și actualizat pe ${updatedTripsCount} curse GITS` : ''
+          }.`
+        );
+      } else {
+        notify(`Șoferul „${targetKey}” a fost salvat în ȘOFERI (${cleanDept}).`);
+      }
+    },
+    [guardRealDataMutation, updateState, applyQuickSaveDriversToState, notify]
   );
 
   const handleQuickSaveAllDrivers = useCallback(
-    (items: Array<{ driverKey: string; department: string }>) => {
+    (items: Array<{ driverKey: string; department: string; newName?: string }>) => {
       if (!guardRealDataMutation()) return;
       if (items.length === 0) return;
-      let added = 0;
+
+      let savedCount = 0;
+      let updatedTripsCount = 0;
       updateState((prev) => {
-        const nextDept = { ...prev.dept };
-        for (const item of items) {
-          const cleanKey = norm(item.driverKey);
-          const cleanDept = normalizeDeptName(item.department) || 'EXTERN';
-          if (cleanKey && !nextDept[cleanKey]) {
-            nextDept[cleanKey] = cleanDept;
-            added++;
-          }
-        }
-        return { ...prev, dept: nextDept };
+        const res = applyQuickSaveDriversToState(prev, items);
+        savedCount = res.savedCount;
+        updatedTripsCount = res.updatedTripsCount;
+        return res.nextState;
       });
-      if (added > 0) {
-        notify(`${added} șoferi au fost salvați în lista ȘOFERI.`);
+
+      if (savedCount > 0) {
+        notify(
+          `${savedCount} șoferi salvați în lista ȘOFERI${
+            updatedTripsCount > 0 ? ` (${updatedTripsCount} curse GITS actualizate)` : ''
+          }.`
+        );
       }
     },
-    [guardRealDataMutation, updateState, notify]
+    [guardRealDataMutation, updateState, applyQuickSaveDriversToState, notify]
   );
 
   const handleToggleDriverLiquidated = useCallback(
@@ -1628,6 +1722,7 @@ export default function App() {
                     }
                     onGoToImport={() => setActiveTab('import')}
                     unregisteredDrivers={unregisteredDrivers}
+                    registeredDeptMap={activeState.dept}
                     onQuickSaveDriver={handleQuickSaveDriver}
                     onQuickSaveAllDrivers={handleQuickSaveAllDrivers}
                   />

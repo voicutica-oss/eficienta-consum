@@ -53,8 +53,10 @@ interface SoferiViewProps {
   onRenameDriver: (oldKey: string, newKey: string) => void;
   onDeleteDriver: (driverKey: string) => void;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string) => void;
-  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
+  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
+  onQuickSaveAllDrivers?: (
+    items: Array<{ driverKey: string; department: string; newName?: string }>
+  ) => void;
 }
 
 const COLS = [
@@ -325,6 +327,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
         <UnregisteredDriversSuggestionCard
           drivers={unregisteredDrivers}
           departments={departments}
+          registeredDeptMap={dept}
           onSaveDriver={onQuickSaveDriver}
           onSaveAllDrivers={onQuickSaveAllDrivers}
           contextLabel="soferi"

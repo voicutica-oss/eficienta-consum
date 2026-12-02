@@ -19,8 +19,10 @@ interface AnnualTopDriversSectionProps {
   settings: AnalysisSettings;
   departments: string[];
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
-  onQuickSaveDriver?: (driverKey: string, department: string) => void;
-  onQuickSaveAllDrivers?: (items: Array<{ driverKey: string; department: string }>) => void;
+  onQuickSaveDriver?: (driverKey: string, department: string, newName?: string) => void;
+  onQuickSaveAllDrivers?: (
+    items: Array<{ driverKey: string; department: string; newName?: string }>
+  ) => void;
 }
 
 const MEDAL_CONFIG: Record<
@@ -277,6 +279,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           <UnregisteredDriversSuggestionCard
             drivers={unregisteredDrivers}
             departments={departments}
+            registeredDeptMap={state.dept}
             contextLabel="top"
             onSaveDriver={onQuickSaveDriver}
             onSaveAllDrivers={onQuickSaveAllDrivers}
