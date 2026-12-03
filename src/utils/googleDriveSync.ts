@@ -1,9 +1,11 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -326,6 +328,19 @@ export function initDriveAuth(
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ): () => void {
+  void getRedirectResult(auth)
+    .then((result) => {
+      if (!result) return;
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken && result.user) {
+        cachedAccessToken = credential.accessToken;
+        onAuthSuccess?.(result.user, cachedAccessToken);
+      }
+    })
+    .catch(() => {
+      // Ignore stale redirect errors on startup
+    });
+
   return onAuthStateChanged(auth, (user: User | null) => {
     if (user) {
       if (cachedAccessToken) {
@@ -364,25 +379,7 @@ export async function googleDriveSignIn(
       ...(cleanHint && isValidEmail(cleanHint) ? { login_hint: cleanHint } : {}),
     });
 
-    // In Android native APKs, popup auth often fails with disallowed_useragent. Fallback or use signInWithPopup.
-    let result;
-    try {
-      result = await signInWithPopup(auth, provider);
-    } catch (popupErr) {
-      if (Capacitor.isNativePlatform()) {
-        const { signInWithRedirect, getRedirectResult } = await import('firebase/auth');
-        await signInWithRedirect(auth, provider);
-        const redirRes = await getRedirectResult(auth);
-        if (redirRes) {
-          result = redirRes;
-        } else {
-          throw popupErr;
-        }
-      } else {
-        throw popupErr;
-      }
-    }
-
+    const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Nu s-a putut obține permisiunea Google Drive.');
@@ -395,27 +392,13 @@ export async function googleDriveSignIn(
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       throw new Error('Autentificarea Google a fost anulată.');
     }
-    if (
-      code === 'auth/popup-blocked' ||
-      code === 'auth/web-storage-unsupported' ||
-      msg.toLowerCase().includes('invalid')
-    ) {
-      try {
-        const provider = new GoogleAuthProvider();
-        for (const scope of SCOPES) {
-          provider.addScope(scope);
-        }
-        const result = await signInWithPopup(auth, provider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        if (credential?.accessToken) {
-          cachedAccessToken = credential.accessToken;
-          return { user: result.user, accessToken: cachedAccessToken };
-        }
-      } catch {
-        // ignore fallback failure
-      }
+    if (code === 'auth/unauthorized-domain') {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'domeniul curent';
       throw new Error(
-        'Pe unele telefoane ferestrele pop-up Google sunt blocate. Folosește butonul „Descarcă Backup Criptat” din Securitate & 2FA sau deschide aplicația în browser.'
+        `Domeniul „${host}” nu este autorizat pentru Google Login (Firebase Auth · proiect ${firebaseConfig.projectId}). Adaugă „${host}” în Firebase Console → Authentication → Settings → Authorized domains sau deschide link-ul de dezvoltare / aplicația .exe.`
       );
     }
     if (
@@ -423,7 +406,28 @@ export async function googleDriveSignIn(
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
       throw new Error(
-        'Conectarea Google Drive necesită browserul web (Chrome / Safari) pe telefon.'
+        'Google blochează autentificarea în WebView-ul APK Android (disallowed_useragent). Pe telefon folosește aplicația deschisă în browserul Chrome („Instalează aplicația”), unde conectarea Google Drive & Sheets funcționează direct.'
+      );
+    }
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/web-storage-unsupported' ||
+      msg.toLowerCase().includes('invalid')
+    ) {
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const provider = new GoogleAuthProvider();
+          for (const scope of SCOPES) {
+            provider.addScope(scope);
+          }
+          await signInWithRedirect(auth, provider);
+          throw new Error('Se redirecționează către Google...');
+        } catch {
+          // fall through to clear error below
+        }
+      }
+      throw new Error(
+        'Fereastra pop-up Google a fost blocată. Permite pop-up-urile pentru acest site sau deschide aplicația în browser (Chrome / Edge).'
       );
     }
     throw new Error(msg || 'Nu s-a putut realiza conectarea la Google Drive.');

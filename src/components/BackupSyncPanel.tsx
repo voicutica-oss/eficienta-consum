@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Cloud,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   Search,
   Table2,
+  X,
 } from 'lucide-react';
 import { AnalysisSettings, AppStorageState, PendingImportTarget } from '../types/fleet';
 import {
@@ -207,6 +209,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   const [driveSheetsList, setDriveSheetsList] = useState<ExistingDriveBackupInfo[]>([]);
   const [showAppsScript, setShowAppsScript] = useState<boolean>(false);
   const [scriptCopied, setScriptCopied] = useState<boolean>(false);
+  const [driveAuthError, setDriveAuthError] = useState<string | null>(null);
 
   const handleGoogleSheetInputChange = (val: string) => {
     setGoogleSheetInput(val);
@@ -489,6 +492,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         if (!mounted) return;
         setDriveUser(user);
         setNeedsDriveAuth(false);
+        setDriveAuthError(null);
       },
       () => {
         if (!mounted) return;
@@ -524,6 +528,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     }
     try {
       setBusy('drive_auth');
+      setDriveAuthError(null);
       const res = await googleDriveSignIn(cleanEmail || undefined);
       setDriveUser(res.user);
       setNeedsDriveAuth(false);
@@ -532,7 +537,9 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       }
       onNotify(`Conectat la Google Drive cu contul ${res.user.email || 'Google'}.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Eroare la conectarea cu Google Drive.');
+      const msg = err instanceof Error ? err.message : 'Eroare la conectarea cu Google Drive.';
+      setDriveAuthError(msg);
+      onNotify(msg);
     } finally {
       setBusy(null);
     }
@@ -544,6 +551,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       await googleDriveLogout();
       setDriveUser(null);
       setNeedsDriveAuth(true);
+      setDriveAuthError(null);
       onNotify('Contul Google Drive a fost deconectat.');
     } finally {
       setBusy(null);
@@ -1051,59 +1059,14 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           )}
         </div>
         <p className="text-[11px] text-slate-500">
-          {pcSupported
-            ? 'Creează automat un folder ConsumFlota_Date pe calculator unde aplicația salvează criptat datele reale.'
-            : nativeMobile
-              ? 'Salvează backup-ul criptat în folderul Documente/ConsumFlota_Date sau alege orice folder/fișier de pe telefon.'
+          {nativeMobile
+            ? 'Salvează backup-ul criptat în folderul Documente/ConsumFlota_Date sau alege orice folder/fișier de pe telefon.'
+            : pcSupported
+              ? 'Creează automat un folder ConsumFlota_Date pe calculator unde aplicația salvează criptat datele reale.'
               : 'În browserul de pe telefon, fișierul backup (.cfbackup.json) se salvează în folderul Descărcări (Downloads) al telefonului.'}
         </p>
 
-        {pcSupported ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void handlePickPcFolder()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>{pcFolderHandle ? 'Schimbă Folder PC' : 'Alege / Creează Folder pe PC'}</span>
-            </button>
-            {pcFolderHandle && (
-              <>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void handleSaveToPcFolder()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <HardDriveUpload className="h-3 w-3" />
-                  <span>Salvează în Folder PC</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => setConfirmAction({ kind: 'pc_restore' })}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <HardDriveDownload className="h-3 w-3" />
-                  <span>Încarcă din Folder PC</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void disconnectPcFolder();
-                    onPcFolderHandleChange(null);
-                    onNotify('Folderul PC a fost deconectat.');
-                  }}
-                  className="ml-auto text-[11px] font-medium text-slate-500 hover:text-slate-800"
-                >
-                  Deconectează
-                </button>
-              </>
-            )}
-          </div>
-        ) : nativeMobile ? (
+        {nativeMobile ? (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -1166,6 +1129,51 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
               >
                 Deconectează
               </button>
+            )}
+          </div>
+        ) : pcSupported ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handlePickPcFolder()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span>{pcFolderHandle ? 'Schimbă Folder PC' : 'Alege / Creează Folder pe PC'}</span>
+            </button>
+            {pcFolderHandle && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void handleSaveToPcFolder()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <HardDriveUpload className="h-3 w-3" />
+                  <span>Salvează în Folder PC</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmAction({ kind: 'pc_restore' })}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <HardDriveDownload className="h-3 w-3" />
+                  <span>Încarcă din Folder PC</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void disconnectPcFolder();
+                    onPcFolderHandleChange(null);
+                    onNotify('Folderul PC a fost deconectat.');
+                  }}
+                  className="ml-auto text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                >
+                  Deconectează
+                </button>
+              </>
             )}
           </div>
         ) : (
@@ -1308,12 +1316,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             />
           </label>
 
-          <label className="block space-y-1">
-            <span className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700">
-              <span className="flex items-center gap-1.5">
+          <div className="block space-y-1">
+            <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700">
+              <label htmlFor="drive-folder-input" className="flex items-center gap-1.5">
                 <FolderOpen className="h-3 w-3 text-slate-500" />
                 <span>Link sau ID Folder Drive</span>
-              </span>
+              </label>
               <a
                 href={resolvedFolderUrl}
                 target="_blank"
@@ -1323,15 +1331,16 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
                 <span>Deschide folder</span>
                 <ExternalLink className="h-2.5 w-2.5" />
               </a>
-            </span>
+            </div>
             <input
+              id="drive-folder-input"
               type="text"
               value={driveFolderInput}
               onChange={(e) => handleDriveFolderChange(e.target.value)}
               placeholder="https://drive.google.com/drive/folders/..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
             />
-          </label>
+          </div>
         </div>
 
         {willShareDifferentEmail && !needsDriveAuth && (
@@ -1423,6 +1432,23 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             </>
           )}
         </div>
+
+        {driveAuthError && (
+          <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-relaxed text-rose-900">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" />
+              <span>{driveAuthError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDriveAuthError(null)}
+              aria-label="Închide mesajul"
+              className="shrink-0 rounded p-0.5 text-rose-700 hover:bg-rose-100"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 4. Live Google Sheets Sync (CONSUM NOU) & Auto-Extending Formula/Pivot Script */}
@@ -1547,25 +1573,43 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         )}
 
         {needsDriveAuth ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void handleDriveLogin()}
-              className="gsi-material-button"
-            >
-              <div className="gsi-material-button-content-wrapper">
-                <div className="gsi-material-button-icon">
-                  <GoogleLogoSvg />
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void handleDriveLogin()}
+                className="gsi-material-button"
+              >
+                <div className="gsi-material-button-content-wrapper">
+                  <div className="gsi-material-button-icon">
+                    <GoogleLogoSvg />
+                  </div>
+                  <span className="gsi-material-button-contents">
+                    {busy === 'drive_auth' ? 'Se conectează...' : 'Sign in with Google'}
+                  </span>
                 </div>
-                <span className="gsi-material-button-contents">
-                  {busy === 'drive_auth' ? 'Se conectează...' : 'Sign in with Google'}
-                </span>
+              </button>
+              <span className="text-[11px] text-slate-500">
+                Autentifică-te cu Google pentru sincronizare directă în Google Sheets.
+              </span>
+            </div>
+            {driveAuthError && (
+              <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-relaxed text-rose-900">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" />
+                  <span>{driveAuthError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDriveAuthError(null)}
+                  aria-label="Închide mesajul"
+                  className="shrink-0 rounded p-0.5 text-rose-700 hover:bg-rose-100"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </div>
-            </button>
-            <span className="text-[11px] text-slate-500">
-              Autentifică-te cu Google pentru sincronizare directă în Google Sheets.
-            </span>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

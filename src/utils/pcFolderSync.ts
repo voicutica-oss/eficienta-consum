@@ -29,7 +29,11 @@ interface PermissionCapableHandle extends FileSystemDirectoryHandle {
 }
 
 export function isPcFolderApiSupported(): boolean {
-  return typeof window !== 'undefined' && typeof (window as DirPickerWindow).showDirectoryPicker === 'function';
+  if (typeof window === 'undefined') return false;
+  if (Capacitor.isNativePlatform()) return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return false;
+  return typeof (window as DirPickerWindow).showDirectoryPicker === 'function';
 }
 
 export function isNativeMobileFolderSupported(): boolean {
