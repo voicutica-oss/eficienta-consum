@@ -545,9 +545,12 @@ function compWithIndex(
     sc = Math.max(0, p - m);
   }
 
+  const normTruckDept = normalizeDeptName(fl.d);
+  const normDriverDept = normalizeDeptName(state.dept[a]);
+
   return {
-    z: fl.d || '',
-    at: state.dept[a] || '',
+    z: normTruckDept,
+    at: normDriverDept,
     W: r.l != null ? r.l - (T || 0) * tonnageCoeff : null,
     name: swap(r.b),
     pl,
@@ -558,7 +561,7 @@ function compWithIndex(
     ton,
     V,
     an: fl.y,
-    dep: state.dept[a] || fl.d || '—',
+    dep: normDriverDept || normTruckDept || '—',
     Rr,
     Sx,
     T,
@@ -1072,18 +1075,23 @@ export function computeDriverMonthlyEvolution(
         : null;
 
     // Resolve driver department: prefer explicit state.dept, else dominant trip dept
-    const explicitDept = state.dept[driverKey];
+    const explicitDept = normalizeDeptName(state.dept[driverKey]);
     let resolvedDept = explicitDept || '';
     const dw = driverDeptWeights.get(driverKey) || {};
-    if (!resolvedDept || resolvedDept === 'EXTERN') {
+    if (!resolvedDept || resolvedDept === 'EXTERN' || isNonOperationalDept(resolvedDept)) {
       const dom = Object.entries(dw).sort((a, b) => b[1] - a[1])[0]?.[0];
       if (dom) resolvedDept = dom;
+    }
+    const deptsSet = new Set<string>(Object.keys(dw));
+    if (resolvedDept && !isNonOperationalDept(resolvedDept)) {
+      deptsSet.add(resolvedDept);
     }
 
     drivers.push({
       driverKey,
       displayName: displayNames.get(driverKey) || driverKey,
       dept: resolvedDept || 'EXTERN',
+      deptsInvolved: Array.from(deptsSet),
       isLiquidated: Boolean(state.liquidatedDrivers?.[driverKey]),
       activeMonthsCount,
       totalTrips,
@@ -1403,7 +1411,9 @@ export function computeAnnualTop3Drivers(
     overLimitThreshold?: number;
   }
 ): AnnualTopDriversResult {
-  const deptFilter = options?.deptFilter || 'ALL';
+  const deptFilter = options?.deptFilter
+    ? normalizeDeptName(options.deptFilter) || 'ALL'
+    : 'ALL';
   const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
   const minKmScor = options?.minKmScor ?? DEFAULT_SETTINGS.minKmScor;
   const comunitateMinDays =
@@ -1457,6 +1467,9 @@ export function computeAnnualTop3Drivers(
     if (!state.dept[dKey]) continue;
     if (state.liquidatedDrivers?.[dKey] || state.excludedDrivers?.[dKey]) continue;
 
+    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+    if (deptFilter !== 'ALL' && tripDept !== deptFilter) continue;
+
     yearMonthsSet.add(mk);
 
     let acc = accMap.get(dKey);
@@ -1490,7 +1503,6 @@ export function computeAnnualTop3Drivers(
       acc.truckKm[pl] = (acc.truckKm[pl] || 0) + w;
     }
 
-    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
     acc.deptWeights[tripDept] = (acc.deptWeights[tripDept] || 0) + w;
 
     let mb = acc.months.get(mk);
@@ -1553,6 +1565,11 @@ export function computeAnnualTop3Drivers(
       ) {
         continue;
       }
+      const driverAcc = accMap.get(dKey);
+      if (!driverAcc) continue;
+      if (deptFilter !== 'ALL' && pl && !driverAcc.truckKm[pl]) {
+        continue;
+      }
       const dKm = row.r.d ?? 0;
       if (dKm <= 0) continue;
 
@@ -1608,11 +1625,11 @@ export function computeAnnualTop3Drivers(
     activeMonths: number;
     monthsWithinNorm: number;
     evalMonthsCount: number;
-    avgGolGits: number;
+    avgGolGits: number | null;
     avgPlinGits: number | null;
-    avgNormat: number;
-    diffFromNorm: number;
-    litersSaved: number;
+    avgNormat: number | null;
+    diffFromNorm: number | null;
+    litersSaved: number | null;
     avgTon: number | null;
     volvoScore: number | null;
     volvoGol: number | null;
@@ -1630,15 +1647,23 @@ export function computeAnnualTop3Drivers(
     const domTripDept =
       Object.entries(acc.deptWeights).sort((a, b) => b[1] - a[1])[0]?.[0] || 'EXTERN';
     const resolvedDept =
-      explicit && !isNonOperationalDept(explicit) && explicit !== 'EXTERN'
-        ? normalizeDeptName(explicit)
-        : domTripDept;
+      deptFilter !== 'ALL'
+        ? deptFilter
+        : explicit && !isNonOperationalDept(explicit) && normalizeDeptName(explicit) !== 'EXTERN'
+          ? normalizeDeptName(explicit)
+          : domTripDept;
 
-    if (deptFilter !== 'ALL' && resolvedDept !== deptFilter) continue;
-    if (acc.golDen <= 0 || acc.normDen <= 0) continue;
+    const vt = volvoByDriver.get(acc.driverKey);
+    const volvoScore = vt && vt.scoreDen > 0 ? vt.scoreNum / vt.scoreDen : null;
+    const volvoGol = vt && vt.golDen > 0 ? vt.golNum / vt.golDen : null;
+    const ecoPct = vt && vt.ecoDen > 0 ? vt.ecoNum / vt.ecoDen : null;
+    const cruisePct = vt && vt.cruiseDen > 0 ? vt.cruiseNum / vt.cruiseDen : null;
+    const idleRate = vt && vt.idleDen > 0 ? vt.idleNum / vt.idleDen : null;
 
-    const avgGolGits = acc.golNum / acc.golDen;
-    const avgNormat = acc.normNum / acc.normDen;
+    if (acc.golDen <= 0 && volvoGol == null) continue;
+
+    const avgGolGits = acc.golDen > 0 ? acc.golNum / acc.golDen : null;
+    const avgNormat = acc.normDen > 0 ? acc.normNum / acc.normDen : null;
     const avgPlinGits = acc.plinDen > 0 ? acc.plinNum / acc.plinDen : null;
     const avgTon = acc.tonDen > 0 ? acc.tonNum / acc.tonDen : null;
 
@@ -1649,52 +1674,54 @@ export function computeAnnualTop3Drivers(
 
     const sortedMonthKeys = Array.from(acc.months.keys()).sort();
     const monthlyDiffs: number[] = [];
+    const monthlyGols: number[] = [];
     let monthsWithinNorm = 0;
     let evalMonthsCount = 0;
 
     for (const mk of sortedMonthKeys) {
       const mb = acc.months.get(mk)!;
-      if (mb.golDen > 0 && mb.normDen > 0) {
+      if (mb.golDen > 0) {
         const mGol = mb.golNum / mb.golDen;
-        const mNorm = mb.normNum / mb.normDen;
-        const mDiff = mGol - mNorm;
-        monthlyDiffs.push(mDiff);
-        evalMonthsCount++;
-        if (mDiff <= overLimitThreshold * 0.5) {
-          monthsWithinNorm++;
+        monthlyGols.push(mGol);
+        if (mb.normDen > 0) {
+          const mNorm = mb.normNum / mb.normDen;
+          const mDiff = mGol - mNorm;
+          monthlyDiffs.push(mDiff);
+          evalMonthsCount++;
+          if (mDiff <= overLimitThreshold * 0.5) {
+            monthsWithinNorm++;
+          }
         }
       }
     }
 
+    const spreadSeries = monthlyDiffs.length >= 2 ? monthlyDiffs : monthlyGols;
     let consistencyStdDev: number | null = null;
-    if (monthlyDiffs.length >= 2) {
-      const mean = monthlyDiffs.reduce((s, x) => s + x, 0) / monthlyDiffs.length;
+    if (spreadSeries.length >= 2) {
+      const mean = spreadSeries.reduce((s, x) => s + x, 0) / spreadSeries.length;
       const variance =
-        monthlyDiffs.reduce((s, x) => s + (x - mean) * (x - mean), 0) /
-        monthlyDiffs.length;
+        spreadSeries.reduce((s, x) => s + (x - mean) * (x - mean), 0) /
+        spreadSeries.length;
       consistencyStdDev = Math.sqrt(variance);
     }
 
     let trendSlope: number | null = null;
-    if (monthlyDiffs.length >= 2) {
-      const half = Math.max(1, Math.floor(monthlyDiffs.length / 2));
+    if (spreadSeries.length >= 2) {
+      const half = Math.max(1, Math.floor(spreadSeries.length / 2));
       const firstHalf =
-        monthlyDiffs.slice(0, half).reduce((s, x) => s + x, 0) / half;
-      const secondArr = monthlyDiffs.slice(monthlyDiffs.length - half);
+        spreadSeries.slice(0, half).reduce((s, x) => s + x, 0) / half;
+      const secondArr = spreadSeries.slice(spreadSeries.length - half);
       const secondHalf =
         secondArr.reduce((s, x) => s + x, 0) / secondArr.length;
       trendSlope = secondHalf - firstHalf;
     }
 
-    const vt = volvoByDriver.get(acc.driverKey);
-    const volvoScore = vt && vt.scoreDen > 0 ? vt.scoreNum / vt.scoreDen : null;
-    const volvoGol = vt && vt.golDen > 0 ? vt.golNum / vt.golDen : null;
-    const ecoPct = vt && vt.ecoDen > 0 ? vt.ecoNum / vt.ecoDen : null;
-    const cruisePct = vt && vt.cruiseDen > 0 ? vt.cruiseNum / vt.cruiseDen : null;
-    const idleRate = vt && vt.idleDen > 0 ? vt.idleNum / vt.idleDen : null;
-
-    const diffFromNorm = avgGolGits - avgNormat;
-    const litersSaved = -(diffFromNorm * acc.golDen) / 100;
+    const diffFromNorm =
+      avgGolGits != null && avgNormat != null ? avgGolGits - avgNormat : null;
+    const litersSaved =
+      diffFromNorm != null && acc.golDen > 0
+        ? -(diffFromNorm * acc.golDen) / 100
+        : null;
 
     candidatesAllDept.push({
       acc,
@@ -1750,6 +1777,10 @@ export function computeAnnualTop3Drivers(
     minKmThreshold = Math.max(1000, Math.round((medianKm * 0.45) / 500) * 500);
     eligible = monthQualified.filter((c) => c.acc.totalKm >= minKmThreshold);
   }
+  if (eligible.length < Math.min(3, monthQualified.length)) {
+    minKmThreshold = 0;
+    eligible = [...monthQualified];
+  }
   if (eligible.length === 0) {
     minKmThreshold = 0;
     eligible = [...candidatesAllDept];
@@ -1757,100 +1788,126 @@ export function computeAnnualTop3Drivers(
 
   const clamp = (v: number, min = 0, max = 100) => Math.max(min, Math.min(max, v));
   const maxKm = Math.max(...eligible.map((c) => c.acc.totalKm), 1);
-  const maxSaved = Math.max(...eligible.map((c) => Math.max(0, c.litersSaved)), 1);
+  const maxSaved = Math.max(...eligible.map((c) => Math.max(0, c.litersSaved ?? 0)), 1);
   const tonVals = eligible
     .map((c) => c.avgTon)
     .filter((t): t is number => t != null && t > 0)
     .sort((a, b) => a - b);
   const medianTon = tonVals.length > 0 ? tonVals[Math.floor(tonVals.length / 2)] : null;
+  const poolGols = eligible
+    .map((c) => c.avgGolGits ?? c.volvoGol)
+    .filter((v): v is number => v != null && v > 0)
+    .sort((a, b) => a - b);
+  const medianPoolGol =
+    poolGols.length > 0 ? poolGols[Math.floor(poolGols.length / 2)] : 25;
   const hasAnyVolvo = eligible.some((c) => c.volvoScore != null || c.ecoPct != null);
 
-  const scored: { candidate: Candidate; rigorousIndex: number; breakdown: AnnualTopDriverItem['breakdown'] }[] =
-    eligible.map((c) => {
-      // Pillar 1: Fuel efficiency vs truck Normat (GITS + Volvo Gol blend when available)
+  const scored: {
+    candidate: Candidate;
+    rigorousIndex: number;
+    breakdown: AnnualTopDriverItem['breakdown'];
+  }[] = eligible.map((c) => {
+    // Pillar 1: Fuel efficiency vs truck Normat (or vs peer department median if Normat missing)
+    let normScore: number;
+    if (c.diffFromNorm != null) {
       const effectiveDiff =
-        c.volvoGol != null
+        c.volvoGol != null && c.avgNormat != null
           ? 0.8 * c.diffFromNorm + 0.2 * (c.volvoGol - c.avgNormat)
           : c.diffFromNorm;
-      let normScore: number;
       if (effectiveDiff <= -3.0) normScore = 100;
       else if (effectiveDiff <= 0) normScore = 64 + (-effectiveDiff / 3.0) * 36;
       else if (effectiveDiff <= 3.0) normScore = 64 - (effectiveDiff / 3.0) * 58;
       else normScore = 5;
-      normScore = clamp(normScore);
+    } else {
+      const cons = c.avgGolGits ?? c.volvoGol ?? medianPoolGol;
+      const relDiff = cons - medianPoolGol;
+      if (relDiff <= -3.0) normScore = 96;
+      else if (relDiff <= 0) normScore = 68 + (-relDiff / 3.0) * 28;
+      else if (relDiff <= 4.0) normScore = 68 - (relDiff / 4.0) * 55;
+      else normScore = 10;
+    }
+    normScore = clamp(normScore);
 
-      // Pillar 2: Annual KM volume + real liters saved + tonnage compensation
+    // Pillar 2: Annual KM volume + real liters saved + tonnage compensation
+    let volumeScore: number;
+    const tonAdj =
+      medianTon != null && c.avgTon != null && (c.diffFromNorm ?? 0) <= 0
+        ? clamp((c.avgTon - medianTon) * 2.5, -3, 5)
+        : 0;
+    if (c.litersSaved != null) {
       const kmPart = (c.acc.totalKm / maxKm) * 45;
       const savedPart =
         c.litersSaved >= 0
           ? (c.litersSaved / maxSaved) * 50
           : clamp(10 + (c.litersSaved / maxSaved) * 20, 0, 10);
-      const tonAdj =
-        medianTon != null && c.avgTon != null && c.diffFromNorm <= 0
-          ? clamp((c.avgTon - medianTon) * 2.5, -3, 5)
-          : 0;
-      const volumeScore = clamp(kmPart + savedPart + tonAdj);
+      volumeScore = clamp(kmPart + savedPart + tonAdj);
+    } else {
+      const kmPart = (c.acc.totalKm / maxKm) * 85;
+      volumeScore = clamp(kmPart + 5 + tonAdj);
+    }
 
-      // Pillar 3: Month-to-month consistency & active month coverage
-      const coverage = c.activeMonths / Math.max(1, totalYearMonths);
-      const withinRatio =
-        c.evalMonthsCount > 0 ? c.monthsWithinNorm / c.evalMonthsCount : 0;
-      const stability =
-        c.consistencyStdDev != null ? clamp(100 - c.consistencyStdDev * 24) : 65;
-      const consistencyScore = clamp(
-        coverage * 30 + withinRatio * 42 + stability * 0.28
+    // Pillar 3: Month-to-month consistency & active month coverage
+    const coverage = c.activeMonths / Math.max(1, totalYearMonths);
+    const withinRatio =
+      c.evalMonthsCount > 0 ? c.monthsWithinNorm / c.evalMonthsCount : 0.65;
+    const stability =
+      c.consistencyStdDev != null ? clamp(100 - c.consistencyStdDev * 24) : 65;
+    const consistencyScore = clamp(
+      coverage * 30 + withinRatio * 42 + stability * 0.28
+    );
+
+    // Pillar 4: Volvo Connect telemetry (when matched)
+    let telemetryScore: number | null = null;
+    if (c.volvoScore != null || c.ecoPct != null || c.cruisePct != null) {
+      const scNorm = c.volvoScore != null ? clamp((c.volvoScore / 145) * 100) : 60;
+      const ecoNorm = c.ecoPct != null ? clamp(c.ecoPct) : 60;
+      const cruiseNorm = c.cruisePct != null ? clamp(c.cruisePct) : 60;
+      const idleNorm =
+        c.idleRate != null ? clamp(100 - Math.max(0, c.idleRate - 6) * 3.5) : 70;
+      telemetryScore = clamp(
+        scNorm * 0.5 + ecoNorm * 0.2 + cruiseNorm * 0.15 + idleNorm * 0.15
       );
+    }
 
-      // Pillar 4: Volvo Connect telemetry (when matched)
-      let telemetryScore: number | null = null;
-      if (c.volvoScore != null || c.ecoPct != null || c.cruisePct != null) {
-        const scNorm = c.volvoScore != null ? clamp((c.volvoScore / 145) * 100) : 60;
-        const ecoNorm = c.ecoPct != null ? clamp(c.ecoPct) : 60;
-        const cruiseNorm = c.cruisePct != null ? clamp(c.cruisePct) : 60;
-        const idleNorm =
-          c.idleRate != null ? clamp(100 - Math.max(0, c.idleRate - 6) * 3.5) : 70;
-        telemetryScore = clamp(
-          scNorm * 0.5 + ecoNorm * 0.2 + cruiseNorm * 0.15 + idleNorm * 0.15
-        );
-      }
+    // Pillar 5: Annual trend (improvement over the year + staying below normat)
+    const slopePart =
+      c.trendSlope != null ? clamp(68 - c.trendSlope * 14) : 65;
+    const trendScore = clamp(
+      c.diffFromNorm != null && c.diffFromNorm < 0
+        ? slopePart * 0.75 + 25
+        : slopePart * 0.85
+    );
 
-      // Pillar 5: Annual trend (improvement over the year + staying below normat)
-      const slopePart =
-        c.trendSlope != null ? clamp(68 - c.trendSlope * 14) : 65;
-      const trendScore = clamp(
-        c.diffFromNorm < 0 ? slopePart * 0.75 + 25 : slopePart * 0.85
-      );
+    const rigorousIndex =
+      telemetryScore != null
+        ? normScore * 0.4 +
+          volumeScore * 0.2 +
+          consistencyScore * 0.15 +
+          telemetryScore * 0.15 +
+          trendScore * 0.1
+        : normScore * 0.46 +
+          volumeScore * 0.24 +
+          consistencyScore * 0.18 +
+          trendScore * 0.12;
 
-      const rigorousIndex =
-        telemetryScore != null
-          ? normScore * 0.4 +
-            volumeScore * 0.2 +
-            consistencyScore * 0.15 +
-            telemetryScore * 0.15 +
-            trendScore * 0.1
-          : normScore * 0.46 +
-            volumeScore * 0.24 +
-            consistencyScore * 0.18 +
-            trendScore * 0.12;
-
-      return {
-        candidate: c,
-        rigorousIndex: Math.round(rigorousIndex * 10) / 10,
-        breakdown: {
-          normScore: Math.round(normScore * 10) / 10,
-          volumeScore: Math.round(volumeScore * 10) / 10,
-          consistencyScore: Math.round(consistencyScore * 10) / 10,
-          telemetryScore:
-            telemetryScore != null ? Math.round(telemetryScore * 10) / 10 : null,
-          trendScore: Math.round(trendScore * 10) / 10,
-        },
-      };
-    });
+    return {
+      candidate: c,
+      rigorousIndex: Math.round(rigorousIndex * 10) / 10,
+      breakdown: {
+        normScore: Math.round(normScore * 10) / 10,
+        volumeScore: Math.round(volumeScore * 10) / 10,
+        consistencyScore: Math.round(consistencyScore * 10) / 10,
+        telemetryScore:
+          telemetryScore != null ? Math.round(telemetryScore * 10) / 10 : null,
+        trendScore: Math.round(trendScore * 10) / 10,
+      },
+    };
+  });
 
   scored.sort(
     (a, b) =>
       b.rigorousIndex - a.rigorousIndex ||
-      b.candidate.litersSaved - a.candidate.litersSaved ||
+      (b.candidate.litersSaved ?? 0) - (a.candidate.litersSaved ?? 0) ||
       b.candidate.acc.totalKm - a.candidate.acc.totalKm
   );
 
@@ -1873,7 +1930,10 @@ export function computeAnnualTop3Drivers(
     avgPlinGits: item.candidate.avgPlinGits,
     avgNormat: item.candidate.avgNormat,
     diffFromNorm: item.candidate.diffFromNorm,
-    litersSaved: Math.round(item.candidate.litersSaved),
+    litersSaved:
+      item.candidate.litersSaved != null
+        ? Math.round(item.candidate.litersSaved)
+        : null,
     avgTon: item.candidate.avgTon,
     volvoScore: item.candidate.volvoScore,
     volvoGol: item.candidate.volvoGol,
@@ -2391,8 +2451,14 @@ export function computeAnaliza2Pairs(
   minKmAnaliza2: number = 10000,
   liquidatedDrivers?: LiquidatedDriverMap,
   registeredDrivers?: DriverDeptMap,
-  excludedDrivers?: ExcludedDriverMap
+  excludedDrivers?: ExcludedDriverMap,
+  state?: Pick<AppStorageState, 'gits' | 'fleet' | 'dept' | 'deptHistory'>,
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
 ): Analiza2Pair[] {
+  const normalizedFilter = driverDeptFilter
+    ? normalizeDeptName(driverDeptFilter) || 'ALL'
+    : 'ALL';
+
   const activeRows = rows.filter((x) => {
     const k = norm(x.c.name);
     if (!k) return false;
@@ -2400,6 +2466,90 @@ export function computeAnaliza2Pairs(
     if (excludedDrivers?.[k]) return false;
     if (registeredDrivers && !registeredDrivers[k]) return false;
     return true;
+  });
+
+  // Resolve GITS trip departments per (plate|driver) and driver so COMUNITATE & deptHistory work in analiza 2
+  const pairTripDepts = new Map<string, Set<string>>();
+  const driverTripDepts = new Map<string, Set<string>>();
+  if (state && state.gits.length > 0) {
+    const fullLike: AppStorageState = {
+      gits: state.gits,
+      volvo: [],
+      fleet: state.fleet,
+      dept: state.dept,
+      deptHistory: state.deptHistory,
+    };
+    for (const g of state.gits) {
+      const td = resolveGitsTripDept(g, fullLike, comunitateMinDays);
+      const pl = plate(g.a);
+      const d1 = norm(g.b);
+      if (d1) {
+        let ds = driverTripDepts.get(d1);
+        if (!ds) {
+          ds = new Set<string>();
+          driverTripDepts.set(d1, ds);
+        }
+        ds.add(td);
+        if (pl) {
+          const pk = `${pl}|${d1}`;
+          let ps = pairTripDepts.get(pk);
+          if (!ps) {
+            ps = new Set<string>();
+            pairTripDepts.set(pk, ps);
+          }
+          ps.add(td);
+        }
+      }
+      if (g.c) {
+        const d2 = norm(g.c);
+        if (d2) {
+          let ds = driverTripDepts.get(d2);
+          if (!ds) {
+            ds = new Set<string>();
+            driverTripDepts.set(d2, ds);
+          }
+          ds.add(td);
+          if (pl) {
+            const pk = `${pl}|${d2}`;
+            let ps = pairTripDepts.get(pk);
+            if (!ps) {
+              ps = new Set<string>();
+              pairTripDepts.set(pk, ps);
+            }
+            ps.add(td);
+          }
+        }
+      }
+    }
+  }
+
+  const rowMatchesDept = (x: ComputedVolvoRow): boolean => {
+    if (normalizedFilter === 'ALL') return true;
+    const atDept = normalizeDeptName(x.c.at);
+    if (atDept === normalizedFilter) return true;
+    const dk = norm(x.c.name);
+    const pk = `${x.c.pl}|${dk}`;
+    const pSet = pairTripDepts.get(pk);
+    if (pSet && pSet.has(normalizedFilter)) return true;
+    const dSet = driverTripDepts.get(dk);
+    if (!pSet && dSet && dSet.has(normalizedFilter)) return true;
+    return false;
+  };
+
+  // Dynamic years: include standard 2026..2021 plus any extra years (e.g. 2027, 2020, or null) present in activeRows
+  const extraYearsSet = new Set<number | null>();
+  const stdSet = new Set<number>(RANKING_YEARS);
+  for (const x of activeRows) {
+    const y = x.c.an ?? null;
+    if (y == null || !stdSet.has(y)) {
+      extraYearsSet.add(y);
+    }
+  }
+  const extraYears = Array.from(extraYearsSet).sort((a, b) => {
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return b - a;
   });
 
   const ok = (x: ComputedVolvoRow) => x.c.emp != null && x.c.V != null;
@@ -2412,20 +2562,29 @@ export function computeAnaliza2Pairs(
     lim: number | number[]
   ): Analiza2RowItem[] => {
     let collected: ComputedVolvoRow[] = [];
+    const deptEligible = activeRows.filter(
+      (x) => rowMatchesDept(x) && (x.r.d ?? 0) > minKmAnaliza2 && cond(x)
+    );
+
+    const newerExtra = extraYears.filter((y) => y != null && y > RANKING_YEARS[0]);
+    const olderOrNullExtra = extraYears.filter((y) => y == null || y < RANKING_YEARS[RANKING_YEARS.length - 1]);
+
+    for (const y of newerExtra) {
+      const matches = deptEligible.filter((x) => (x.c.an ?? null) === y).sort(ord).slice(0, 3);
+      collected = collected.concat(matches);
+    }
     RANKING_YEARS.forEach((y, k) => {
       const limit = Array.isArray(lim) ? lim[k] : lim;
-      const matches = activeRows
-        .filter(
-          (x) =>
-            x.c.an === y &&
-            (driverDeptFilter === 'ALL' || x.c.at === driverDeptFilter) &&
-            (x.r.d ?? 0) > minKmAnaliza2 &&
-            cond(x)
-        )
+      const matches = deptEligible
+        .filter((x) => x.c.an === y)
         .sort(ord)
         .slice(0, limit);
       collected = collected.concat(matches);
     });
+    for (const y of olderOrNullExtra) {
+      const matches = deptEligible.filter((x) => (x.c.an ?? null) === y).sort(ord).slice(0, 3);
+      collected = collected.concat(matches);
+    }
 
     return collected.map((x, idx) => ({
       nrCrt: idx + 1,

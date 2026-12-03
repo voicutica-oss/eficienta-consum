@@ -5,8 +5,6 @@ import {
   Analiza2Pair,
   Analiza2RowItem,
   AnalizaDeptRow,
-  AnalysisSettings,
-  AppStorageState,
   ComputedVolvoRow,
   DriverDeptMap,
   DriverEvolutionSummary,
@@ -17,12 +15,7 @@ import {
   MonthlyTruckCountRow,
 } from '../types/fleet';
 import {
-  computeAllVolvoRows,
-  computeAnaliza2Pairs,
-  computeAnalizaSummary,
   computeExcessLiters,
-  DEFAULT_SETTINGS,
-  filterExcludedSoldTrucks,
   getDiffFromNorm,
   getRowStatus,
   GITS_HEADERS,
@@ -1205,97 +1198,3 @@ export function exportSoferiToExcel(
   const wb = buildSoferiWorkbook(dept, liquidatedDrivers, excludedDrivers, drivers);
   void saveExcelWorkbook(wb, `Lista_Soferi_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
-
-const XLSX_MIME =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-function workbookToXlsxBlob(wb: XLSX.WorkBook): Blob {
-  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
-  return new Blob([out], { type: XLSX_MIME });
-}
-
-export function buildAllFleetExcelFilesForDrive(
-  realState: AppStorageState,
-  settings: AnalysisSettings = DEFAULT_SETTINGS
-): Array<{ name: string; blob: Blob; mimeType: string }> {
-  const files: Array<{ name: string; blob: Blob; mimeType: string }> = [];
-  const calc = filterExcludedSoldTrucks(realState);
-  const computedVolvo = computeAllVolvoRows(
-    calc,
-    settings.tonnageCoeff,
-    settings.minKmScor
-  );
-
-  if (computedVolvo.length > 0 || calc.gits.length > 0) {
-    const analizaRows = computeAnalizaSummary(
-      computedVolvo,
-      calc,
-      settings.comunitateMinDays
-    );
-    const analiza2Pairs = computeAnaliza2Pairs(
-      computedVolvo,
-      'EXTERN',
-      settings.minKmAnaliza2,
-      realState.liquidatedDrivers,
-      realState.dept,
-      realState.excludedDrivers
-    );
-    files.push({
-      name: 'Consum_Flota_Analize.xlsx',
-      blob: workbookToXlsxBlob(buildBothAnalysesWorkbook(analizaRows, analiza2Pairs)),
-      mimeType: XLSX_MIME,
-    });
-  }
-
-  if (computedVolvo.length > 0) {
-    files.push({
-      name: 'IMPORT_VOLVO.xlsx',
-      blob: workbookToXlsxBlob(buildVolvo49Workbook(computedVolvo)),
-      mimeType: XLSX_MIME,
-    });
-  }
-
-  if (realState.gits.length > 0) {
-    files.push({
-      name: 'GITS_Curse.xlsx',
-      blob: workbookToXlsxBlob(buildGitsWorkbook(realState.gits)),
-      mimeType: XLSX_MIME,
-    });
-  }
-
-  const plates = Object.keys(realState.fleet).sort();
-  if (plates.length > 0) {
-    files.push({
-      name: 'Lista_Camioane.xlsx',
-      blob: workbookToXlsxBlob(buildCamioaneWorkbook(realState.fleet, plates)),
-      mimeType: XLSX_MIME,
-    });
-  }
-
-  const drivers = Array.from(
-    new Set([
-      ...Object.keys(realState.dept),
-      ...Object.keys(realState.liquidatedDrivers || {}),
-      ...Object.keys(realState.excludedDrivers || {}),
-    ])
-  ).sort();
-  if (drivers.length > 0) {
-    files.push({
-      name: 'Lista_Soferi.xlsx',
-      blob: workbookToXlsxBlob(
-        buildSoferiWorkbook(
-          realState.dept,
-          realState.liquidatedDrivers || {},
-          realState.excludedDrivers || {},
-          drivers
-        )
-      ),
-      mimeType: XLSX_MIME,
-    });
-  }
-
-  return files;
-}
-
-
-

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -8,12 +8,23 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
+  AppStorageState,
   ColumnFilterMap,
   ComputedVolvoRow,
+  DriverDeptHistoryMap,
+  DriverDeptMap,
   FleetTruckMap,
+  GitsRecord,
   LiquidatedDriverMap,
 } from '../types/fleet';
-import { fmtRo, norm } from '../utils/fleetEngine';
+import {
+  DEFAULT_SETTINGS,
+  fmtRo,
+  norm,
+  normalizeDeptName,
+  plate,
+  resolveGitsTripDept,
+} from '../utils/fleetEngine';
 import { exportAnalizaPivotToPdf } from '../utils/exporters';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
@@ -24,6 +35,12 @@ interface AnalizaPivotTableProps {
   volvoRows: ComputedVolvoRow[];
   fleet: FleetTruckMap;
   liquidatedDrivers: LiquidatedDriverMap;
+  departments?: string[];
+  externalDeptFilter?: string;
+  gits?: GitsRecord[];
+  dept?: DriverDeptMap;
+  deptHistory?: DriverDeptHistoryMap;
+  comunitateMinDays?: number;
 }
 
 interface PivotMetrics {
@@ -103,24 +120,24 @@ const PIVOT_COLUMNS: {
 ];
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  numeSofer: 220,
-  vehicule: 115,
-  economiePct: 140,
-  anticipare: 130,
-  franari100km: 120,
-  croazieraPct: 145,
-  rulareLiberaPct: 140,
-  condusKm: 110,
-  difVolvoGits: 140,
-  mediaPlinGits: 140,
-  mediaVolvo: 135,
-  mediaSarcinaMotor: 145,
-  mediaGolGits: 140,
-  consumNormatPonderat: 140,
-  mediaRalanti: 130,
-  scorGeneral: 110,
-  tonajMediu: 110,
-  scorPonderat: 115,
+  numeSofer: 124,
+  vehicule: 82,
+  economiePct: 86,
+  anticipare: 84,
+  franari100km: 80,
+  croazieraPct: 88,
+  rulareLiberaPct: 86,
+  condusKm: 80,
+  difVolvoGits: 86,
+  mediaPlinGits: 88,
+  mediaVolvo: 84,
+  mediaSarcinaMotor: 92,
+  mediaGolGits: 86,
+  consumNormatPonderat: 90,
+  mediaRalanti: 84,
+  scorGeneral: 74,
+  tonajMediu: 74,
+  scorPonderat: 78,
 };
 
 function weightedAvg(
@@ -203,6 +220,12 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   volvoRows,
   fleet,
   liquidatedDrivers,
+  departments = [],
+  externalDeptFilter,
+  gits = [],
+  dept = {},
+  deptHistory,
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
 }) => {
   // Exclude liquidated drivers from active parameter rows
   const activeRows = useMemo(
@@ -212,8 +235,14 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
 
   // 3 distinct slicers above the table
   const [filterAn, setFilterAn] = useState<string>('ALL');
-  const [filterDeptCamion, setFilterDeptCamion] = useState<string>('EXTERN');
-  const [filterDeptSofer, setFilterDeptSofer] = useState<string>('EXTERN');
+  const [filterDeptCamion, setFilterDeptCamion] = useState<string>('ALL');
+  const [filterDeptSofer, setFilterDeptSofer] = useState<string>(externalDeptFilter || 'ALL');
+
+  useEffect(() => {
+    if (externalDeptFilter !== undefined) {
+      setFilterDeptSofer(externalDeptFilter || 'ALL');
+    }
+  }, [externalDeptFilter]);
 
   // Column filters, sorting & expand state
   const [colFilters, setColFilters] = useState<ColumnFilterMap>({});
@@ -222,20 +251,68 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   const [expandedDrivers, setExpandedDrivers] = useState<Set<string>>(new Set());
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_pivot_v1',
+    'cf_cols_pivot_v2',
     DEFAULT_WIDTHS,
-    70
+    40
   );
+  const totalPivotTableWidth = PIVOT_COLUMNS.reduce((sum, c) => sum + getWidth(c.key), 0);
+
+  const { pairTripDepts, driverTripDepts } = useMemo(() => {
+    const pMap = new Map<string, Set<string>>();
+    const dMap = new Map<string, Set<string>>();
+    if (gits.length === 0) return { pairTripDepts: pMap, driverTripDepts: dMap };
+
+    const fullLike: AppStorageState = {
+      gits,
+      volvo: [],
+      fleet,
+      dept,
+      deptHistory,
+    };
+
+    for (const g of gits) {
+      const td = resolveGitsTripDept(g, fullLike, comunitateMinDays);
+      const pl = plate(g.a);
+      const addDriver = (rawName: string | undefined) => {
+        const dk = norm(rawName);
+        if (!dk) return;
+        let ds = dMap.get(dk);
+        if (!ds) {
+          ds = new Set<string>();
+          dMap.set(dk, ds);
+        }
+        ds.add(td);
+        if (pl) {
+          const pk = `${pl}|${dk}`;
+          let ps = pMap.get(pk);
+          if (!ps) {
+            ps = new Set<string>();
+            pMap.set(pk, ps);
+          }
+          ps.add(td);
+        }
+      };
+      addDriver(g.b);
+      if (g.c) addDriver(g.c);
+    }
+
+    return { pairTripDepts: pMap, driverTripDepts: dMap };
+  }, [gits, fleet, dept, deptHistory, comunitateMinDays]);
 
   const slicerOptions = useMemo(() => {
     const years = new Set<number>();
-    const deptCam = new Set<string>();
-    const deptSof = new Set<string>();
+    const deptCam = new Set<string>(departments.map((d) => normalizeDeptName(d)).filter(Boolean));
+    const deptSof = new Set<string>(departments.map((d) => normalizeDeptName(d)).filter(Boolean));
 
     for (const r of activeRows) {
       if (r.c.an != null) years.add(r.c.an);
-      if (r.c.z) deptCam.add(r.c.z);
-      if (r.c.at) deptSof.add(r.c.at);
+      const z = normalizeDeptName(r.c.z);
+      const at = normalizeDeptName(r.c.at);
+      if (z) deptCam.add(z);
+      if (at) deptSof.add(at);
+    }
+    for (const ds of driverTripDepts.values()) {
+      for (const td of ds) deptSof.add(td);
     }
 
     return {
@@ -243,18 +320,34 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
       deptCam: Array.from(deptCam).sort(),
       deptSof: Array.from(deptSof).sort(),
     };
-  }, [activeRows]);
+  }, [activeRows, departments, driverTripDepts]);
 
   const slicerFilteredRows = useMemo(() => {
     const vehFilter = colFilters['vehicule'];
+    const targetCam = filterDeptCamion === 'ALL' ? 'ALL' : normalizeDeptName(filterDeptCamion);
+    const targetSof = filterDeptSofer === 'ALL' ? 'ALL' : normalizeDeptName(filterDeptSofer);
+
     return activeRows.filter((row) => {
       if (filterAn !== 'ALL' && String(row.c.an ?? '') !== filterAn) return false;
-      if (filterDeptCamion !== 'ALL' && (row.c.z || '') !== filterDeptCamion) return false;
-      if (filterDeptSofer !== 'ALL' && (row.c.at || '') !== filterDeptSofer) return false;
+      if (targetCam !== 'ALL' && normalizeDeptName(row.c.z) !== targetCam) return false;
+      if (targetSof !== 'ALL') {
+        const dk = norm(row.c.name);
+        const pk = `${row.c.pl}|${dk}`;
+        const pDepts = pairTripDepts.get(pk);
+        const dDepts = driverTripDepts.get(dk);
+        if (pDepts) {
+          if (!pDepts.has(targetSof)) return false;
+        } else if (dDepts) {
+          if (!dDepts.has(targetSof)) return false;
+        } else {
+          const fallbackDept = normalizeDeptName(row.c.at || row.c.dep || row.c.z);
+          if (fallbackDept !== targetSof) return false;
+        }
+      }
       if (vehFilter && !matchColumnFilter(row.c.pl, vehFilter)) return false;
       return true;
     });
-  }, [activeRows, filterAn, filterDeptCamion, filterDeptSofer, colFilters]);
+  }, [activeRows, filterAn, filterDeptCamion, filterDeptSofer, colFilters, pairTripDepts, driverTripDepts]);
 
   const driverGroups = useMemo<DriverPivotGroup[]>(() => {
     const byDriver = new Map<string, ComputedVolvoRow[]>();
@@ -453,105 +546,110 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
     const scPondStatus =
       m.scorPonderat == null ? 'neutral' : m.scorPonderat >= 100 ? 'good' : m.scorPonderat < 70 ? 'bad' : 'neutral';
 
+    const cellStyle = (key: PivotColKey) => {
+      const w = getWidth(key);
+      return { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` };
+    };
+
     return (
       <>
         <td
-          style={{ width: `${getWidth('economiePct')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(ecoStatus)}`}
+          style={cellStyle('economiePct')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(ecoStatus)}`}
         >
           {fmtRo(m.economiePct, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('anticipare')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(antStatus)}`}
+          style={cellStyle('anticipare')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(antStatus)}`}
         >
           {fmtRo(m.anticipare, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('franari100km')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(franStatus)}`}
+          style={cellStyle('franari100km')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(franStatus)}`}
         >
           {fmtRo(m.franari100km, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('croazieraPct')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(croazStatus)}`}
+          style={cellStyle('croazieraPct')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(croazStatus)}`}
         >
           {fmtRo(m.croazieraPct, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('rulareLiberaPct')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(rulareStatus)}`}
+          style={cellStyle('rulareLiberaPct')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(rulareStatus)}`}
         >
           {fmtRo(m.rulareLiberaPct, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('condusKm')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${
+          style={cellStyle('condusKm')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${
             isChild ? 'text-slate-700' : 'font-semibold text-slate-900'
           }`}
         >
           {Math.round(m.condusKm).toLocaleString('ro-RO')}
         </td>
         <td
-          style={{ width: `${getWidth('difVolvoGits')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(difStatus)}`}
+          style={cellStyle('difVolvoGits')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(difStatus)}`}
         >
           {fmtRo(m.difVolvoGits, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('mediaPlinGits')}px` }}
-          className="border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num"
+          style={cellStyle('mediaPlinGits')}
+          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
         >
           {fmtRo(m.mediaPlinGits, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('mediaVolvo')}px` }}
-          className="border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num"
+          style={cellStyle('mediaVolvo')}
+          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
         >
           {fmtRo(m.mediaVolvo, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('mediaSarcinaMotor')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(sarcStatus)}`}
+          style={cellStyle('mediaSarcinaMotor')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(sarcStatus)}`}
         >
           {fmtRo(m.mediaSarcinaMotor, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('mediaGolGits')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(golStatus)}`}
+          style={cellStyle('mediaGolGits')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(golStatus)}`}
         >
           {fmtRo(m.mediaGolGits, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('consumNormatPonderat')}px` }}
-          className="border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num text-slate-600"
+          style={cellStyle('consumNormatPonderat')}
+          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
         >
           {isSold && m.consumNormatPonderat == null
             ? 'Vândută'
             : fmtRo(m.consumNormatPonderat, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('mediaRalanti')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(ralStatus)}`}
+          style={cellStyle('mediaRalanti')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(ralStatus)}`}
         >
           {fmtRo(m.mediaRalanti, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('scorGeneral')}px` }}
-          className={`border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(scGenStatus)}`}
+          style={cellStyle('scorGeneral')}
+          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(scGenStatus)}`}
         >
           {fmtRo(m.scorGeneral, 1)}
         </td>
         <td
-          style={{ width: `${getWidth('tonajMediu')}px` }}
-          className="border-b border-r border-slate-200 px-2.5 py-2 text-right font-mono-num"
+          style={cellStyle('tonajMediu')}
+          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
         >
           {fmtRo(m.tonajMediu, 2)}
         </td>
         <td
-          style={{ width: `${getWidth('scorPonderat')}px` }}
-          className={`border-b border-slate-200 px-2.5 py-2 text-right font-mono-num ${evalClass(scPondStatus)}`}
+          style={cellStyle('scorPonderat')}
+          className={`border-b border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(scPondStatus)}`}
         >
           {fmtRo(m.scorPonderat, 1)}
         </td>
@@ -671,7 +769,26 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
 
       {/* Expandable Pivot Table with per-column filters, color-coded parameters & resizable columns */}
       <DualScrollContainer maxHeightClass="max-h-[68vh]">
-        <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+        <table
+          style={{
+            width: `${totalPivotTableWidth}px`,
+            minWidth: `${totalPivotTableWidth}px`,
+            maxWidth: `${totalPivotTableWidth}px`,
+            tableLayout: 'fixed',
+          }}
+          className="border-separate border-spacing-0 text-left text-xs"
+        >
+          <colgroup>
+            {PIVOT_COLUMNS.map((col) => {
+              const w = getWidth(col.key);
+              return (
+                <col
+                  key={col.key}
+                  style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                />
+              );
+            })}
+          </colgroup>
           <thead className="sticky top-0 z-30">
             <tr>
               {PIVOT_COLUMNS.map((col, idx) => {
@@ -681,14 +798,14 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                 return (
                   <th
                     key={col.key}
-                    style={{ width: `${w}px`, minWidth: `${w}px` }}
-                    className={`relative border-b border-r border-slate-300 px-2.5 py-2 font-bold whitespace-nowrap ${
+                    style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                    className={`relative border-b border-r border-slate-300 px-1.5 py-1.5 align-top text-[11px] font-bold whitespace-normal break-words ${
                       isIdentity
                         ? 'bg-slate-200 text-slate-900'
                         : 'bg-slate-700 text-white'
                     } ${isFrozenName ? 'sticky left-0 z-40' : ''}`}
                   >
-                    <div className="pr-2 overflow-hidden">
+                    <div className="pr-2 min-w-0">
                       <ColumnFilterHeader
                         label={col.label}
                         colKey={col.key}
@@ -731,31 +848,34 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                 {filteredAndSortedGroups.map((g) => {
                   const isExpanded = expandedDrivers.has(g.driverName);
                   const nameW = getWidth('numeSofer');
+                  const vehW = getWidth('vehicule');
                   return (
                     <React.Fragment key={g.driverName}>
                       {/* Driver total row */}
                       <tr className="group bg-white hover:bg-slate-50">
                         <td
-                          style={{ width: `${nameW}px`, minWidth: `${nameW}px` }}
-                          className="sticky left-0 z-20 border-b border-r border-slate-200 bg-white group-hover:bg-slate-50 px-2.5 py-2 font-semibold text-slate-900 whitespace-nowrap"
+                          style={{ width: `${nameW}px`, minWidth: `${nameW}px`, maxWidth: `${nameW}px` }}
+                          className="sticky left-0 z-20 border-b border-r border-slate-200 bg-white group-hover:bg-slate-50 px-2 py-2 font-semibold text-slate-900 whitespace-normal break-words leading-tight align-top"
                         >
                           <button
                             type="button"
                             onClick={() => toggleDriver(g.driverName)}
-                            className="inline-flex items-center gap-1.5 text-left hover:text-slate-700 w-full overflow-hidden"
+                            className="inline-flex items-start gap-1 text-left hover:text-slate-700 w-full min-w-0"
                             aria-expanded={isExpanded}
                           >
                             {isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-700" />
+                              <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-700" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                             )}
-                            <span className="truncate">{g.driverName}</span>
+                            <span className="min-w-0 whitespace-normal break-words leading-tight">
+                              {g.driverName}
+                            </span>
                           </button>
                         </td>
                         <td
-                          style={{ width: `${getWidth('vehicule')}px` }}
-                          className="border-b border-r border-slate-200 px-2.5 py-2 font-mono-num text-slate-600 truncate"
+                          style={{ width: `${vehW}px`, minWidth: `${vehW}px`, maxWidth: `${vehW}px` }}
+                          className="border-b border-r border-slate-200 px-1.5 py-2 font-mono-num text-slate-600 whitespace-normal break-words leading-tight align-top"
                         >
                           {g.vehiclesLabel}
                         </td>
@@ -770,15 +890,15 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                             className="bg-slate-50/70 hover:bg-slate-100/70 text-slate-700"
                           >
                             <td
-                              style={{ width: `${nameW}px`, minWidth: `${nameW}px` }}
-                              className="sticky left-0 z-20 border-b border-r border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-slate-500 truncate"
+                              style={{ width: `${nameW}px`, minWidth: `${nameW}px`, maxWidth: `${nameW}px` }}
+                              className="sticky left-0 z-20 border-b border-r border-slate-200 bg-slate-50 pl-6 pr-2 py-1.5 text-slate-500 whitespace-normal break-words leading-tight align-top"
                             >
                               {v.deptCamion || v.deptSofer || 'Mașină'}
                               {v.an ? ` · ${v.an}` : ''}
                             </td>
                             <td
-                              style={{ width: `${getWidth('vehicule')}px` }}
-                              className="border-b border-r border-slate-200 px-2.5 py-1.5 font-mono-num font-semibold text-slate-900 truncate"
+                              style={{ width: `${vehW}px`, minWidth: `${vehW}px`, maxWidth: `${vehW}px` }}
+                              className="border-b border-r border-slate-200 px-1.5 py-1.5 font-mono-num font-semibold text-slate-900 whitespace-normal break-words leading-tight align-top"
                             >
                               {v.plate}
                               {v.isSold && (
@@ -800,14 +920,19 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                     style={{
                       width: `${getWidth('numeSofer')}px`,
                       minWidth: `${getWidth('numeSofer')}px`,
+                      maxWidth: `${getWidth('numeSofer')}px`,
                     }}
-                    className="sticky left-0 z-20 border-t-2 border-r border-slate-300 bg-slate-200 px-3 py-2.5 truncate"
+                    className="sticky left-0 z-20 border-t-2 border-r border-slate-300 bg-slate-200 px-2 py-2 whitespace-normal break-words leading-tight"
                   >
                     Total General ({filteredAndSortedGroups.length})
                   </td>
                   <td
-                    style={{ width: `${getWidth('vehicule')}px` }}
-                    className="border-t-2 border-r border-slate-300 bg-slate-100 px-2.5 py-2.5 font-mono-num whitespace-nowrap"
+                    style={{
+                      width: `${getWidth('vehicule')}px`,
+                      minWidth: `${getWidth('vehicule')}px`,
+                      maxWidth: `${getWidth('vehicule')}px`,
+                    }}
+                    className="border-t-2 border-r border-slate-300 bg-slate-100 px-1.5 py-2 font-mono-num whitespace-nowrap"
                   >
                     —
                   </td>

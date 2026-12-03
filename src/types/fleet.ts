@@ -82,6 +82,7 @@ export interface DriverEvolutionSummary {
   latestDeltaGol: number | null;
   overallSlopeGol: number | null; // last active month minus first active month
   monthsMap: Record<string, DriverMonthlyPoint>;
+  deptsInvolved?: string[];
 }
 
 export interface NormRulesConfig {

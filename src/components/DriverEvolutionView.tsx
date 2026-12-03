@@ -34,6 +34,8 @@ import {
   exportSingleElementToPdf,
 } from '../utils/pdfExport';
 import { DualScrollContainer } from './DualScrollContainer';
+import { useResizableColumns } from '../hooks/useResizableColumns';
+import { ColumnResizeHandle } from './ColumnResizeHandle';
 
 interface DriverEvolutionViewProps {
   months: { monthKey: string; label: string; shortLabel: string }[];
@@ -158,6 +160,31 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   const profileCardRef = useRef<HTMLElement>(null);
   const multiCardRef = useRef<HTMLElement>(null);
 
+  const { getWidth, startResize, resetWidth } = useResizableColumns(
+    'cf_cols_driver_evo_v2',
+    {
+      cmp: 36,
+      sofer: 120,
+      dept: 76,
+      totalKm: 76,
+      avgGol: 70,
+      normat: 68,
+      evol: 68,
+    },
+    30
+  );
+  const cmpW = getWidth('cmp', 36);
+  const soferW = getWidth('sofer', 120);
+  const totalEvoTableWidth =
+    cmpW +
+    soferW +
+    getWidth('dept', 76) +
+    getWidth('totalKm', 76) +
+    getWidth('avgGol', 70) +
+    getWidth('normat', 68) +
+    getWidth('evol', 68) +
+    months.reduce((sum, m) => sum + getWidth(`m_${m.monthKey}`, 74), 0);
+
   const allDriverNames = useMemo(() => {
     const set = new Set<string>();
     for (const d of drivers) {
@@ -170,7 +197,13 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
     const q = search.trim().toLowerCase();
     return drivers.filter((d) => {
       if (!includeLiquidated && d.isLiquidated) return false;
-      if (deptFilter !== 'ALL' && d.dept !== deptFilter) return false;
+      if (
+        deptFilter !== 'ALL' &&
+        d.dept !== deptFilter &&
+        !d.deptsInvolved?.includes(deptFilter)
+      ) {
+        return false;
+      }
       if (q && !d.displayName.toLowerCase().includes(q) && !d.driverKey.toLowerCase().includes(q)) {
         return false;
       }
@@ -849,38 +882,106 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
         </div>
 
         <DualScrollContainer maxHeightClass="max-h-[62vh]">
-          <table className="w-max min-w-full border-separate border-spacing-0 text-left text-xs">
+          <table
+            style={{
+              width: `${totalEvoTableWidth}px`,
+              minWidth: `${totalEvoTableWidth}px`,
+              maxWidth: `${totalEvoTableWidth}px`,
+              tableLayout: 'fixed',
+            }}
+            className="border-separate border-spacing-0 text-left text-xs"
+          >
+            <colgroup>
+              <col style={{ width: `${cmpW}px`, minWidth: `${cmpW}px`, maxWidth: `${cmpW}px` }} />
+              <col style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px` }} />
+              {[
+                { key: 'dept', fallback: 76 },
+                { key: 'totalKm', fallback: 76 },
+                { key: 'avgGol', fallback: 70 },
+                { key: 'normat', fallback: 68 },
+                { key: 'evol', fallback: 68 },
+              ].map((col) => {
+                const w = getWidth(col.key, col.fallback);
+                return (
+                  <col
+                    key={col.key}
+                    style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                  />
+                );
+              })}
+              {months.map((m) => {
+                const w = getWidth(`m_${m.monthKey}`, 74);
+                return (
+                  <col
+                    key={m.monthKey}
+                    style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                  />
+                );
+              })}
+            </colgroup>
             <thead className="sticky top-0 z-30 bg-slate-100 text-slate-800">
               <tr>
-                <th className="sticky left-0 z-40 w-10 border-b border-r border-slate-200 bg-slate-100 px-2.5 py-2.5 text-center font-semibold">
-                  Cmp
+                <th
+                  style={{ width: `${cmpW}px`, minWidth: `${cmpW}px`, maxWidth: `${cmpW}px`, left: '0px' }}
+                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-1 py-2 text-center text-[11px] font-semibold align-top relative"
+                >
+                  <span className="block pr-1">Cmp</span>
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('cmp', x, 36)}
+                    onReset={() => resetWidth('cmp')}
+                  />
                 </th>
-                <th className="sticky left-10 z-40 min-w-[190px] border-b border-r border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap">
-                  Șofer
+                <th
+                  style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px`, left: `${cmpW}px` }}
+                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-top whitespace-normal break-words leading-tight relative"
+                >
+                  <span className="block pr-2">Șofer</span>
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('sofer', x, 120)}
+                    onReset={() => resetWidth('sofer')}
+                  />
                 </th>
-                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 font-semibold whitespace-nowrap">
-                  Dept.
-                </th>
-                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
-                  KM Total
-                </th>
-                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
-                  Medie Gol
-                </th>
-                <th className="border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
-                  Normat
-                </th>
-                <th className="border-b border-r border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap">
-                  Evoluție
-                </th>
-                {months.map((m) => (
-                  <th
-                    key={m.monthKey}
-                    className="min-w-[104px] border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-right font-semibold whitespace-nowrap"
-                  >
-                    {m.shortLabel}
-                  </th>
-                ))}
+                {[
+                  { key: 'dept', label: 'Dept.', align: 'left' as const, fallback: 76 },
+                  { key: 'totalKm', label: 'KM Total', align: 'right' as const, fallback: 76 },
+                  { key: 'avgGol', label: 'Medie Gol', align: 'right' as const, fallback: 70 },
+                  { key: 'normat', label: 'Normat', align: 'right' as const, fallback: 68 },
+                  { key: 'evol', label: 'Evoluție', align: 'right' as const, fallback: 68, rightBorder: true },
+                ].map((col) => {
+                  const w = getWidth(col.key, col.fallback);
+                  return (
+                    <th
+                      key={col.key}
+                      style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                      className={`relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-top whitespace-normal break-words leading-tight ${
+                        col.align === 'right' ? 'text-right' : 'text-left'
+                      } ${col.rightBorder ? 'border-r' : ''}`}
+                    >
+                      <span className="block pr-2">{col.label}</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize(col.key, x, col.fallback)}
+                        onReset={() => resetWidth(col.key)}
+                      />
+                    </th>
+                  );
+                })}
+                {months.map((m) => {
+                  const mKey = `m_${m.monthKey}`;
+                  const w = getWidth(mKey, 74);
+                  return (
+                    <th
+                      key={m.monthKey}
+                      style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                      className="relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-right text-[11px] font-semibold align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">{m.shortLabel}</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize(mKey, x, 74)}
+                        onReset={() => resetWidth(mKey)}
+                      />
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -888,6 +989,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                 const isFocused = selectedDriver?.driverKey === drv.driverKey;
                 const compareIdx = compareKeys.indexOf(drv.driverKey);
                 const isCompared = compareIdx >= 0;
+                const deptW = getWidth('dept', 76);
+                const totalKmW = getWidth('totalKm', 76);
+                const avgGolW = getWidth('avgGol', 70);
+                const normatW = getWidth('normat', 68);
+                const evolW = getWidth('evol', 68);
 
                 return (
                   <tr
@@ -897,7 +1003,8 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     }`}
                   >
                     <td
-                      className={`sticky left-0 z-20 w-10 border-b border-r border-slate-100 px-2.5 py-2 text-center ${
+                      style={{ width: `${cmpW}px`, minWidth: `${cmpW}px`, maxWidth: `${cmpW}px`, left: '0px' }}
+                      className={`sticky z-20 border-b border-r border-slate-100 px-1 py-2 text-center align-top ${
                         isFocused ? 'bg-sky-50' : 'bg-white group-hover:bg-slate-50'
                       }`}
                     >
@@ -924,14 +1031,15 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     </td>
 
                     <td
-                      className={`sticky left-10 z-20 border-b border-r border-slate-100 px-3 py-2 ${
+                      style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px`, left: `${cmpW}px` }}
+                      className={`sticky z-20 border-b border-r border-slate-100 px-2 py-2 align-top ${
                         isFocused ? 'bg-sky-50' : 'bg-white group-hover:bg-slate-50'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => setSelectedDriverKey(drv.driverKey)}
-                        className={`text-left font-semibold hover:underline truncate max-w-[180px] block ${
+                        className={`text-left font-semibold hover:underline whitespace-normal break-words leading-tight w-full block ${
                           isFocused ? 'text-sky-900' : 'text-slate-900'
                         }`}
                       >
@@ -942,23 +1050,38 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       )}
                     </td>
 
-                    <td className="border-b border-slate-100 px-3 py-2 text-slate-600 whitespace-nowrap">
+                    <td
+                      style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
+                      className="border-b border-slate-100 px-2 py-2 text-slate-600 whitespace-normal break-words leading-tight align-top"
+                    >
                       {drv.dept}
                     </td>
 
-                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                    <td
+                      style={{ width: `${totalKmW}px`, minWidth: `${totalKmW}px`, maxWidth: `${totalKmW}px` }}
+                      className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
+                    >
                       {drv.totalKm.toLocaleString('ro-RO')}
                     </td>
 
-                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                    <td
+                      style={{ width: `${avgGolW}px`, minWidth: `${avgGolW}px`, maxWidth: `${avgGolW}px` }}
+                      className="border-b border-slate-100 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
+                    >
                       {fmtRo(drv.overallAvgGol, 2)}
                     </td>
 
-                    <td className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap">
+                    <td
+                      style={{ width: `${normatW}px`, minWidth: `${normatW}px`, maxWidth: `${normatW}px` }}
+                      className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
+                    >
                       {fmtRo(drv.overallAvgNormat, 2)}
                     </td>
 
-                    <td className="border-b border-r border-slate-100 px-3 py-2 text-right font-mono-num font-semibold whitespace-nowrap">
+                    <td
+                      style={{ width: `${evolW}px`, minWidth: `${evolW}px`, maxWidth: `${evolW}px` }}
+                      className="border-b border-r border-slate-100 px-2 py-2 text-right font-mono-num font-semibold whitespace-nowrap align-top"
+                    >
                       {drv.overallSlopeGol != null ? (
                         <span
                           className={
@@ -979,12 +1102,14 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     </td>
 
                     {months.map((m) => {
+                      const w = getWidth(`m_${m.monthKey}`, 74);
                       const pt = drv.monthsMap[m.monthKey];
                       if (!pt || pt.avgGol == null) {
                         return (
                           <td
                             key={m.monthKey}
-                            className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-300"
+                            style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                            className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-300 align-top"
                           >
                             —
                           </td>
@@ -994,7 +1119,8 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       return (
                         <td
                           key={m.monthKey}
-                          className="border-b border-slate-100 px-3 py-2 text-right font-mono-num whitespace-nowrap"
+                          style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                          className="border-b border-slate-100 px-2 py-2 text-right font-mono-num whitespace-nowrap align-top"
                         >
                           <div className="font-semibold text-slate-900">
                             {fmtRo(pt.avgGol, 2)}

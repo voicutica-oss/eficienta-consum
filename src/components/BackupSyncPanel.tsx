@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  Cloud,
   CloudDownload,
   CloudUpload,
   Code2,
@@ -16,13 +15,11 @@ import {
   HardDriveDownload,
   HardDriveUpload,
   Info,
-  Mail,
   RefreshCw,
-  Search,
   Table2,
   X,
 } from 'lucide-react';
-import { AnalysisSettings, AppStorageState, PendingImportTarget } from '../types/fleet';
+import { AppStorageState, PendingImportTarget } from '../types/fleet';
 import {
   AutoBackupMeta,
   getAutoBackupMetaFromIdb,
@@ -44,8 +41,6 @@ import {
   setMobileFolderConnected,
 } from '../utils/pcFolderSync';
 import { importEncryptedBackup } from '../utils/security';
-import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from '../utils/fleetEngine';
-import { buildAllFleetExcelFilesForDrive } from '../utils/exporters';
 import { saveTextFile } from '../utils/nativeFileSave';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../utils/appsScriptTemplate';
 import {
@@ -56,34 +51,16 @@ import {
   SpreadsheetInspection,
 } from '../utils/googleSheetsSync';
 import {
-  buildDriveFolderUrl,
   buildSpreadsheetUrl,
-  checkExistingDriveBackup,
-  DEFAULT_DRIVE_FOLDER_ID,
-  downloadDriveFileBlob,
-  DRIVE_BACKUP_FILE_NAME,
-  DriveSyncMeta,
-  ExistingDriveBackupInfo,
-  extractDriveFolderId,
   extractSpreadsheetId,
-  getAccessToken,
-  getCurrentDriveUser,
-  googleDriveLogout,
-  googleDriveSignIn,
-  initDriveAuth,
-  isValidEmail,
-  listDriveFiles,
-  listDriveSpreadsheets,
-  loadLastDriveSyncMeta,
-  loadRealDataFromGoogleDrive,
-  loadSavedDriveFolderInput,
+  getCurrentSheetsUser,
+  getSheetsAccessToken,
+  googleSheetsLogout,
+  googleSheetsSignIn,
+  initGoogleSheetsAuth,
   loadSavedGoogleSheetInput,
-  loadSavedTargetDriveEmail,
-  saveAllFleetDataToGoogleDrive,
-  saveDriveFolderInput,
   saveGoogleSheetInput,
-  saveTargetDriveEmail,
-} from '../utils/googleDriveSync';
+} from '../utils/googleAuth';
 
 interface BackupSyncPanelProps {
   realState: AppStorageState;
@@ -101,16 +78,6 @@ type ConfirmAction =
   | { kind: 'pc_restore' }
   | { kind: 'mobile_restore' }
   | { kind: 'idb_restore' }
-  | {
-      kind: 'drive_save';
-      overwriting: boolean;
-      targetEmail: string;
-      connectedEmail: string;
-      folderName: string;
-      folderId: string;
-      fileNames: string[];
-    }
-  | { kind: 'drive_restore'; connectedEmail: string; folderName: string }
   | {
       kind: 'sheets_push';
       sheetTitle: string;
@@ -131,16 +98,6 @@ const TRIGGER_LABELS: Record<AutoBackupMeta['trigger'], string> = {
   page_unload: 'la închidere pagină',
   manual: 'manual',
 };
-
-function readCurrentAnalysisSettings(): AnalysisSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AnalysisSettings>) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
 
 const GoogleLogoSvg: React.FC = () => (
   <svg
@@ -187,77 +144,30 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     getMobileFolderConnected()
   );
 
-  // Google Drive state (token kept strictly in memory via googleDriveSync)
-  const [targetDriveEmail, setTargetDriveEmail] = useState<string>(() =>
-    loadSavedTargetDriveEmail()
-  );
-  const [driveFolderInput, setDriveFolderInput] = useState<string>(() =>
-    loadSavedDriveFolderInput()
-  );
-  const [driveUser, setDriveUser] = useState<User | null>(() => getCurrentDriveUser());
-  const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
-  const [driveMeta, setDriveMeta] = useState<DriveSyncMeta | null>(() => loadLastDriveSyncMeta());
-  const [driveFileInput, setDriveFileInput] = useState('');
-  const [driveFileList, setDriveFileList] = useState<ExistingDriveBackupInfo[]>([]);
-  const [loadingDriveFiles, setLoadingDriveFiles] = useState(false);
-
-  // Live Google Sheets Sync state
+  // Live Google Sheets Sync state (token kept strictly in memory via googleAuth)
+  const [sheetsUser, setSheetsUser] = useState<User | null>(() => getCurrentSheetsUser());
+  const [needsSheetsAuth, setNeedsSheetsAuth] = useState<boolean>(true);
   const [googleSheetInput, setGoogleSheetInput] = useState<string>(() =>
     loadSavedGoogleSheetInput()
   );
   const [sheetInspection, setSheetInspection] = useState<SpreadsheetInspection | null>(null);
-  const [driveSheetsList, setDriveSheetsList] = useState<ExistingDriveBackupInfo[]>([]);
   const [showAppsScript, setShowAppsScript] = useState<boolean>(false);
   const [scriptCopied, setScriptCopied] = useState<boolean>(false);
-  const [driveAuthError, setDriveAuthError] = useState<string | null>(null);
+  const [sheetsAuthError, setSheetsAuthError] = useState<string | null>(null);
 
   const handleGoogleSheetInputChange = (val: string) => {
     setGoogleSheetInput(val);
     saveGoogleSheetInput(val);
   };
 
-  const handleFindSpreadsheetsInDrive = async () => {
-    if (needsDriveAuth || !driveUser) {
-      onNotify('Conectează-te mai întâi cu Google.');
-      return;
-    }
-    try {
-      setBusy('sheets_search');
-      const sheets = await listDriveSpreadsheets(driveFolderInput);
-      setDriveSheetsList(sheets);
-      if (sheets.length === 0) {
-        onNotify('Nu s-au găsit foi Google Sheets în contul Google Drive.');
-      } else {
-        if (!googleSheetInput.trim()) {
-          const consumMatch = sheets.find((s) =>
-            s.name.toUpperCase().includes('CONSUM')
-          );
-          if (consumMatch) {
-            const url = buildSpreadsheetUrl(consumMatch.id);
-            handleGoogleSheetInputChange(url || consumMatch.id);
-          }
-        }
-        onNotify(`Găsite ${sheets.length} foi Google Sheets în Google Drive.`);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Eroare la căutarea Google Sheets.';
-      if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
-      }
-      onNotify(msg);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const handleInspectSpreadsheet = async (inputOverride?: string) => {
-    if (needsDriveAuth || !driveUser) {
+    if (needsSheetsAuth || !sheetsUser) {
       onNotify('Conectează-te mai întâi cu Google.');
       return;
     }
     const target = (inputOverride ?? googleSheetInput).trim();
     if (!extractSpreadsheetId(target)) {
-      onNotify('Introdu link-ul complet al foii Google Sheet (docs.google.com/spreadsheets/d/...) sau alege-o cu „Caută în Drive”.');
+      onNotify('Introdu link-ul complet al foii Google Sheet (docs.google.com/spreadsheets/d/...).');
       return;
     }
     try {
@@ -270,7 +180,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica Google Sheet-ul.';
       if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
+        setNeedsSheetsAuth(true);
       }
       onNotify(msg);
     } finally {
@@ -279,12 +189,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   };
 
   const handlePullFromGoogleSheet = async () => {
-    if (needsDriveAuth || !driveUser) {
+    if (needsSheetsAuth || !sheetsUser) {
       onNotify('Conectează-te mai întâi cu Google.');
       return;
     }
     if (!extractSpreadsheetId(googleSheetInput)) {
-      onNotify('Introdu sau selectează mai întâi foaia Google Sheet.');
+      onNotify('Introdu mai întâi link-ul foii Google Sheet.');
       return;
     }
     try {
@@ -302,7 +212,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Nu s-au putut citi datele din Google Sheet.';
       if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
+        setNeedsSheetsAuth(true);
       }
       onNotify(msg);
     } finally {
@@ -311,12 +221,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   };
 
   const handlePreparePushToSheet = async () => {
-    if (needsDriveAuth || !driveUser) {
+    if (needsSheetsAuth || !sheetsUser) {
       onNotify('Conectează-te mai întâi cu Google.');
       return;
     }
     if (!extractSpreadsheetId(googleSheetInput)) {
-      onNotify('Introdu sau selectează mai întâi foaia Google Sheet.');
+      onNotify('Introdu mai întâi link-ul foii Google Sheet.');
       return;
     }
     if (!hasReal) {
@@ -350,7 +260,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica Google Sheet-ul.';
       if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
+        setNeedsSheetsAuth(true);
       }
       onNotify(msg);
     } finally {
@@ -359,12 +269,12 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   };
 
   const handlePrepareExtendSheet = async () => {
-    if (needsDriveAuth || !driveUser) {
+    if (needsSheetsAuth || !sheetsUser) {
       onNotify('Conectează-te mai întâi cu Google.');
       return;
     }
     if (!extractSpreadsheetId(googleSheetInput)) {
-      onNotify('Introdu sau selectează mai întâi foaia Google Sheet.');
+      onNotify('Introdu mai întâi link-ul foii Google Sheet.');
       return;
     }
     try {
@@ -380,7 +290,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica Google Sheet-ul.';
       if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
+        setNeedsSheetsAuth(true);
       }
       onNotify(msg);
     } finally {
@@ -408,56 +318,6 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     onNotify('Fișierul ConsumFlota_AutoSync.gs a fost descărcat.');
   };
 
-  const handleListDriveFiles = async () => {
-    if (needsDriveAuth || !driveUser) {
-      onNotify('Conectează-te mai întâi cu Google Drive.');
-      return;
-    }
-    try {
-      setLoadingDriveFiles(true);
-      const files = await listDriveFiles(driveFolderInput);
-      setDriveFileList(files);
-      onNotify(`Găsite ${files.length} fișiere în Google Drive.`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Nu s-au putut lista fișierele din Google Drive.');
-    } finally {
-      setLoadingDriveFiles(false);
-    }
-  };
-
-  const handleImportDriveFile = async (fileIdOrUrl: string) => {
-    if (needsDriveAuth || !driveUser) {
-      onNotify('Conectează-te mai întâi cu Google Drive.');
-      return;
-    }
-    const cleanId = fileIdOrUrl.trim();
-    if (!cleanId) {
-      onNotify('Introdu un ID sau link Google Drive valid.');
-      return;
-    }
-    try {
-      setBusy('drive_import');
-      const { blob, name, mimeType } = await downloadDriveFileBlob(cleanId);
-      const file = new File([blob], name, { type: mimeType });
-
-      if (name.toLowerCase().endsWith('.json') || name.toLowerCase().endsWith('.cfbackup')) {
-        const text = await blob.text();
-        const restored = await importEncryptedBackup(text, pin);
-        onRestoreState(restored);
-        onNotify(`Backup-ul „${name}” a fost importat cu succes din Google Drive.`);
-      } else if (onQueueImport) {
-        onQueueImport('multi', file);
-        onNotify(`Fișierul „${name}” a fost descărcat din Google Drive și pregătit pentru import.`);
-      } else {
-        onNotify(`Fișier descărcat din Google Drive: ${name}`);
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Eroare la descărcarea fișierului din Google Drive.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   useEffect(() => {
     setLocalIdbMeta(autoBackupMeta);
   }, [autoBackupMeta]);
@@ -480,24 +340,24 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    void getAccessToken().then((tok) => {
+    void getSheetsAccessToken().then((tok) => {
       if (!mounted) return;
-      if (tok && getCurrentDriveUser()) {
-        setDriveUser(getCurrentDriveUser());
-        setNeedsDriveAuth(false);
+      if (tok && getCurrentSheetsUser()) {
+        setSheetsUser(getCurrentSheetsUser());
+        setNeedsSheetsAuth(false);
       }
     });
-    const unsub = initDriveAuth(
+    const unsub = initGoogleSheetsAuth(
       (user) => {
         if (!mounted) return;
-        setDriveUser(user);
-        setNeedsDriveAuth(false);
-        setDriveAuthError(null);
+        setSheetsUser(user);
+        setNeedsSheetsAuth(false);
+        setSheetsAuthError(null);
       },
       () => {
         if (!mounted) return;
-        setDriveUser(getCurrentDriveUser());
-        setNeedsDriveAuth(true);
+        setSheetsUser(getCurrentSheetsUser());
+        setNeedsSheetsAuth(true);
       }
     );
     return () => {
@@ -510,120 +370,31 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
   const pcSupported = isPcFolderApiSupported();
   const nativeMobile = isNativeMobileFolderSupported();
 
-  const handleTargetEmailChange = (value: string) => {
-    setTargetDriveEmail(value);
-    saveTargetDriveEmail(value);
-  };
-
-  const handleDriveFolderChange = (value: string) => {
-    setDriveFolderInput(value);
-    saveDriveFolderInput(value);
-  };
-
-  const handleDriveLogin = async () => {
-    const cleanEmail = targetDriveEmail.trim();
-    if (cleanEmail && !isValidEmail(cleanEmail)) {
-      onNotify('Introdu o adresă de email validă pentru Google Drive.');
-      return;
-    }
+  const handleSheetsLogin = async () => {
     try {
-      setBusy('drive_auth');
-      setDriveAuthError(null);
-      const res = await googleDriveSignIn(cleanEmail || undefined);
-      setDriveUser(res.user);
-      setNeedsDriveAuth(false);
-      if (!cleanEmail && res.user.email) {
-        handleTargetEmailChange(res.user.email);
-      }
-      onNotify(`Conectat la Google Drive cu contul ${res.user.email || 'Google'}.`);
+      setBusy('sheets_auth');
+      setSheetsAuthError(null);
+      const res = await googleSheetsSignIn();
+      setSheetsUser(res.user);
+      setNeedsSheetsAuth(false);
+      onNotify(`Conectat la Google Sheets cu contul ${res.user.email || 'Google'}.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Eroare la conectarea cu Google Drive.';
-      setDriveAuthError(msg);
+      const msg = err instanceof Error ? err.message : 'Eroare la conectarea cu Google.';
+      setSheetsAuthError(msg);
       onNotify(msg);
     } finally {
       setBusy(null);
     }
   };
 
-  const handleDriveLogout = async () => {
+  const handleSheetsLogout = async () => {
     try {
-      setBusy('drive_logout');
-      await googleDriveLogout();
-      setDriveUser(null);
-      setNeedsDriveAuth(true);
-      setDriveAuthError(null);
-      onNotify('Contul Google Drive a fost deconectat.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handlePrepareDriveSave = async () => {
-    const token = await getAccessToken();
-    if (!token || needsDriveAuth) {
-      setNeedsDriveAuth(true);
-      onNotify('Conectează-te mai întâi cu Google Drive.');
-      return;
-    }
-    const cleanTarget = targetDriveEmail.trim();
-    if (cleanTarget && !isValidEmail(cleanTarget)) {
-      onNotify('Adresa de email introdusă nu este validă.');
-      return;
-    }
-    const cleanFolder = driveFolderInput.trim();
-    if (cleanFolder && !extractDriveFolderId(cleanFolder)) {
-      onNotify('Link-ul sau ID-ul folderului Google Drive nu este valid.');
-      return;
-    }
-
-    try {
-      setBusy('drive_check');
-      const { existing, folder } = await checkExistingDriveBackup(cleanFolder || undefined);
-      const excelFiles = buildAllFleetExcelFilesForDrive(realState, readCurrentAnalysisSettings());
-      const fileNames = [DRIVE_BACKUP_FILE_NAME, ...excelFiles.map((f) => f.name)];
-
-      setConfirmAction({
-        kind: 'drive_save',
-        overwriting: Boolean(existing),
-        targetEmail: cleanTarget,
-        connectedEmail: driveUser?.email || '',
-        folderName: folder.name || 'ConsumFlota_Date',
-        folderId: folder.id || DEFAULT_DRIVE_FOLDER_ID,
-        fileNames,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica Google Drive.';
-      if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
-      }
-      onNotify(msg);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handlePrepareDriveRestore = async () => {
-    const token = await getAccessToken();
-    if (!token || needsDriveAuth) {
-      setNeedsDriveAuth(true);
-      onNotify('Conectează-te mai întâi cu Google Drive.');
-      return;
-    }
-    const cleanFolder = driveFolderInput.trim();
-    try {
-      setBusy('drive_check');
-      const { folder } = await checkExistingDriveBackup(cleanFolder || undefined);
-      setConfirmAction({
-        kind: 'drive_restore',
-        connectedEmail: driveUser?.email || '',
-        folderName: folder.name || 'folderul configurat',
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Nu s-a putut verifica folderul Google Drive.';
-      if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-        setNeedsDriveAuth(true);
-      }
-      onNotify(msg);
+      setBusy('sheets_logout');
+      await googleSheetsLogout();
+      setSheetsUser(null);
+      setNeedsSheetsAuth(true);
+      setSheetsAuthError(null);
+      onNotify('Contul Google a fost deconectat.');
     } finally {
       setBusy(null);
     }
@@ -758,62 +529,6 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       return;
     }
 
-    if (act.kind === 'drive_save') {
-      try {
-        setBusy('drive_save');
-        const excelFiles = buildAllFleetExcelFilesForDrive(
-          realState,
-          readCurrentAnalysisSettings()
-        );
-        const meta = await saveAllFleetDataToGoogleDrive(
-          realState,
-          pin,
-          excelFiles,
-          act.targetEmail || undefined,
-          driveFolderInput.trim() || undefined
-        );
-        setDriveMeta(meta);
-        onNotify(
-          `Salvate ${meta.savedFileNames?.length ?? 1} fișiere în folderul Google Drive „${
-            meta.folderName || act.folderName
-          }”.`
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Eroare la salvarea în Google Drive.';
-        if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-          setNeedsDriveAuth(true);
-        }
-        onNotify(msg);
-      } finally {
-        setBusy(null);
-      }
-      return;
-    }
-
-    if (act.kind === 'drive_restore') {
-      try {
-        setBusy('drive_restore');
-        const restored = await loadRealDataFromGoogleDrive(
-          pin,
-          driveFolderInput.trim() || undefined
-        );
-        onRestoreState(restored);
-        onNotify('Datele reale au fost restaurate din folderul Google Drive.');
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Nu s-a putut încărca backup-ul din Google Drive. Verifică PIN-ul.';
-        if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-          setNeedsDriveAuth(true);
-        }
-        onNotify(msg);
-      } finally {
-        setBusy(null);
-      }
-      return;
-    }
-
     if (act.kind === 'sheets_push') {
       try {
         setBusy('sheets_push');
@@ -826,7 +541,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Eroare la sincronizarea Google Sheet-ului.';
         if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-          setNeedsDriveAuth(true);
+          setNeedsSheetsAuth(true);
         }
         onNotify(msg);
       } finally {
@@ -847,7 +562,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Eroare la extinderea formulelor și Pivot-ului.';
         if (msg.toLowerCase().includes('expirat') || msg.toLowerCase().includes('activă')) {
-          setNeedsDriveAuth(true);
+          setNeedsSheetsAuth(true);
         }
         onNotify(msg);
       } finally {
@@ -865,37 +580,22 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
     }
   };
 
-  const connectedEmail = driveUser?.email || '';
-  const cleanTargetEmail = targetDriveEmail.trim();
-  const resolvedFolderUrl = buildDriveFolderUrl(driveFolderInput);
-  const willShareDifferentEmail =
-    Boolean(cleanTargetEmail) &&
-    isValidEmail(cleanTargetEmail) &&
-    Boolean(connectedEmail) &&
-    cleanTargetEmail.toLowerCase() !== connectedEmail.toLowerCase();
-
   return (
     <div className="space-y-3 text-xs">
       <div className="rounded-xl border border-sky-200 bg-sky-50/75 p-3.5 space-y-1.5 text-sky-950">
         <div className="flex items-center gap-1.5 font-bold text-xs text-sky-900">
           <Info className="h-3.5 w-3.5 text-sky-700 shrink-0" />
-          <span>Unde găsești backup-urile (de ce folderul Drive sau Telefon poate fi gol)</span>
+          <span>Unde găsești backup-urile locale (PC, Telefon &amp; IndexedDB)</span>
         </div>
         <ul className="space-y-1 text-[11px] leading-relaxed text-sky-900/90">
           <li>
-            <strong>1. Google Drive (Gmail):</strong> Nu se încarcă nimic automat în folder fără
-            acordul tău. Conectează-te mai jos cu <strong>Sign in with Google</strong> și apasă{' '}
-            <strong>Salvează tot în Folder Drive</strong> ca să apară fișierele în folderul Drive.
+            <strong>1. Telefon / PC:</strong> În aplicația Android instalată fișierul criptat{' '}
+            <code className="font-mono text-[10px]">.cfbackup.json</code> se salvează în{' '}
+            <strong>Documente / ConsumFlota_Date</strong> sau în orice folder ales. Pe PC poți alege
+            direct folderul <strong>ConsumFlota_Date</strong>.
           </li>
           <li>
-            <strong>2. Telefon:</strong> Dacă folosești aplicația din browser (Chrome), fișierul{' '}
-            <code className="font-mono text-[10px]">.cfbackup.json</code> ajunge în folderul{' '}
-            <strong>Descărcări (Downloads)</strong> al telefonului doar după ce apeși{' '}
-            <strong>Descarcă backup în Telefon</strong>. În APK-ul Android instalat se salvează în{' '}
-            <strong>Documente / ConsumFlota_Date</strong>.
-          </li>
-          <li>
-            <strong>3. Automat (fără intervenție):</strong> Aplicația salvează automat la fiecare 10
+            <strong>2. Automat (fără intervenție):</strong> Aplicația salvează automat la fiecare 10
             minute în memoria locală <strong>IndexedDB</strong> de mai jos (folosește{' '}
             <strong>Restaurează din IndexedDB</strong> dacă ai nevoie).
           </li>
@@ -920,34 +620,6 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             )}
             {confirmAction.kind === 'idb_restore' && (
               <p>Restaurezi ultima copie de siguranță reală salvată automat în IndexedDB?</p>
-            )}
-            {confirmAction.kind === 'drive_save' && (
-              <>
-                <p>
-                  {confirmAction.overwriting
-                    ? `Actualizezi și suprascrii toate fișierele în folderul Google Drive „${confirmAction.folderName}” (${confirmAction.connectedEmail || 'contul conectat'})?`
-                    : `Salvezi toate datele și rapoartele în folderul Google Drive „${confirmAction.folderName}” (${confirmAction.connectedEmail || 'contul conectat'})?`}
-                </p>
-                <div className="rounded-lg border border-amber-200 bg-white/80 px-2.5 py-1.5 font-mono text-[10px] text-slate-800">
-                  {confirmAction.fileNames.join(' · ')}
-                </div>
-                {confirmAction.targetEmail &&
-                  confirmAction.connectedEmail &&
-                  confirmAction.targetEmail.toLowerCase() !==
-                    confirmAction.connectedEmail.toLowerCase() && (
-                    <p>
-                      Fișierele vor fi partajate automat și cu adresa{' '}
-                      <span className="font-semibold">{confirmAction.targetEmail}</span>.
-                    </p>
-                  )}
-              </>
-            )}
-            {confirmAction.kind === 'drive_restore' && (
-              <p>
-                Încarci backup-ul din folderul Google Drive „{confirmAction.folderName}” (
-                {confirmAction.connectedEmail || 'contul conectat'}) și înlocuiești datele curente
-                din aplicație?
-              </p>
             )}
             {confirmAction.kind === 'sheets_push' && (
               <>
@@ -1206,252 +878,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         )}
       </div>
 
-      {/* 3. Google Drive Cloud Backup & Full Excel Reports in User Folder */}
-      <div className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900">
-            <Cloud className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Google Drive — Salvare Completă &amp; Import Direct din Drive</span>
-          </div>
-          {!needsDriveAuth && connectedEmail ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-              <CheckCircle2 className="h-3 w-3" />
-              Conectat: {connectedEmail}
-            </span>
-          ) : (
-            <span className="text-[10px] font-medium text-slate-500">Neconectat</span>
-          )}
-        </div>
-
-        <p className="text-[11px] text-slate-500">
-          Poți introduce link-ul sau ID-ul oricărui fișier sau Excel din Google Drive, ori poți lista fișierele recente din Drive pentru a le importa instant.
-        </p>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            type="text"
-            value={driveFileInput}
-            onChange={(e) => setDriveFileInput(e.target.value)}
-            placeholder="Link sau ID fișier Google Drive (Excel / Backup)..."
-            className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
-          />
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={busy !== null || needsDriveAuth}
-              onClick={() => void handleListDriveFiles()}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-            >
-              {loadingDriveFiles ? 'Se listează...' : 'Listare fișiere'}
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null || needsDriveAuth || !driveFileInput.trim()}
-              onClick={() => void handleImportDriveFile(driveFileInput)}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-            >
-              Importă din Drive
-            </button>
-          </div>
-        </div>
-
-        {driveFileList.length > 0 && (
-          <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1 max-h-40 overflow-y-auto">
-            <div className="text-[10px] font-bold text-slate-700 px-1">Fișiere recente în Google Drive:</div>
-            {driveFileList.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] hover:bg-slate-50"
-              >
-                <div className="min-w-0 truncate">
-                  <span className="font-semibold text-slate-800">{f.name}</span>
-                  {f.modifiedTime && (
-                    <span className="ml-2 text-slate-400 text-[10px]">{fmtDate(f.modifiedTime)}</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {f.mimeType === 'application/vnd.google-apps.spreadsheet' && (
-                    <button
-                      type="button"
-                      disabled={busy !== null}
-                      onClick={() => {
-                        const url = buildSpreadsheetUrl(f.id);
-                        handleGoogleSheetInputChange(url || f.id);
-                        void handleInspectSpreadsheet(url || f.id);
-                      }}
-                      className="rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-800"
-                    >
-                      Sheet Live
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => {
-                      setDriveFileInput(f.id);
-                      void handleImportDriveFile(f.id);
-                    }}
-                    className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-900"
-                  >
-                    Importă
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <label className="block space-y-1">
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-              <Mail className="h-3 w-3 text-slate-500" />
-              <span>Email Google Drive</span>
-            </span>
-            <input
-              type="email"
-              value={targetDriveEmail}
-              onChange={(e) => handleTargetEmailChange(e.target.value)}
-              placeholder="voicutica@gmail.com"
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
-            />
-          </label>
-
-          <div className="block space-y-1">
-            <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700">
-              <label htmlFor="drive-folder-input" className="flex items-center gap-1.5">
-                <FolderOpen className="h-3 w-3 text-slate-500" />
-                <span>Link sau ID Folder Drive</span>
-              </label>
-              <a
-                href={resolvedFolderUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline"
-              >
-                <span>Deschide folder</span>
-                <ExternalLink className="h-2.5 w-2.5" />
-              </a>
-            </div>
-            <input
-              id="drive-folder-input"
-              type="text"
-              value={driveFolderInput}
-              onChange={(e) => handleDriveFolderChange(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:bg-white focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {willShareDifferentEmail && !needsDriveAuth && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] text-emerald-900">
-            Conectat ca <span className="font-semibold">{connectedEmail}</span> — la salvare,
-            fișierele vor fi partajate și cu{' '}
-            <span className="font-semibold">{cleanTargetEmail}</span> (sau apasă „Schimbă contul
-            Google”).
-          </div>
-        )}
-
-        {driveMeta && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600 space-y-0.5">
-            <div>
-              Ultima salvare Drive:{' '}
-              <span className="font-semibold text-slate-900">{fmtDate(driveMeta.savedAt)}</span> ·
-              Folder:{' '}
-              <span className="font-semibold text-slate-800">
-                {driveMeta.folderName || 'ConsumFlota_Date'}
-              </span>{' '}
-              · Cont: <span className="font-semibold text-slate-800">{driveMeta.accountEmail || '—'}</span>
-            </div>
-            {driveMeta.savedFileNames && driveMeta.savedFileNames.length > 0 && (
-              <div className="text-[10px] text-slate-500">
-                Fișiere salvate: {driveMeta.savedFileNames.join(', ')}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {needsDriveAuth ? (
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void handleDriveLogin()}
-              className="gsi-material-button"
-            >
-              <div className="gsi-material-button-content-wrapper">
-                <div className="gsi-material-button-icon">
-                  <GoogleLogoSvg />
-                </div>
-                <span className="gsi-material-button-contents">
-                  {busy === 'drive_auth' ? 'Se conectează...' : 'Sign in with Google'}
-                </span>
-              </div>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void handlePrepareDriveSave()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
-              >
-                <CloudUpload className="h-3.5 w-3.5" />
-                <span>
-                  {busy === 'drive_save' ? 'Se salvează tot...' : 'Salvează tot în Folder Drive'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void handlePrepareDriveRestore()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <CloudDownload className="h-3.5 w-3.5" />
-                <span>Încarcă din Folder Drive</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void handleDriveLogin()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <span>Schimbă contul Google</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void handleDriveLogout()}
-                className="ml-auto text-[11px] font-medium text-slate-500 hover:text-slate-800"
-              >
-                Deconectează
-              </button>
-            </>
-          )}
-        </div>
-
-        {driveAuthError && (
-          <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-relaxed text-rose-900">
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" />
-              <span>{driveAuthError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setDriveAuthError(null)}
-              aria-label="Închide mesajul"
-              className="shrink-0 rounded p-0.5 text-rose-700 hover:bg-rose-100"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* 4. Live Google Sheets Sync (CONSUM NOU) & Auto-Extending Formula/Pivot Script */}
+      {/* 3. Live Google Sheets Sync (CONSUM NOU) & Auto-Extending Formula/Pivot Script */}
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-bold text-slate-900">
@@ -1482,16 +909,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
-              disabled={busy !== null || needsDriveAuth}
-              onClick={() => void handleFindSpreadsheetsInDrive()}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Search className="h-3 w-3" />
-              <span>{busy === 'sheets_search' ? 'Se caută...' : 'Caută în Drive'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null || needsDriveAuth || !extractSpreadsheetId(googleSheetInput)}
+              disabled={busy !== null || needsSheetsAuth || !extractSpreadsheetId(googleSheetInput)}
               onClick={() => void handleInspectSpreadsheet()}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
@@ -1511,41 +929,6 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             )}
           </div>
         </div>
-
-        {driveSheetsList.length > 0 && (
-          <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1 max-h-36 overflow-y-auto">
-            <div className="text-[10px] font-bold text-slate-700 px-1">
-              Foi Google Sheets găsite în Drive:
-            </div>
-            {driveSheetsList.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] hover:bg-slate-50"
-              >
-                <div className="min-w-0 truncate">
-                  <span className="font-semibold text-slate-800">{s.name}</span>
-                  {s.modifiedTime && (
-                    <span className="ml-2 text-[10px] text-slate-400">
-                      {fmtDate(s.modifiedTime)}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => {
-                    const url = buildSpreadsheetUrl(s.id);
-                    handleGoogleSheetInputChange(url || s.id);
-                    void handleInspectSpreadsheet(url || s.id);
-                  }}
-                  className="rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-800 shrink-0"
-                >
-                  Conectează
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
 
         {sheetInspection && (
           <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[11px] text-slate-700 space-y-1">
@@ -1572,13 +955,13 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
           </div>
         )}
 
-        {needsDriveAuth ? (
+        {needsSheetsAuth ? (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={busy !== null}
-                onClick={() => void handleDriveLogin()}
+                onClick={() => void handleSheetsLogin()}
                 className="gsi-material-button"
               >
                 <div className="gsi-material-button-content-wrapper">
@@ -1586,7 +969,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
                     <GoogleLogoSvg />
                   </div>
                   <span className="gsi-material-button-contents">
-                    {busy === 'drive_auth' ? 'Se conectează...' : 'Sign in with Google'}
+                    {busy === 'sheets_auth' ? 'Se conectează...' : 'Sign in with Google'}
                   </span>
                 </div>
               </button>
@@ -1594,15 +977,15 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
                 Autentifică-te cu Google pentru sincronizare directă în Google Sheets.
               </span>
             </div>
-            {driveAuthError && (
+            {sheetsAuthError && (
               <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] leading-relaxed text-rose-900">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" />
-                  <span>{driveAuthError}</span>
+                  <span>{sheetsAuthError}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDriveAuthError(null)}
+                  onClick={() => setSheetsAuthError(null)}
                   aria-label="Închide mesajul"
                   className="shrink-0 rounded p-0.5 text-rose-700 hover:bg-rose-100"
                 >
@@ -1653,6 +1036,15 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
                   ? 'Se extinde...'
                   : 'Extinde Formule & Pivot în Sheet'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handleSheetsLogout()}
+              className="ml-auto text-[11px] font-medium text-slate-500 hover:text-slate-800"
+            >
+              Deconectează ({sheetsUser?.email || 'Google'})
             </button>
           </div>
         )}

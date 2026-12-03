@@ -74,14 +74,14 @@ const COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nr: 170,
-  an: 130,
-  normat: 145,
-  dept: 165,
-  altConsum: 115,
-  vanduta: 100,
-  exclus: 155,
-  act: 54,
+  nr: 106,
+  an: 78,
+  normat: 82,
+  dept: 114,
+  altConsum: 72,
+  vanduta: 66,
+  exclus: 94,
+  act: 38,
 };
 
 const PAGE_SIZE = 100;
@@ -161,9 +161,26 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   const rulesMatrixRef = useRef<HTMLElement>(null);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_camioane_v1',
-    DEFAULT_WIDTHS,
-    50
+    'cf_cols_camioane_v2',
+    { _rowNum: 36, ...DEFAULT_WIDTHS },
+    28
+  );
+  const rowNumW = getWidth('_rowNum', 36);
+  const totalTrucksTableWidth =
+    rowNumW + COLS.reduce((sum, c) => sum + getWidth(c.key), 0);
+
+  const {
+    getWidth: getRuleW,
+    startResize: startRuleResize,
+    resetWidth: resetRuleWidth,
+  } = useResizableColumns(
+    'cf_cols_norm_rules_v2',
+    {
+      year: 76,
+      activeCount: 80,
+      act: 40,
+    },
+    38
   );
 
   const allPlates = useMemo(() => {
@@ -625,20 +642,83 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
             </div>
           </div>
 
+          {(() => {
+            const rYearW = getRuleW('year', 76);
+            const rDeptWidths = normRuleDepts.map((d) => getRuleW(`d_${d}`, 112));
+            const rActiveW = getRuleW('activeCount', 80);
+            const rActW = getRuleW('act', 40);
+            const totalRulesW =
+              rYearW + rDeptWidths.reduce((s, v) => s + v, 0) + rActiveW + rActW;
+            return (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+            <table
+              style={{
+                width: `${totalRulesW}px`,
+                minWidth: `${totalRulesW}px`,
+                maxWidth: `${totalRulesW}px`,
+                tableLayout: 'fixed',
+              }}
+              className="border-collapse text-left text-xs"
+            >
+              <colgroup>
+                <col style={{ width: `${rYearW}px`, minWidth: `${rYearW}px`, maxWidth: `${rYearW}px` }} />
+                {normRuleDepts.map((dept, i) => (
+                  <col
+                    key={dept}
+                    style={{ width: `${rDeptWidths[i]}px`, minWidth: `${rDeptWidths[i]}px`, maxWidth: `${rDeptWidths[i]}px` }}
+                  />
+                ))}
+                <col style={{ width: `${rActiveW}px`, minWidth: `${rActiveW}px`, maxWidth: `${rActiveW}px` }} />
+                <col style={{ width: `${rActW}px`, minWidth: `${rActW}px`, maxWidth: `${rActW}px` }} />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-700">
-                  <th className="px-4 py-2.5 font-semibold w-28">An Fabricație</th>
-                  {normRuleDepts.map((dept) => (
-                    <th key={dept} className="px-3 py-2.5 font-semibold min-w-[140px]">
-                      {getNormRuleDeptLabel(dept)} (L/100)
-                    </th>
-                  ))}
-                  <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
-                    Camioane active
+                  <th
+                    style={{ width: `${rYearW}px`, minWidth: `${rYearW}px`, maxWidth: `${rYearW}px` }}
+                    className="relative px-2.5 py-2 font-semibold align-top text-[11px] whitespace-normal break-words leading-tight"
+                  >
+                    <span className="block pr-2">An Fabricație</span>
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startRuleResize('year', x, 76)}
+                      onReset={() => resetRuleWidth('year')}
+                    />
                   </th>
-                  <th className="px-3 py-2.5 w-12" />
+                  {normRuleDepts.map((dept, i) => {
+                    const dk = `d_${dept}`;
+                    const dw = rDeptWidths[i];
+                    return (
+                      <th
+                        key={dept}
+                        style={{ width: `${dw}px`, minWidth: `${dw}px`, maxWidth: `${dw}px` }}
+                        className="relative px-2 py-2 font-semibold align-top text-[11px] whitespace-normal break-words leading-tight"
+                      >
+                        <span className="block pr-2">{getNormRuleDeptLabel(dept)} (L/100)</span>
+                        <ColumnResizeHandle
+                          onStartResize={(x) => startRuleResize(dk, x, 112)}
+                          onReset={() => resetRuleWidth(dk)}
+                        />
+                      </th>
+                    );
+                  })}
+                  <th
+                    style={{ width: `${rActiveW}px`, minWidth: `${rActiveW}px`, maxWidth: `${rActiveW}px` }}
+                    className="relative px-2 py-2 font-semibold text-right align-top text-[11px] whitespace-normal break-words leading-tight"
+                  >
+                    <span className="block pr-2">Camioane active</span>
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startRuleResize('activeCount', x, 80)}
+                      onReset={() => resetRuleWidth('activeCount')}
+                    />
+                  </th>
+                  <th
+                    style={{ width: `${rActW}px`, minWidth: `${rActW}px`, maxWidth: `${rActW}px` }}
+                    className="relative px-2 py-2"
+                  >
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startRuleResize('act', x, 40)}
+                      onReset={() => resetRuleWidth('act')}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -649,7 +729,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                   );
                   return (
                     <tr key={year} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2 font-mono-num font-bold text-slate-900">
+                      <td className="px-2.5 py-2 font-mono-num font-bold text-slate-900">
                         {year}
                       </td>
                       {normRuleDepts.map((dept) => {
@@ -659,28 +739,28 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                           (dept === 'ALT_CONSUM' ? normRules.rules[`${year}|COMUNITATE`] : undefined);
                         const count = matchCountByYearDept[key] || 0;
                         return (
-                          <td key={dept} className="px-3 py-1.5">
-                            <div className="flex items-center gap-2">
+                          <td key={dept} className="px-2 py-1.5">
+                            <div className="flex items-center gap-1.5">
                               <EditableCellInput
                                 value={val != null && val > 0 ? String(val) : ''}
                                 inputMode="decimal"
-                                placeholder="ex. 17.5"
+                                placeholder="17.5"
                                 onCommit={(next) => handleUpdateRuleCell(year, dept, next)}
-                                className="w-24 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-mono-num font-semibold text-slate-900 placeholder:text-slate-300 focus:border-slate-600 focus:outline-none"
+                                className="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono-num font-semibold text-slate-900 placeholder:text-slate-300 focus:border-slate-600 focus:outline-none"
                               />
                               {count > 0 && (
                                 <span className="font-mono-num text-[10px] text-slate-400 whitespace-nowrap">
-                                  {count} cam.
+                                  {count}
                                 </span>
                               )}
                             </div>
                           </td>
                         );
                       })}
-                      <td className="px-3 py-2 text-right font-mono-num text-slate-500">
+                      <td className="px-2 py-2 text-right font-mono-num text-slate-500">
                         {rowMatchTotal} cam.
                       </td>
-                      <td className="px-3 py-2 text-center">
+                      <td className="px-2 py-2 text-center">
                         <button
                           type="button"
                           onClick={() => handleRemoveYear(year)}
@@ -697,6 +777,8 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
               </tbody>
             </table>
           </div>
+            );
+          })()}
 
           <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-[11px] text-slate-600 font-mono-num">
@@ -800,40 +882,89 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
       {/* Main Truck Table */}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <DualScrollContainer maxHeightClass="max-h-[68vh]">
-          <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
+          <table
+            style={{
+              width: `${totalTrucksTableWidth}px`,
+              minWidth: `${totalTrucksTableWidth}px`,
+              maxWidth: `${totalTrucksTableWidth}px`,
+              tableLayout: 'fixed',
+            }}
+            className="border-separate border-spacing-0 text-xs"
+          >
+            <colgroup>
+              <col style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px` }} />
+              {COLS.map((c) => {
+                const w = getWidth(c.key);
+                return (
+                  <col
+                    key={c.key}
+                    style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                  />
+                );
+              })}
+            </colgroup>
             <thead className="sticky top-0 z-30">
               <tr>
-                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-400" />
-                {COLS.map((c, i) => {
-                  const w = getWidth(c.key);
-                  return (
-                    <th
-                      key={c.key}
-                      style={{ width: `${w}px`, minWidth: `${w}px` }}
-                      className={`border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-400 ${
-                        i === 0 ? 'sticky left-[40px] z-40' : ''
-                      }`}
-                    >
-                      {colLetter(i)}
-                    </th>
-                  );
-                })}
-              </tr>
-              <tr>
-                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2.5 text-center font-normal text-slate-500">
-                  1
+                <th
+                  style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                  className="sticky z-40 border-r border-b border-slate-200 bg-slate-100 px-1 py-1 text-center font-normal text-slate-400 relative"
+                >
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('_rowNum', x, 36)}
+                    onReset={() => resetWidth('_rowNum')}
+                  />
                 </th>
                 {COLS.map((c, i) => {
                   const w = getWidth(c.key);
                   return (
                     <th
                       key={c.key}
-                      style={{ width: `${w}px`, minWidth: `${w}px` }}
-                      className={`relative border-r border-b border-slate-600 bg-slate-700 px-3 py-2.5 text-left font-bold text-slate-100 whitespace-nowrap ${
-                        i === 0 ? 'sticky left-[40px] z-40' : ''
+                      style={{
+                        width: `${w}px`,
+                        minWidth: `${w}px`,
+                        maxWidth: `${w}px`,
+                        ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                      }}
+                      className={`relative border-r border-b border-slate-200 bg-slate-100 px-1.5 py-1 text-center font-normal text-slate-400 ${
+                        i === 0 ? 'sticky z-40' : ''
+                      }`}
+                    >
+                      <span className="truncate block pr-1.5">{colLetter(i)}</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize(c.key, x)}
+                        onReset={() => resetWidth(c.key)}
+                      />
+                    </th>
+                  );
+                })}
+              </tr>
+              <tr>
+                <th
+                  style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                  className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-2 text-center font-normal text-slate-500 relative"
+                >
+                  1
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('_rowNum', x, 36)}
+                    onReset={() => resetWidth('_rowNum')}
+                  />
+                </th>
+                {COLS.map((c, i) => {
+                  const w = getWidth(c.key);
+                  return (
+                    <th
+                      key={c.key}
+                      style={{
+                        width: `${w}px`,
+                        minWidth: `${w}px`,
+                        maxWidth: `${w}px`,
+                        ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                      }}
+                      className={`relative border-r border-b border-slate-600 bg-slate-700 px-2 py-2 align-top text-left text-[11px] font-bold text-slate-100 whitespace-normal break-words leading-tight ${
+                        i === 0 ? 'sticky z-40' : ''
                       } ${c.key === 'altConsum' || c.key === 'vanduta' || c.key === 'exclus' ? 'text-center' : ''}`}
                     >
-                      <span className="truncate block pr-2">{c.label}</span>
+                      <span className="block pr-2">{c.label}</span>
                       <ColumnResizeHandle
                         tone="dark"
                         onStartResize={(x) => startResize(c.key, x)}
@@ -858,14 +989,25 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                     : 'bg-white text-slate-900';
                 };
                 const rowNum = (showAllRows ? 0 : (safePage - 1) * PAGE_SIZE) + idx + 2;
+                const nrW = getWidth('nr');
+                const anW = getWidth('an');
+                const normatW = getWidth('normat');
+                const deptW = getWidth('dept');
+                const altW = getWidth('altConsum');
+                const vandW = getWidth('vanduta');
+                const exclW = getWidth('exclus');
+                const actW = getWidth('act');
                 return (
                   <tr key={p} className="group hover:bg-slate-50/80">
-                    <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1.5 text-center font-normal text-slate-500 font-mono-num">
+                    <th
+                      style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                      className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1.5 text-center font-normal text-slate-500 font-mono-num"
+                    >
                       {rowNum}
                     </th>
                     <td
-                      style={{ width: `${getWidth('nr')}px`, minWidth: `${getWidth('nr')}px` }}
-                      className={`sticky left-[40px] z-20 border-r border-b border-slate-200 p-0 ${
+                      style={{ width: `${nrW}px`, minWidth: `${nrW}px`, maxWidth: `${nrW}px`, left: `${rowNumW}px` }}
+                      className={`sticky z-20 border-r border-b border-slate-200 p-0 ${
                         isSold
                           ? 'bg-slate-100 text-slate-500 line-through'
                           : ts === 'mis'
@@ -879,41 +1021,41 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                           const np = plate(val);
                           if (np && np !== p) onRenameTruck(p, np);
                         }}
-                        className="w-full bg-transparent px-3 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
+                        className="w-full bg-transparent px-2 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
                       />
                     </td>
                     <td
-                      style={{ width: `${getWidth('an')}px` }}
+                      style={{ width: `${anW}px`, minWidth: `${anW}px`, maxWidth: `${anW}px` }}
                       className={`border-r border-b border-slate-200 p-0 ${incField(meta.y)}`}
                     >
                       <EditableCellInput
                         inputMode="numeric"
                         value={meta.y != null ? String(meta.y) : ''}
                         onCommit={(val) => onUpdateTruck(p, 'y', val)}
-                        placeholder={isSold ? 'Vândută' : 'ex. 2026'}
-                        className="w-full bg-transparent px-3 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
+                        placeholder={isSold ? 'Vândută' : '2026'}
+                        className="w-full bg-transparent px-2 py-2 font-mono-num focus:outline-2 focus:outline-slate-600"
                       />
                     </td>
                     <td
-                      style={{ width: `${getWidth('normat')}px` }}
+                      style={{ width: `${normatW}px`, minWidth: `${normatW}px`, maxWidth: `${normatW}px` }}
                       className={`border-r border-b border-slate-200 p-0 ${incField(meta.n)}`}
                     >
                       <EditableCellInput
                         inputMode="decimal"
                         value={meta.n != null ? String(meta.n) : ''}
                         onCommit={(val) => onUpdateTruck(p, 'n', val)}
-                        placeholder={isSold ? 'Vândută' : 'ex. 17.5'}
-                        className="w-full bg-transparent px-3 py-2 font-mono-num font-semibold focus:outline-2 focus:outline-slate-600"
+                        placeholder={isSold ? 'Vândută' : '17.5'}
+                        className="w-full bg-transparent px-2 py-2 font-mono-num font-semibold focus:outline-2 focus:outline-slate-600"
                       />
                     </td>
                     <td
-                      style={{ width: `${getWidth('dept')}px` }}
+                      style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
                       className={`border-r border-b border-slate-200 p-0 ${incField(meta.d)}`}
                     >
                       <select
                         value={meta.d || ''}
                         onChange={(e) => onUpdateTruck(p, 'd', e.target.value)}
-                        className="w-full bg-transparent px-3 py-2 font-medium focus:outline-2 focus:outline-slate-600"
+                        className="w-full bg-transparent px-2 py-2 font-medium focus:outline-2 focus:outline-slate-600"
                       >
                         <option value="">{isSold ? 'Vândută' : '— Alege —'}</option>
                         {departments.map((d) => (
@@ -925,12 +1067,12 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       </select>
                     </td>
                     <td
-                      style={{ width: `${getWidth('altConsum')}px` }}
-                      className={`border-r border-b border-slate-200 px-2 py-1.5 text-center ${
+                      style={{ width: `${altW}px`, minWidth: `${altW}px`, maxWidth: `${altW}px` }}
+                      className={`border-r border-b border-slate-200 px-1.5 py-1.5 text-center ${
                         isAltConsum ? 'bg-sky-50/70' : 'bg-white'
                       }`}
                     >
-                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1">
                         <input
                           type="checkbox"
                           checked={isAltConsum}
@@ -944,10 +1086,10 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       </label>
                     </td>
                     <td
-                      style={{ width: `${getWidth('vanduta')}px` }}
-                      className="border-r border-b border-slate-200 bg-white px-2 py-1.5 text-center"
+                      style={{ width: `${vandW}px`, minWidth: `${vandW}px`, maxWidth: `${vandW}px` }}
+                      className="border-r border-b border-slate-200 bg-white px-1.5 py-1.5 text-center"
                     >
-                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1">
                         <input
                           type="checkbox"
                           checked={isSold}
@@ -961,12 +1103,12 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       </label>
                     </td>
                     <td
-                      style={{ width: `${getWidth('exclus')}px` }}
-                      className={`border-r border-b border-slate-200 px-2 py-1.5 text-center ${
+                      style={{ width: `${exclW}px`, minWidth: `${exclW}px`, maxWidth: `${exclW}px` }}
+                      className={`border-r border-b border-slate-200 px-1.5 py-1.5 text-center ${
                         isExcluded ? 'bg-red-50/70' : 'bg-white'
                       }`}
                     >
-                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center justify-center gap-1">
                         <input
                           type="checkbox"
                           checked={isExcluded}
@@ -984,8 +1126,8 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       </label>
                     </td>
                     <td
-                      style={{ width: `${getWidth('act')}px` }}
-                      className="border-b border-slate-200 bg-white px-2 py-1.5 text-center"
+                      style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
+                      className="border-b border-slate-200 bg-white px-1 py-1.5 text-center"
                     >
                       <button
                         type="button"
@@ -1002,12 +1144,15 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
               })}
               {/* Add new truck row */}
               <tr>
-                <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1.5 text-center font-normal text-slate-500 font-mono-num">
+                <th
+                  style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                  className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1.5 text-center font-normal text-slate-500 font-mono-num"
+                >
                   {filteredPlates.length + 2}
                 </th>
                 <td
-                  style={{ width: `${getWidth('nr')}px`, minWidth: `${getWidth('nr')}px` }}
-                  className="sticky left-[40px] z-20 border-r border-b border-slate-200 bg-slate-50 p-0"
+                  style={{ width: `${getWidth('nr')}px`, minWidth: `${getWidth('nr')}px`, maxWidth: `${getWidth('nr')}px`, left: `${rowNumW}px` }}
+                  className="sticky z-20 border-r border-b border-slate-200 bg-slate-50 p-0"
                 >
                   <input
                     type="text"
@@ -1020,8 +1165,8 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       }
                     }}
                     onBlur={handleAddNew}
-                    placeholder="+ camion nou (ex. SB60TLN)"
-                    className="w-full bg-transparent px-3 py-2 font-mono-num text-slate-800 placeholder:text-slate-400 focus:outline-2 focus:outline-slate-600"
+                    placeholder="+ camion nou"
+                    className="w-full bg-transparent px-2 py-2 font-mono-num text-slate-800 placeholder:text-slate-400 focus:outline-2 focus:outline-slate-600"
                   />
                 </td>
                 <td className="border-r border-b border-slate-200 bg-slate-50" />

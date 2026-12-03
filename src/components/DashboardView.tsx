@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -30,13 +30,16 @@ import {
 } from '../types/fleet';
 import {
   computeExcessLiters,
+  computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
   fmtRo,
   getAllDepartments,
   getDiffFromNorm,
   getRowStatus,
   norm,
+  normalizeDeptName,
   plate,
+  resolveGitsTripDept,
 } from '../utils/fleetEngine';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
@@ -93,16 +96,16 @@ const TABLE_COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  sofer: 195,
-  camion: 110,
-  dept: 110,
-  km: 95,
-  w: 135,
-  golGits: 120,
-  normat: 90,
-  dif: 95,
-  scor: 105,
-  status: 190,
+  sofer: 122,
+  camion: 80,
+  dept: 78,
+  km: 72,
+  w: 84,
+  golGits: 78,
+  normat: 68,
+  dif: 70,
+  scor: 70,
+  status: 116,
 };
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -127,21 +130,118 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onQuickSaveDriver,
   onQuickSaveAllDrivers,
 }) => {
+  const [globalDeptFilter, setGlobalDeptFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | RowStatus>('ALL');
-  const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
+  const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [exportingPdf, setExportingPdf] = useState<'dashboard' | 'dept' | null>(null);
   const captureContainerRef = useRef<HTMLDivElement>(null);
   const deptPerfRef = useRef<HTMLElement>(null);
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_dashboard_v1',
+    'cf_cols_dashboard_v2',
     DEFAULT_WIDTHS,
-    64
+    40
   );
+  const totalStatusTableWidth = TABLE_COLS.reduce((sum, c) => sum + getWidth(c.key), 0);
+
+  useEffect(() => {
+    setDeptFilter(globalDeptFilter);
+  }, [globalDeptFilter]);
+
+  const allDeptOptions = useMemo(() => {
+    const set = new Set<string>(['EXTERN', 'INTERN', 'COMUNITATE']);
+    for (const d of getAllDepartments(fullState)) {
+      const clean = normalizeDeptName(d);
+      if (clean) set.add(clean);
+    }
+    for (const d of departments) {
+      const clean = normalizeDeptName(d);
+      if (clean) set.add(clean);
+    }
+    for (const r of analizaRows) {
+      const clean = normalizeDeptName(r.departament);
+      if (clean) set.add(clean);
+    }
+    return Array.from(set);
+  }, [fullState, departments, analizaRows]);
+
+  const { pairTripDepts, driverTripDepts } = useMemo(() => {
+    const pMap = new Map<string, Set<string>>();
+    const dMap = new Map<string, Set<string>>();
+    for (const g of gits) {
+      const td = resolveGitsTripDept(g, fullState, settings.comunitateMinDays);
+      const pl = plate(g.a);
+      const add = (rawName: string | undefined) => {
+        const dk = norm(rawName);
+        if (!dk) return;
+        let ds = dMap.get(dk);
+        if (!ds) {
+          ds = new Set<string>();
+          dMap.set(dk, ds);
+        }
+        ds.add(td);
+        if (pl) {
+          const pk = `${pl}|${dk}`;
+          let ps = pMap.get(pk);
+          if (!ps) {
+            ps = new Set<string>();
+            pMap.set(pk, ps);
+          }
+          ps.add(td);
+        }
+      };
+      add(g.b);
+      if (g.c) add(g.c);
+    }
+    return { pairTripDepts: pMap, driverTripDepts: dMap };
+  }, [gits, fullState, settings.comunitateMinDays]);
+
+  const rowMatchesDept = (row: ComputedVolvoRow, targetDept: string): boolean => {
+    if (!targetDept || targetDept === 'ALL') return true;
+    const cleanTarget = normalizeDeptName(targetDept);
+    const dk = norm(row.c.name);
+    const pk = `${row.c.pl}|${dk}`;
+    const pDepts = pairTripDepts.get(pk);
+    if (pDepts) return pDepts.has(cleanTarget);
+    const dDepts = driverTripDepts.get(dk);
+    if (dDepts) return dDepts.has(cleanTarget);
+    return (
+      normalizeDeptName(row.c.dep) === cleanTarget ||
+      normalizeDeptName(row.c.at) === cleanTarget ||
+      normalizeDeptName(row.c.z) === cleanTarget
+    );
+  };
+
+  const deptGits = useMemo(() => {
+    if (globalDeptFilter === 'ALL') return gits;
+    return gits.filter(
+      (g) => resolveGitsTripDept(g, fullState, settings.comunitateMinDays) === globalDeptFilter
+    );
+  }, [gits, globalDeptFilter, fullState, settings.comunitateMinDays]);
+
+  const deptComputedVolvo = useMemo(() => {
+    if (globalDeptFilter === 'ALL') return computedVolvo;
+    return computedVolvo.filter((row) => rowMatchesDept(row, globalDeptFilter));
+  }, [computedVolvo, globalDeptFilter, pairTripDepts, driverTripDepts]);
+
+  const deptAnalizaRows = useMemo(() => {
+    if (globalDeptFilter === 'ALL') return analizaRows;
+    return analizaRows.filter(
+      (r) => normalizeDeptName(r.departament) === globalDeptFilter
+    );
+  }, [analizaRows, globalDeptFilter]);
+
+  const deptMonthlyTrend = useMemo(() => {
+    if (globalDeptFilter === 'ALL') return monthlyTrend;
+    const matchingYearGits = fullState.gits.filter(
+      (g) => resolveGitsTripDept(g, fullState, settings.comunitateMinDays) === globalDeptFilter
+    );
+    return computeMonthlyConsumptionTrend(matchingYearGits);
+  }, [globalDeptFilter, monthlyTrend, fullState, settings.comunitateMinDays]);
 
   // Exclude liquidated drivers from active list display, while keeping ALL historical data in totals & analizaRows
   const activeComputedVolvo = useMemo(
-    () => computedVolvo.filter((row) => !liquidatedDrivers[norm(row.c.name)]),
-    [computedVolvo, liquidatedDrivers]
+    () => deptComputedVolvo.filter((row) => !liquidatedDrivers[norm(row.c.name)]),
+    [deptComputedVolvo, liquidatedDrivers]
   );
 
   const kpis = useMemo(() => {
@@ -157,7 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let gitsGolNum = 0;
     let gitsGolDen = 0;
 
-    for (const g of gits) {
+    for (const g of deptGits) {
       const pl = plate(g.a);
       if (pl) {
         uniqueGitsTrucks.add(pl);
@@ -195,7 +295,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let totalLitersExcess = 0;
 
     // Historical fleet totals include ALL rows (including liquidated drivers)
-    for (const row of computedVolvo) {
+    for (const row of deptComputedVolvo) {
       if (row.c.pl) {
         uniqueVolvoTrucks.add(row.c.pl);
         uniqueAllTrucks.add(row.c.pl);
@@ -280,7 +380,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const overLimitDriverPct =
       evaluatedDriversCount > 0 ? (overLimitDriversCount / evaluatedDriversCount) * 100 : null;
 
-    const deptOverBreakdown = analizaRows
+    const deptOverBreakdown = deptAnalizaRows
       .map((ar) => {
         const ds = deptStats.get(ar.departament);
         return {
@@ -317,10 +417,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       deptOverBreakdown,
     };
   }, [
-    computedVolvo,
+    deptComputedVolvo,
     activeComputedVolvo,
-    analizaRows,
-    gits,
+    deptAnalizaRows,
+    deptGits,
     fleet,
     settings.overLimitThreshold,
   ]);
@@ -328,7 +428,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const defaultTargetGol = useMemo(() => {
     let sum = 0;
     let weight = 0;
-    for (const row of computedVolvo) {
+    for (const row of deptComputedVolvo) {
       if (row.c.V != null && row.c.V > 0) {
         const w = (row.r.d ?? 0) > 0 ? (row.r.d as number) : 1;
         sum += row.c.V * w;
@@ -337,25 +437,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     if (weight > 0) return sum / weight;
     const norms = Object.values(fleet)
-      .filter((t) => !t.vanduta && t.n != null && t.n > 0)
+      .filter(
+        (t) =>
+          !t.vanduta &&
+          t.n != null &&
+          t.n > 0 &&
+          (globalDeptFilter === 'ALL' || normalizeDeptName(t.d) === globalDeptFilter)
+      )
       .map((t) => t.n as number);
     if (norms.length > 0) {
       return norms.reduce((a, b) => a + b, 0) / norms.length;
     }
     return null;
-  }, [computedVolvo, fleet]);
+  }, [deptComputedVolvo, fleet, globalDeptFilter]);
 
   const maxDeptKm = useMemo(
     () =>
       Math.max(
-        ...analizaRows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)),
+        ...deptAnalizaRows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)),
         1
       ),
-    [analizaRows]
+    [deptAnalizaRows]
+  );
+
+  const allActiveVolvoForTable = useMemo(
+    () => computedVolvo.filter((row) => !liquidatedDrivers[norm(row.c.name)]),
+    [computedVolvo, liquidatedDrivers]
   );
 
   const { filteredRows, deptStatusCounts } = useMemo(() => {
-    const withMeta = activeComputedVolvo.map((row) => {
+    const withMeta = allActiveVolvoForTable.map((row) => {
       const diff = getDiffFromNorm(row);
       return {
         row,
@@ -366,10 +477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     });
 
-    const byDept = withMeta.filter((x) => {
-      if (deptFilter !== 'ALL' && x.row.c.dep !== deptFilter) return false;
-      return true;
-    });
+    const byDept = withMeta.filter((x) => rowMatchesDept(x.row, deptFilter));
 
     const counts = {
       ALL: byDept.length,
@@ -387,7 +495,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       filteredRows: list.sort((a, b) => (b.row.r.d ?? 0) - (a.row.r.d ?? 0)),
       deptStatusCounts: counts,
     };
-  }, [activeComputedVolvo, fleet, settings.overLimitThreshold, statusFilter, deptFilter]);
+  }, [
+    allActiveVolvoForTable,
+    fleet,
+    settings.overLimitThreshold,
+    statusFilter,
+    deptFilter,
+    pairTripDepts,
+    driverTripDepts,
+  ]);
 
   const isDefaultSettings =
     Math.abs(settings.tonnageCoeff - DEFAULT_SETTINGS.tonnageCoeff) < 0.001 &&
@@ -454,6 +570,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 text-xs">
+            {['ALL', ...allDeptOptions].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setGlobalDeptFilter(d)}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-all whitespace-nowrap ${
+                  globalDeptFilter === d
+                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {d === 'ALL' ? 'Toate' : d}
+              </button>
+            ))}
+          </div>
+
           {availableMonths.length > 0 && (
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <Calendar className="h-3.5 w-3.5 text-emerald-700" />
@@ -663,16 +796,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div ref={captureContainerRef} className="space-y-4">
         {computedVolvo.length === 0 ? (
           <div className="space-y-5">
-            {!hideCharts && monthlyTrend.length > 0 && (
+            {!hideCharts && deptMonthlyTrend.length > 0 && (
               <div className="space-y-4">
                 <MonthlyTargetChart
-                  data={monthlyTrend}
+                  data={deptMonthlyTrend}
                   defaultTargetGol={defaultTargetGol}
                   selectedMonth={selectedMonth}
                   onSelectMonth={onChangeMonth}
                 />
                 <MonthlyTrendChart
-                  data={monthlyTrend}
+                  data={deptMonthlyTrend}
                   selectedMonth={selectedMonth}
                   onSelectMonth={onChangeMonth}
                 />
@@ -694,6 +827,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <AnnualReportSection
               state={fullState}
               comunitateMinDays={settings.comunitateMinDays}
+              departments={allDeptOptions}
+              externalDeptFilter={globalDeptFilter}
             />
           </div>
         ) : (
@@ -875,13 +1010,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {!hideCharts && (
             <div className="space-y-4">
               <MonthlyTargetChart
-                data={monthlyTrend}
+                data={deptMonthlyTrend}
                 defaultTargetGol={defaultTargetGol}
                 selectedMonth={selectedMonth}
                 onSelectMonth={onChangeMonth}
               />
               <MonthlyTrendChart
-                data={monthlyTrend}
+                data={deptMonthlyTrend}
                 selectedMonth={selectedMonth}
                 onSelectMonth={onChangeMonth}
               />
@@ -892,13 +1027,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <AnnualReportSection
             state={fullState}
             comunitateMinDays={settings.comunitateMinDays}
+            departments={allDeptOptions}
+            externalDeptFilter={globalDeptFilter}
           />
 
           {/* Annual Top 3 Drivers Podium (Gold, Silver, Bronze) */}
           <AnnualTopDriversSection
             state={fullState}
             settings={settings}
-            departments={getAllDepartments(fullState)}
+            departments={allDeptOptions}
+            externalDeptFilter={globalDeptFilter}
             unregisteredDrivers={unregisteredDrivers}
             onQuickSaveDriver={onQuickSaveDriver}
             onQuickSaveAllDrivers={onQuickSaveAllDrivers}
@@ -940,7 +1078,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
             <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-100">
-              {analizaRows.map((dept) => {
+              {deptAnalizaRows.map((dept) => {
                 const kmBarVal = dept.condusVolvoKm > 0 ? dept.condusVolvoKm : dept.kmGits;
                 return (
                   <div
@@ -1009,12 +1147,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   aria-label="Filtru departament status șoferi și camioane"
                   className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
                 >
-                  {departments.map((d) => (
+                  <option value="ALL">Toate departamentele</option>
+                  {allDeptOptions.map((d) => (
                     <option key={d} value={d}>
-                      Dept: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
+                      Dept: {d}
                     </option>
                   ))}
-                  <option value="ALL">Toate departamentele</option>
                 </select>
 
                 <div className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-slate-100/90 p-0.5">
@@ -1063,7 +1201,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <DualScrollContainer maxHeightClass="max-h-[60vh]">
-              <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+              <table
+                style={{
+                  width: `${totalStatusTableWidth}px`,
+                  minWidth: `${totalStatusTableWidth}px`,
+                  maxWidth: `${totalStatusTableWidth}px`,
+                  tableLayout: 'fixed',
+                }}
+                className="border-separate border-spacing-0 text-left text-xs"
+              >
+                <colgroup>
+                  {TABLE_COLS.map((c) => {
+                    const w = getWidth(c.key);
+                    return (
+                      <col
+                        key={c.key}
+                        style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                      />
+                    );
+                  })}
+                </colgroup>
                 <thead className="sticky top-0 z-30 bg-slate-50/95 text-slate-600 backdrop-blur-xs">
                   <tr>
                     {TABLE_COLS.map((c, idx) => {
@@ -1072,12 +1229,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       return (
                         <th
                           key={c.key}
-                          style={{ width: `${w}px`, minWidth: `${w}px` }}
-                          className={`relative border-b border-slate-200/90 bg-slate-50/95 px-3 py-2.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${
-                            isFirst ? 'sticky left-0 z-40 border-r border-slate-200/80 px-4' : ''
+                          style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                          className={`relative border-b border-slate-200/90 bg-slate-50/95 px-2 py-2 align-top text-[11px] font-semibold tracking-wide whitespace-normal break-words leading-tight ${
+                            isFirst ? 'sticky left-0 z-40 border-r border-slate-200/80 px-2.5' : ''
                           } ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                         >
-                          <span className="truncate block pr-2">{c.label}</span>
+                          <span className="block pr-2">{c.label}</span>
                           <ColumnResizeHandle
                             onStartResize={(x) => startResize(c.key, x)}
                             onReset={() => resetWidth(c.key)}
@@ -1088,58 +1245,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.slice(0, 150).map(({ row, diff, liters, status, isSold }) => (
+                  {filteredRows.slice(0, 150).map(({ row, diff, liters, status, isSold }) => {
+                    const soferW = getWidth('sofer');
+                    const camW = getWidth('camion');
+                    const deptW = getWidth('dept');
+                    const kmW = getWidth('km');
+                    const wCol = getWidth('w');
+                    const golGW = getWidth('golGits');
+                    const normW = getWidth('normat');
+                    const difW = getWidth('dif');
+                    const scorW = getWidth('scor');
+                    const stW = getWidth('status');
+                    return (
                     <tr key={`${row.idx}-${row.c.pl}`} className="group transition-colors hover:bg-emerald-50/35">
                       <td
-                        style={{ width: `${getWidth('sofer')}px`, minWidth: `${getWidth('sofer')}px` }}
-                        className="sticky left-0 z-20 border-b border-r border-slate-100 bg-white group-hover:bg-[#f4fbf7] px-4 py-2.5 font-semibold text-slate-900 truncate"
+                        style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px` }}
+                        className="sticky left-0 z-20 border-b border-r border-slate-100 bg-white group-hover:bg-[#f4fbf7] px-2.5 py-2 font-semibold text-slate-900 whitespace-normal break-words leading-tight align-top"
                       >
                         {row.c.name}
                       </td>
                       <td
-                        style={{ width: `${getWidth('camion')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 font-mono-num font-semibold text-slate-800 truncate"
+                        style={{ width: `${camW}px`, minWidth: `${camW}px`, maxWidth: `${camW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 font-mono-num font-semibold text-slate-800 whitespace-normal break-words leading-tight align-top"
                       >
                         {row.c.pl}
                         {isSold && (
-                          <span className="ml-1.5 text-[10px] font-sans font-medium text-slate-400">
+                          <span className="ml-1 text-[10px] font-sans font-medium text-slate-400">
                             (Vândută)
                           </span>
                         )}
                       </td>
                       <td
-                        style={{ width: `${getWidth('dept')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 text-slate-600 truncate"
+                        style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 text-slate-600 whitespace-normal break-words leading-tight align-top"
                       >
                         {row.c.dep}
                       </td>
                       <td
-                        style={{ width: `${getWidth('km')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-800"
+                        style={{ width: `${kmW}px`, minWidth: `${kmW}px`, maxWidth: `${kmW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                       >
                         {Math.round(row.r.d ?? 0).toLocaleString('ro-RO')}
                       </td>
                       <td
-                        style={{ width: `${getWidth('w')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-700"
+                        style={{ width: `${wCol}px`, minWidth: `${wCol}px`, maxWidth: `${wCol}px` }}
+                        className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
                       >
                         {fmtRo(row.c.W, 2)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('golGits')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 text-right font-mono-num font-semibold text-slate-900"
+                        style={{ width: `${golGW}px`, minWidth: `${golGW}px`, maxWidth: `${golGW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                       >
                         {fmtRo(row.c.emp, 2)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('normat')}px` }}
-                        className="border-b border-slate-100 px-3 py-2 text-right font-mono-num text-slate-600"
+                        style={{ width: `${normW}px`, minWidth: `${normW}px`, maxWidth: `${normW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
                       >
                         {isSold && row.c.V == null ? 'Vândută' : fmtRo(row.c.V, 2)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('dif')}px` }}
-                        className={`border-b border-slate-100 px-3 py-2 text-right font-mono-num font-semibold ${
+                        style={{ width: `${difW}px`, minWidth: `${difW}px`, maxWidth: `${difW}px` }}
+                        className={`border-b border-slate-100 px-2 py-2 text-right font-mono-num font-semibold whitespace-nowrap align-top ${
                           diff == null
                             ? 'text-slate-400'
                             : diff > settings.overLimitThreshold
@@ -1152,8 +1320,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {diff == null ? '—' : `${diff >= 0 ? '+' : ''}${fmtRo(diff, 2)}`}
                       </td>
                       <td
-                        style={{ width: `${getWidth('scor')}px` }}
-                        className={`border-b border-slate-100 px-3 py-2 text-right font-mono-num font-semibold ${
+                        style={{ width: `${scorW}px`, minWidth: `${scorW}px`, maxWidth: `${scorW}px` }}
+                        className={`border-b border-slate-100 px-2 py-2 text-right font-mono-num font-semibold whitespace-nowrap align-top ${
                           row.c.sc == null
                             ? 'text-slate-400'
                             : row.c.sc >= 100
@@ -1166,8 +1334,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {fmtRo(row.c.sc, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('status')}px` }}
-                        className="border-b border-slate-100 px-4 py-2 whitespace-nowrap"
+                        style={{ width: `${stW}px`, minWidth: `${stW}px`, maxWidth: `${stW}px` }}
+                        className="border-b border-slate-100 px-2 py-2 whitespace-normal break-words leading-tight align-top"
                       >
                         {isSold && status === 'Fără normă' ? (
                           <span className="text-xs font-medium text-slate-500">Mașină vândută</span>
@@ -1180,7 +1348,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </DualScrollContainer>

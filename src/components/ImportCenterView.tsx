@@ -31,7 +31,6 @@ interface ImportCenterViewProps {
   onCancelImport: () => void;
   onUndoLastVolvo: () => void;
   onClearAllVolvo: () => void;
-  onReloadSampleGits: () => void;
   onExportBothAnalize: () => void;
   realState: AppStorageState;
   pin: string;
@@ -65,7 +64,6 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
   onCancelImport,
   onUndoLastVolvo,
   onClearAllVolvo,
-  onReloadSampleGits,
   onExportBothAnalize,
   realState,
   pin,
@@ -146,22 +144,12 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
 
       {/* GITS Box */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-base font-bold text-slate-900">GITS</h3>
-            <p className="text-xs text-slate-500">
-              Acceptă fișier separat GITS sau fișier comun cu foaia GITS (+ IMPORT VOLVO). Acum:{' '}
-              <span className="font-mono-num font-semibold text-slate-800">{gitsCount} curse</span>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onReloadSampleGits}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reîncarcă CSV inițial</span>
-          </button>
+        <div>
+          <h3 className="font-display text-base font-bold text-slate-900">GITS</h3>
+          <p className="text-xs text-slate-500">
+            Acceptă fișier separat GITS sau fișier comun cu foaia GITS (+ IMPORT VOLVO). Acum:{' '}
+            <span className="font-mono-num font-semibold text-slate-800">{gitsCount} curse</span>.
+          </p>
         </div>
 
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
@@ -325,14 +313,14 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         </button>
       </section>
 
-      {/* Auto-Backup IndexedDB, PC Folder & Google Drive */}
+      {/* Auto-Backup IndexedDB, Local Folder & Google Sheets */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">
-            Backup Local, Google Drive &amp; Sincronizare Live Google Sheets
+            Backup Local (Telefon / PC) &amp; Sincronizare Live Google Sheets
           </h3>
           <p className="text-xs text-slate-500">
-            Salvează datele reale local, conectează foaia Google Sheet (CONSUM NOU) cu auto-extindere rânduri &amp; Pivot și copiază scriptul Apps Script.
+            Salvează datele reale local pe dispozitiv, conectează foaia Google Sheet (CONSUM NOU) cu auto-extindere rânduri &amp; Pivot și copiază scriptul Apps Script.
           </p>
         </div>
         <BackupSyncPanel

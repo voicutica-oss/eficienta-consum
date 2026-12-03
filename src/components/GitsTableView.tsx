@@ -14,7 +14,6 @@ interface GitsTableViewProps {
   onAddTrip: (trip: GitsRecord) => void;
   onDeleteTrip: (index: number) => void;
   onExportExcel: () => void;
-  onResetSampleCsv: () => void;
   onGoToImport: () => void;
 }
 
@@ -23,17 +22,17 @@ const STRING_COLS = new Set<keyof GitsRecord>(['a', 'b', 'c', 'dp', 'ds']);
 const PAGE_SIZE = 100;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  a: 135,
-  b: 185,
-  c: 160,
-  dp: 115,
-  ds: 115,
-  km: 105,
-  l: 115,
-  full: 105,
-  emp: 105,
-  t: 120,
-  act: 48,
+  a: 96,
+  b: 122,
+  c: 114,
+  dp: 84,
+  ds: 84,
+  km: 76,
+  l: 78,
+  full: 76,
+  emp: 76,
+  t: 78,
+  act: 40,
 };
 
 export const GitsTableView: React.FC<GitsTableViewProps> = ({
@@ -42,7 +41,6 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   onAddTrip,
   onDeleteTrip,
   onExportExcel,
-  onResetSampleCsv,
   onGoToImport,
 }) => {
   const [colFilters, setColFilters] = useState<ColumnFilterMap>({});
@@ -53,10 +51,14 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   const [showAll, setShowAll] = useState(false);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_gits_v1',
-    DEFAULT_WIDTHS,
-    46
+    'cf_cols_gits_v2',
+    { _rowNum: 36, ...DEFAULT_WIDTHS },
+    28
   );
+  const rowNumW = getWidth('_rowNum', 36);
+  const actW = getWidth('act', 40);
+  const totalTableWidth =
+    rowNumW + actW + GITS_KEYS.reduce((sum, key) => sum + getWidth(key), 0);
 
   const [newTrip, setNewTrip] = useState({
     a: '',
@@ -198,14 +200,6 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={onResetSampleCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Date inițiale CSV</span>
-          </button>
-          <button
-            type="button"
             onClick={onExportExcel}
             disabled={gits.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
@@ -311,7 +305,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       {gits.length === 0 ? (
         <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
           <p className="text-sm text-slate-600">
-            Foaia <span className="font-semibold">GITS</span> este goală. Importă fișierul din tabul <span className="font-semibold">⚙ Import</span>.
+            Foaia <span className="font-semibold">GITS</span> este goală. Importă fișierul sau restaurează un backup din tabul <span className="font-semibold">⚙ Import</span>.
           </p>
           <button
             type="button"
@@ -325,32 +319,82 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       ) : (
         <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
           <DualScrollContainer>
-            <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs font-mono-num">
+            <table
+              style={{
+                width: `${totalTableWidth}px`,
+                minWidth: `${totalTableWidth}px`,
+                maxWidth: `${totalTableWidth}px`,
+                tableLayout: 'fixed',
+              }}
+              className="border-separate border-spacing-0 text-xs font-mono-num"
+            >
+              <colgroup>
+                <col style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px` }} />
+                {GITS_KEYS.map((key) => {
+                  const w = getWidth(key);
+                  return (
+                    <col
+                      key={key}
+                      style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                    />
+                  );
+                })}
+                <col style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }} />
+              </colgroup>
               <thead className="sticky top-0 z-30">
                 <tr>
-                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500" />
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500 relative"
+                  >
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('_rowNum', x, 36)}
+                      onReset={() => resetWidth('_rowNum')}
+                    />
+                  </th>
                   {GITS_KEYS.map((key, i) => {
                     const w = getWidth(key);
                     return (
                       <th
                         key={key}
-                        style={{ width: `${w}px`, minWidth: `${w}px` }}
-                        className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 ${
-                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        style={{
+                          width: `${w}px`,
+                          minWidth: `${w}px`,
+                          maxWidth: `${w}px`,
+                          ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                        }}
+                        className={`relative border-r border-b border-slate-300 bg-slate-100 px-1.5 py-1 text-center font-normal text-slate-500 ${
+                          i === 0 ? 'sticky z-40' : ''
                         }`}
                       >
-                        {colLetter(i)}
+                        <span className="truncate block pr-1.5">{colLetter(i)}</span>
+                        <ColumnResizeHandle
+                          onStartResize={(x) => startResize(key, x)}
+                          onReset={() => resetWidth(key)}
+                        />
                       </th>
                     );
                   })}
                   <th
-                    style={{ width: `${getWidth('act')}px`, minWidth: `${getWidth('act')}px` }}
-                    className="border-b border-slate-300 bg-slate-100 px-2 py-1"
-                  />
+                    style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
+                    className="relative border-b border-slate-300 bg-slate-100 px-1 py-1"
+                  >
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('act', x)}
+                      onReset={() => resetWidth('act')}
+                    />
+                  </th>
                 </tr>
                 <tr>
-                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2 text-center font-normal text-slate-500">
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-2 text-center font-normal text-slate-500 relative"
+                  >
                     1
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('_rowNum', x, 36)}
+                      onReset={() => resetWidth('_rowNum')}
+                    />
                   </th>
                   {GITS_HEADERS.map((h, i) => {
                     const key = GITS_KEYS[i];
@@ -359,12 +403,17 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                     return (
                       <th
                         key={h}
-                        style={{ width: `${w}px`, minWidth: `${w}px` }}
-                        className={`relative border-r border-b border-slate-300 bg-slate-200 px-2.5 py-2 font-sans text-xs font-bold text-slate-900 whitespace-nowrap ${
-                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        style={{
+                          width: `${w}px`,
+                          minWidth: `${w}px`,
+                          maxWidth: `${w}px`,
+                          ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                        }}
+                        className={`relative border-r border-b border-slate-300 bg-slate-200 px-1.5 py-1.5 align-top font-sans text-[11px] font-bold text-slate-900 whitespace-normal break-words ${
+                          i === 0 ? 'sticky z-40' : ''
                         }`}
                       >
-                        <div className="pr-2 overflow-hidden">
+                        <div className="pr-2 min-w-0">
                           <ColumnFilterHeader
                             label={h}
                             colKey={key}
@@ -386,9 +435,14 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                     );
                   })}
                   <th
-                    style={{ width: `${getWidth('act')}px`, minWidth: `${getWidth('act')}px` }}
-                    className="border-b border-slate-300 bg-slate-200 px-2 py-2"
-                  />
+                    style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
+                    className="relative border-b border-slate-300 bg-slate-200 px-1 py-2"
+                  >
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('act', x)}
+                      onReset={() => resetWidth('act')}
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -396,7 +450,10 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                   const excelRowNum = (showAll ? 0 : (safePage - 1) * PAGE_SIZE) + rIdx + 2;
                   return (
                     <tr key={`${originalIndex}-${row.a}`} className="hover:bg-slate-50">
-                      <th className="sticky left-0 z-20 w-[38px] min-w-[38px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                      <th
+                        style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                        className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500"
+                      >
                         {excelRowNum}
                       </th>
                       {GITS_KEYS.map((key, cIdx) => {
@@ -406,18 +463,25 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                         return (
                           <td
                             key={key}
-                            style={{ width: `${w}px`, minWidth: `${w}px` }}
-                            className={`border-r border-b border-slate-200 bg-white px-2.5 py-1 truncate ${
-                              isNum ? 'text-right' : 'text-left font-sans'
-                            } ${cIdx === 0 ? 'sticky left-[38px] z-10 font-semibold text-slate-900' : 'text-slate-800'}`}
+                            style={{
+                              width: `${w}px`,
+                              minWidth: `${w}px`,
+                              maxWidth: `${w}px`,
+                              ...(cIdx === 0 ? { left: `${rowNumW}px` } : {}),
+                            }}
+                            className={`border-r border-b border-slate-200 bg-white px-1.5 py-1 align-top leading-tight ${
+                              isNum
+                                ? 'text-right whitespace-nowrap'
+                                : 'text-left font-sans whitespace-normal break-words'
+                            } ${cIdx === 0 ? 'sticky z-10 font-semibold text-slate-900' : 'text-slate-800'}`}
                           >
                             {fmtCell(val)}
                           </td>
                         );
                       })}
                       <td
-                        style={{ width: `${getWidth('act')}px` }}
-                        className="border-b border-slate-200 bg-white px-2 py-1 text-center"
+                        style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
+                        className="border-b border-slate-200 bg-white px-1 py-1 text-center"
                       >
                         <button
                           type="button"

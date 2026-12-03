@@ -19,6 +19,7 @@ interface AnnualTopDriversSectionProps {
   state: AppStorageState;
   settings: AnalysisSettings;
   departments: string[];
+  externalDeptFilter?: string;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
   onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
   onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
@@ -129,6 +130,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   state,
   settings,
   departments,
+  externalDeptFilter,
   unregisteredDrivers = [],
   onQuickSaveDriver,
   onQuickSaveAllDrivers,
@@ -144,10 +146,16 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
       ? currentCalendarYear
       : availableYears[0] || currentCalendarYear
   );
-  const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
+  const [deptFilter, setDeptFilter] = useState<string>(externalDeptFilter || 'EXTERN');
   const [showCriteria, setShowCriteria] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (externalDeptFilter) {
+      setDeptFilter(externalDeptFilter);
+    }
+  }, [externalDeptFilter]);
 
   useEffect(() => {
     if (availableYears.length === 0) return;
@@ -218,19 +226,30 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <select
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
+          <div
+            data-pdf-hide="true"
+            className="inline-flex flex-wrap items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-[11px]"
+            role="group"
             aria-label="Filtru departament Top 3 anual"
-            className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
           >
-            <option value="ALL">Toate flotele</option>
-            {departments.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+            {['ALL', ...departments].map((d) => {
+              const active = deptFilter === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDeptFilter(d)}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition-all whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {d === 'ALL' ? 'Toate' : d}
+                </button>
+              );
+            })}
+          </div>
 
           <select
             value={selectedYear}
@@ -249,7 +268,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             type="button"
             data-pdf-hide="true"
             onClick={() => setShowCriteria((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <span>Criterii</span>
             {showCriteria ? (
@@ -265,10 +284,10 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             onClick={() => void handleExportPdf()}
             disabled={result.top3.length === 0 || exportingPdf}
             title="Exportă Top 3 Șoferi Anual ca PDF"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
-            <span>{exportingPdf ? 'Se generează...' : 'PDF'}</span>
+            <span>{exportingPdf ? '...' : 'PDF'}</span>
           </button>
         </div>
       </div>
@@ -318,7 +337,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
 
       {result.top3.length === 0 ? (
         <div className="p-8 text-center text-xs text-slate-500">
-          Nu există șoferi eligibili cu consum normat și activitate GITS suficientă în anul{' '}
+          Nu există șoferi salvați în ȘOFERI cu activitate GITS/Volvo în anul{' '}
           <span className="font-semibold text-slate-700">{result.year}</span>
           {deptFilter !== 'ALL' ? ` pentru departamentul ${deptFilter}` : ''}.
         </div>
@@ -377,18 +396,20 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                   <div className="flex items-center justify-between py-1.5">
                     <span className="text-slate-600">Gol vs. Normat:</span>
                     <span className="font-mono-num font-semibold text-slate-900">
-                      {fmtRo(driver.avgGolGits, 2)} / {fmtRo(driver.avgNormat, 2)}{' '}
+                      {fmtRo(driver.avgGolGits, 2)} / {driver.avgNormat != null ? fmtRo(driver.avgNormat, 2) : '—'}{' '}
                       <span
                         className={
-                          (driver.diffFromNorm ?? 0) <= 0
-                            ? 'text-emerald-700 font-bold'
-                            : 'text-red-700 font-bold'
+                          driver.diffFromNorm == null
+                            ? 'text-slate-500 font-medium'
+                            : driver.diffFromNorm <= 0
+                              ? 'text-emerald-700 font-bold'
+                              : 'text-red-700 font-bold'
                         }
                       >
                         (
                         {driver.diffFromNorm != null
                           ? `${driver.diffFromNorm > 0 ? '+' : ''}${fmtRo(driver.diffFromNorm, 2)}`
-                          : '—'}
+                          : 'fără normat'}
                         )
                       </span>
                     </span>
@@ -398,9 +419,11 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                     <span className="text-slate-600">Economie reală an:</span>
                     <span
                       className={`font-mono-num font-bold ${
-                        (driver.litersSaved ?? 0) >= 0
-                          ? 'text-emerald-700'
-                          : 'text-red-700'
+                        driver.litersSaved == null
+                          ? 'text-slate-400'
+                          : driver.litersSaved >= 0
+                            ? 'text-emerald-700'
+                            : 'text-red-700'
                       }`}
                     >
                       {driver.litersSaved != null
@@ -420,7 +443,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                   <div className="flex items-center justify-between py-1.5">
                     <span className="text-slate-600">Constanță &amp; Tonaj:</span>
                     <span className="font-mono-num font-slate-800">
-                      {driver.monthsWithinNorm}/{driver.evalMonthsCount} luni OK
+                      {driver.evalMonthsCount > 0
+                        ? `${driver.monthsWithinNorm}/${driver.evalMonthsCount} luni OK`
+                        : `${driver.activeMonths} luni activ`}
                       {driver.avgTon != null ? ` · ${fmtRo(driver.avgTon, 1)} t` : ''}
                     </span>
                   </div>

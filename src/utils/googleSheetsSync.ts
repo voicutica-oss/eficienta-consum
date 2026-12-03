@@ -3,7 +3,7 @@ import { AppStorageState, GitsRecord, VolvoRawRow } from '../types/fleet';
 import {
   authorizedGoogleFetch,
   extractSpreadsheetId,
-} from './googleDriveSync';
+} from './googleAuth';
 import {
   colLetter,
   GITS_HEADERS,

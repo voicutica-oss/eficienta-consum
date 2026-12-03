@@ -47,7 +47,11 @@ const PAGE_SIZE = 80;
 const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
   VOLVO_49_HEADERS.map((h, i) => [
     `c${i}`,
-    i === 0 || i === 1 ? 180 : i === 2 ? 115 : Math.max(96, Math.min(180, h.length * 7 + 34)),
+    i === 0 || i === 1
+      ? 104
+      : i === 2
+        ? 76
+        : Math.max(58, Math.min(92, Math.round(h.length * 3.1) + 34)),
   ])
 );
 
@@ -72,9 +76,28 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   const [showAllRows, setShowAllRows] = useState(false);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_volvo49_v1',
-    DEFAULT_WIDTHS,
-    60
+    'cf_cols_volvo49_v2',
+    { _rowNum: 36, ...DEFAULT_WIDTHS },
+    28
+  );
+  const rowNumW = getWidth('_rowNum', 36);
+  const totalVolvoTableWidth =
+    rowNumW + VOLVO_49_HEADERS.reduce((sum, _, i) => sum + getWidth(`c${i}`), 0);
+
+  const {
+    getWidth: getMonthlyW,
+    startResize: startMonthlyResize,
+    resetWidth: resetMonthlyWidth,
+  } = useResizableColumns(
+    'cf_cols_volvo_monthly_v2',
+    {
+      luna: 112,
+      total: 74,
+      active: 68,
+      parked: 72,
+      sold: 88,
+    },
+    42
   );
 
   const volvoTruckStats = useMemo(() => {
@@ -438,15 +461,77 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
             </button>
           </div>
 
-          {showMonthlyBreakdown && (
+          {showMonthlyBreakdown && (() => {
+            const mLunaW = getMonthlyW('luna', 112);
+            const mTotalW = getMonthlyW('total', 74);
+            const mActiveW = getMonthlyW('active', 68);
+            const mDeptWidths = activeDeptsForDisplay.map((d) => getMonthlyW(`d_${d}`, 74));
+            const mParkedW = getMonthlyW('parked', 72);
+            const mSoldW = getMonthlyW('sold', 88);
+            const monthlyTotalW =
+              mLunaW +
+              mTotalW +
+              mActiveW +
+              mDeptWidths.reduce((s, v) => s + v, 0) +
+              mParkedW +
+              mSoldW;
+            return (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
+              <table
+                style={{
+                  width: `${monthlyTotalW}px`,
+                  minWidth: `${monthlyTotalW}px`,
+                  maxWidth: `${monthlyTotalW}px`,
+                  tableLayout: 'fixed',
+                }}
+                className="border-collapse text-xs"
+              >
+                <colgroup>
+                  <col style={{ width: `${mLunaW}px`, minWidth: `${mLunaW}px`, maxWidth: `${mLunaW}px` }} />
+                  <col style={{ width: `${mTotalW}px`, minWidth: `${mTotalW}px`, maxWidth: `${mTotalW}px` }} />
+                  <col style={{ width: `${mActiveW}px`, minWidth: `${mActiveW}px`, maxWidth: `${mActiveW}px` }} />
+                  {activeDeptsForDisplay.map((d, i) => (
+                    <col
+                      key={d}
+                      style={{ width: `${mDeptWidths[i]}px`, minWidth: `${mDeptWidths[i]}px`, maxWidth: `${mDeptWidths[i]}px` }}
+                    />
+                  ))}
+                  <col style={{ width: `${mParkedW}px`, minWidth: `${mParkedW}px`, maxWidth: `${mParkedW}px` }} />
+                  <col style={{ width: `${mSoldW}px`, minWidth: `${mSoldW}px`, maxWidth: `${mSoldW}px` }} />
+                </colgroup>
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-2 text-left font-semibold whitespace-nowrap">Lună</th>
-                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Total Camioane</th>
-                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Cu Curse</th>
-                    {activeDeptsForDisplay.map((d) => {
+                    <th
+                      style={{ width: `${mLunaW}px`, minWidth: `${mLunaW}px`, maxWidth: `${mLunaW}px` }}
+                      className="relative px-2.5 py-2 text-left font-semibold align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">Lună</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startMonthlyResize('luna', x, 112)}
+                        onReset={() => resetMonthlyWidth('luna')}
+                      />
+                    </th>
+                    <th
+                      style={{ width: `${mTotalW}px`, minWidth: `${mTotalW}px`, maxWidth: `${mTotalW}px` }}
+                      className="relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">Total Camioane</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startMonthlyResize('total', x, 74)}
+                        onReset={() => resetMonthlyWidth('total')}
+                      />
+                    </th>
+                    <th
+                      style={{ width: `${mActiveW}px`, minWidth: `${mActiveW}px`, maxWidth: `${mActiveW}px` }}
+                      className="relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">Cu Curse</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startMonthlyResize('active', x, 68)}
+                        onReset={() => resetMonthlyWidth('active')}
+                      />
+                    </th>
+                    {activeDeptsForDisplay.map((d, i) => {
                       const thColor =
                         d === 'EXTERN'
                           ? 'text-sky-800'
@@ -455,14 +540,42 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                             : d === 'COMUNITATE'
                               ? 'text-emerald-800'
                               : 'text-violet-800';
+                      const dKey = `d_${d}`;
+                      const dw = mDeptWidths[i];
                       return (
-                        <th key={d} className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${thColor}`}>
-                          {d}
+                        <th
+                          key={d}
+                          style={{ width: `${dw}px`, minWidth: `${dw}px`, maxWidth: `${dw}px` }}
+                          className={`relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight ${thColor}`}
+                        >
+                          <span className="block pr-2">{d}</span>
+                          <ColumnResizeHandle
+                            onStartResize={(x) => startMonthlyResize(dKey, x, 74)}
+                            onReset={() => resetMonthlyWidth(dKey)}
+                          />
                         </th>
                       );
                     })}
-                    <th className="px-3 py-2 text-right font-semibold text-slate-700 whitespace-nowrap">Pe Parcare</th>
-                    <th className="px-4 py-2 text-right font-semibold text-slate-500 whitespace-nowrap">Vândute (cu curse)</th>
+                    <th
+                      style={{ width: `${mParkedW}px`, minWidth: `${mParkedW}px`, maxWidth: `${mParkedW}px` }}
+                      className="relative px-2 py-2 text-right font-semibold text-slate-700 align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">Pe Parcare</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startMonthlyResize('parked', x, 72)}
+                        onReset={() => resetMonthlyWidth('parked')}
+                      />
+                    </th>
+                    <th
+                      style={{ width: `${mSoldW}px`, minWidth: `${mSoldW}px`, maxWidth: `${mSoldW}px` }}
+                      className="relative px-2.5 py-2 text-right font-semibold text-slate-500 align-top whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">Vândute (cu curse)</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startMonthlyResize('sold', x, 88)}
+                        onReset={() => resetMonthlyWidth('sold')}
+                      />
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono-num">
@@ -483,22 +596,22 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                           }}
                           className={`hover:bg-slate-50 ${hasDetails ? 'cursor-pointer' : ''}`}
                         >
-                          <td className="px-4 py-2 font-sans font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="px-2.5 py-2 font-sans font-semibold text-slate-900 whitespace-normal break-words leading-tight">
                             <span className="inline-flex items-center gap-1.5">
                               {hasDetails && (
                                 isExpanded ? (
-                                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                 ) : (
-                                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                 )
                               )}
                               <span>{m.label}</span>
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-right font-bold text-slate-900">
+                          <td className="px-2 py-2 text-right font-bold text-slate-900">
                             {m.totalTrucks}
                           </td>
-                          <td className="px-3 py-2 text-right font-semibold text-slate-700">
+                          <td className="px-2 py-2 text-right font-semibold text-slate-700">
                             {m.activeTrucks}
                           </td>
                           {activeDeptsForDisplay.map((d) => {
@@ -511,15 +624,15 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                                     ? 'text-emerald-800'
                                     : 'text-violet-800';
                             return (
-                              <td key={d} className={`px-3 py-2 text-right font-semibold ${tdColor}`}>
+                              <td key={d} className={`px-2 py-2 text-right font-semibold ${tdColor}`}>
                                 {m.deptCounts?.[d] ?? 0}
                               </td>
                             );
                           })}
-                          <td className="px-3 py-2 text-right font-semibold text-slate-700">
+                          <td className="px-2 py-2 text-right font-semibold text-slate-700">
                             {m.parkedCount}
                           </td>
-                          <td className="px-4 py-2 text-right text-slate-500">
+                          <td className="px-2.5 py-2 text-right text-slate-500">
                             {m.soldWithTripsCount}
                           </td>
                         </tr>
@@ -555,7 +668,8 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                 </tbody>
               </table>
             </div>
-          )}
+            );
+          })()}
         </section>
       )}
 
@@ -576,23 +690,60 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       ) : (
         <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
           <DualScrollContainer>
-            <table className="w-max table-fixed border-separate border-spacing-0 text-xs font-mono-num">
+            <table
+              style={{
+                width: `${totalVolvoTableWidth}px`,
+                minWidth: `${totalVolvoTableWidth}px`,
+                maxWidth: `${totalVolvoTableWidth}px`,
+                tableLayout: 'fixed',
+              }}
+              className="border-separate border-spacing-0 text-xs font-mono-num"
+            >
+              <colgroup>
+                <col style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px` }} />
+                {VOLVO_49_HEADERS.map((_, i) => {
+                  const w = getWidth(`c${i}`);
+                  return (
+                    <col
+                      key={i}
+                      style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                    />
+                  );
+                })}
+              </colgroup>
               <thead className="sticky top-0 z-30">
                 {/* Row 0: Excel column letters */}
                 <tr>
-                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500" />
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500 relative"
+                  >
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('_rowNum', x, 36)}
+                      onReset={() => resetWidth('_rowNum')}
+                    />
+                  </th>
                   {VOLVO_49_HEADERS.map((_, i) => {
                     const colKey = `c${i}`;
                     const w = getWidth(colKey);
                     return (
                       <th
                         key={i}
-                        style={{ width: `${w}px`, minWidth: `${w}px` }}
-                        className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 ${
-                          i === 0 ? 'sticky left-[38px] z-40' : ''
+                        style={{
+                          width: `${w}px`,
+                          minWidth: `${w}px`,
+                          maxWidth: `${w}px`,
+                          ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                        }}
+                        className={`relative border-r border-b border-slate-300 bg-slate-100 px-1.5 py-1 text-center font-normal text-slate-500 ${
+                          i === 0 ? 'sticky z-40' : ''
                         }`}
                       >
-                        {colLetter(i)}
+                        <span className="truncate block pr-1.5">{colLetter(i)}</span>
+                        <ColumnResizeHandle
+                          onStartResize={(x) => startResize(colKey, x)}
+                          onReset={() => resetWidth(colKey)}
+                        />
                       </th>
                     );
                   })}
@@ -600,7 +751,10 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
 
                 {/* Row 1: Group headers VOLVO | CALCULE | GITS | CALCULE */}
                 <tr>
-                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500"
+                  >
                     1
                   </th>
                   <td
@@ -631,8 +785,15 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
 
                 {/* Row 2: 49 Column Headers with Filters & Resize Handles */}
                 <tr>
-                  <th className="sticky left-0 z-40 w-[38px] min-w-[38px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2 text-center font-normal text-slate-500">
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-2 text-center font-normal text-slate-500 relative"
+                  >
                     2
+                    <ColumnResizeHandle
+                      onStartResize={(x) => startResize('_rowNum', x, 36)}
+                      onReset={() => resetWidth('_rowNum')}
+                    />
                   </th>
                   {VOLVO_49_HEADERS.map((h, i) => {
                     const isDarkVolvo = i < 16;
@@ -642,14 +803,19 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                     return (
                       <th
                         key={h}
-                        style={{ width: `${w}px`, minWidth: `${w}px` }}
-                        className={`relative border-r border-b border-slate-300 px-2.5 py-2 font-sans text-xs font-bold whitespace-nowrap ${
+                        style={{
+                          width: `${w}px`,
+                          minWidth: `${w}px`,
+                          maxWidth: `${w}px`,
+                          ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                        }}
+                        className={`relative border-r border-b border-slate-300 px-1.5 py-1.5 align-top font-sans text-[11px] font-bold whitespace-normal break-words ${
                           isDarkVolvo
                             ? 'bg-slate-700 text-slate-100'
                             : 'bg-slate-50 text-slate-900'
-                        } ${i === 0 ? 'sticky left-[38px] z-40' : ''}`}
+                        } ${i === 0 ? 'sticky z-40' : ''}`}
                       >
-                        <div className="pr-2 overflow-hidden">
+                        <div className="pr-2 min-w-0">
                           <ColumnFilterHeader
                             label={h}
                             colKey={colKey}
@@ -686,7 +852,10 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
 
                   return (
                     <tr key={`${row.idx}-${row.c.pl}`} className="hover:bg-slate-50">
-                      <th className="sticky left-0 z-20 w-[38px] min-w-[38px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500">
+                      <th
+                        style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                        className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500"
+                      >
                         {excelRowNum}
                       </th>
                       {row.cells.map((val, cIdx) => {
@@ -707,10 +876,17 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                         return (
                           <td
                             key={cIdx}
-                            style={{ width: `${w}px`, minWidth: `${w}px` }}
-                            className={`border-r border-b border-slate-200 px-2.5 py-1 truncate ${
-                              isNum ? 'text-right' : 'text-left font-sans'
-                            } ${cellBg} ${cIdx === 0 ? 'sticky left-[38px] z-10' : ''}`}
+                            style={{
+                              width: `${w}px`,
+                              minWidth: `${w}px`,
+                              maxWidth: `${w}px`,
+                              ...(cIdx === 0 ? { left: `${rowNumW}px` } : {}),
+                            }}
+                            className={`border-r border-b border-slate-200 px-1.5 py-1 align-top leading-tight ${
+                              isNum
+                                ? 'text-right whitespace-nowrap'
+                                : 'text-left font-sans whitespace-normal break-words'
+                            } ${cellBg} ${cIdx === 0 ? 'sticky z-10' : ''}`}
                           >
                             {cIdx === 2 && isSold ? `${fmtCell(val)} (Vândută)` : fmtCell(val)}
                           </td>

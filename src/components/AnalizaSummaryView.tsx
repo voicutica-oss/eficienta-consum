@@ -2,14 +2,23 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Calendar, Download, Eye, EyeOff, FileText, Upload } from 'lucide-react';
 import {
   AnalizaDeptRow,
+  AppStorageState,
   ComputedVolvoRow,
   DriverDeptMap,
   ExcludedDriverMap,
   FleetTruckMap,
+  GitsRecord,
   LiquidatedDriverMap,
   MonthlyTrendPoint,
 } from '../types/fleet';
-import { fmtRo, norm } from '../utils/fleetEngine';
+import {
+  computeMonthlyConsumptionTrend,
+  fmtRo,
+  norm,
+  normalizeDeptName,
+  plate,
+  resolveGitsTripDept,
+} from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
@@ -21,6 +30,9 @@ interface AnalizaSummaryViewProps {
   volvoRows: ComputedVolvoRow[];
   fleet: FleetTruckMap;
   dept?: DriverDeptMap;
+  departments?: string[];
+  gits?: GitsRecord[];
+  fullState?: AppStorageState;
   liquidatedDrivers: LiquidatedDriverMap;
   excludedDrivers?: ExcludedDriverMap;
   monthlyTrend: MonthlyTrendPoint[];
@@ -33,8 +45,12 @@ interface AnalizaSummaryViewProps {
   onChangeComunitateMinDays: (val: number) => void;
   hideCharts: boolean;
   onToggleHideCharts: () => void;
-  onExportExcel: () => void;
-  onExportPdf: (chartsContainer?: HTMLElement | null) => Promise<void> | void;
+  onExportExcel: (filteredRows?: AnalizaDeptRow[]) => void;
+  onExportPdf: (
+    chartsContainer?: HTMLElement | null,
+    filteredRows?: AnalizaDeptRow[],
+    filteredVolvo?: ComputedVolvoRow[]
+  ) => Promise<void> | void;
   onGoToImport: () => void;
 }
 
@@ -55,19 +71,19 @@ const SUMMARY_COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  dept: 135,
-  trucks: 88,
-  drivers: 82,
-  kmGits: 115,
-  litriGits: 112,
-  plin: 92,
-  gol: 92,
-  km: 115,
-  litriVolvo: 112,
-  plinVolvo: 95,
-  golVolvo: 95,
-  tonaj: 82,
-  scor: 85,
+  dept: 102,
+  trucks: 66,
+  drivers: 62,
+  kmGits: 84,
+  litriGits: 82,
+  plin: 70,
+  gol: 70,
+  km: 84,
+  litriVolvo: 82,
+  plinVolvo: 72,
+  golVolvo: 72,
+  tonaj: 62,
+  scor: 62,
 };
 
 export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
@@ -75,6 +91,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   volvoRows,
   fleet,
   dept,
+  departments,
+  gits = [],
+  fullState,
   liquidatedDrivers,
   excludedDrivers,
   monthlyTrend,
@@ -91,16 +110,106 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   onExportPdf,
   onGoToImport,
 }) => {
+  const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [exportingKey, setExportingKey] = useState<'all' | 'cons' | 'km' | null>(null);
   const chartsRef = useRef<HTMLDivElement>(null);
   const chartDeptConsRef = useRef<HTMLElement>(null);
   const chartDeptKmRef = useRef<HTMLElement>(null);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_analiza_summary_v2',
+    'cf_cols_analiza_summary_v3',
     DEFAULT_WIDTHS,
-    68
+    42
   );
+  const totalSummaryTableWidth = SUMMARY_COLS.reduce((sum, c) => sum + getWidth(c.key), 0);
+
+  const deptOptions = useMemo(() => {
+    const set = new Set<string>(['EXTERN', 'INTERN', 'COMUNITATE']);
+    if (departments) {
+      for (const d of departments) {
+        const clean = normalizeDeptName(d);
+        if (clean) set.add(clean);
+      }
+    }
+    for (const r of rows) {
+      const clean = normalizeDeptName(r.departament);
+      if (clean) set.add(clean);
+    }
+    return Array.from(set);
+  }, [departments, rows]);
+
+  const activeGits = useMemo(
+    () => (gits.length > 0 ? gits : fullState?.gits || []),
+    [gits, fullState]
+  );
+
+  const stateForResolve = useMemo<AppStorageState>(
+    () =>
+      fullState || {
+        gits: activeGits,
+        volvo: [],
+        fleet,
+        dept: dept || {},
+      },
+    [fullState, activeGits, fleet, dept]
+  );
+
+  const { pairTripDepts, driverTripDepts } = useMemo(() => {
+    const pMap = new Map<string, Set<string>>();
+    const dMap = new Map<string, Set<string>>();
+    for (const g of activeGits) {
+      const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+      const pl = plate(g.a);
+      const add = (rawName: string | undefined) => {
+        const dk = norm(rawName);
+        if (!dk) return;
+        let ds = dMap.get(dk);
+        if (!ds) {
+          ds = new Set<string>();
+          dMap.set(dk, ds);
+        }
+        ds.add(td);
+        if (pl) {
+          const pk = `${pl}|${dk}`;
+          let ps = pMap.get(pk);
+          if (!ps) {
+            ps = new Set<string>();
+            pMap.set(pk, ps);
+          }
+          ps.add(td);
+        }
+      };
+      add(g.b);
+      if (g.c) add(g.c);
+    }
+    return { pairTripDepts: pMap, driverTripDepts: dMap };
+  }, [activeGits, stateForResolve, comunitateMinDays]);
+
+  const filteredRows = useMemo(() => {
+    if (deptFilter === 'ALL') return rows;
+    return rows.filter((r) => normalizeDeptName(r.departament) === deptFilter);
+  }, [rows, deptFilter]);
+
+  const filteredVolvoRows = useMemo(() => {
+    if (deptFilter === 'ALL') return volvoRows;
+    return volvoRows.filter((row) => {
+      const dk = norm(row.c.name);
+      const pk = `${row.c.pl}|${dk}`;
+      const pDepts = pairTripDepts.get(pk);
+      if (pDepts) return pDepts.has(deptFilter);
+      const dDepts = driverTripDepts.get(dk);
+      if (dDepts) return dDepts.has(deptFilter);
+      return normalizeDeptName(row.c.at || row.c.dep || row.c.z) === deptFilter;
+    });
+  }, [volvoRows, deptFilter, pairTripDepts, driverTripDepts]);
+
+  const filteredMonthlyTrend = useMemo(() => {
+    if (deptFilter === 'ALL' || !fullState) return monthlyTrend;
+    const deptGits = fullState.gits.filter(
+      (g) => resolveGitsTripDept(g, fullState, comunitateMinDays) === deptFilter
+    );
+    return computeMonthlyConsumptionTrend(deptGits);
+  }, [deptFilter, fullState, monthlyTrend, comunitateMinDays]);
 
   const hasAnyData = useMemo(
     () => volvoRows.length > 0 || rows.some((r) => r.kmGits > 0 || r.condusVolvoKm > 0),
@@ -108,12 +217,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   );
 
   const totals = useMemo(() => {
-    const trucksTotal = rows.reduce((s, r) => s + r.truckCount, 0);
-    const driversTotal = rows.reduce((s, r) => s + r.driverCount, 0);
-    const kmGitsTotal = rows.reduce((s, r) => s + r.kmGits, 0);
-    const litriGitsTotal = rows.reduce((s, r) => s + r.litriGits, 0);
-    const kmTotal = rows.reduce((s, r) => s + r.condusVolvoKm, 0);
-    const litriVolvoTotal = rows.reduce((s, r) => s + r.litriVolvo, 0);
+    const trucksTotal = filteredRows.reduce((s, r) => s + r.truckCount, 0);
+    const driversTotal = filteredRows.reduce((s, r) => s + r.driverCount, 0);
+    const kmGitsTotal = filteredRows.reduce((s, r) => s + r.kmGits, 0);
+    const litriGitsTotal = filteredRows.reduce((s, r) => s + r.litriGits, 0);
+    const kmTotal = filteredRows.reduce((s, r) => s + r.condusVolvoKm, 0);
+    const litriVolvoTotal = filteredRows.reduce((s, r) => s + r.litriVolvo, 0);
 
     const wAvg = (
       valGetter: (r: AnalizaDeptRow) => number,
@@ -121,7 +230,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     ) => {
       let num = 0;
       let den = 0;
-      for (const r of rows) {
+      for (const r of filteredRows) {
         const v = valGetter(r);
         const w = wGetter(r);
         if (v > 0 && w > 0) {
@@ -151,27 +260,27 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
       avgGolVolvo,
       avgTon,
     };
-  }, [rows]);
+  }, [filteredRows]);
 
   const maxCons = useMemo(
     () =>
       Math.max(
-        ...rows.map((r) =>
+        ...filteredRows.map((r) =>
           Math.max(r.condusPlinGits, r.condusGolGits, r.consumPlinVolvo, r.consumGolVolvo)
         ),
         1
       ),
-    [rows]
+    [filteredRows]
   );
 
   const maxKm = useMemo(
-    () => Math.max(...rows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)), 1),
-    [rows]
+    () => Math.max(...filteredRows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)), 1),
+    [filteredRows]
   );
 
   const topScoredDrivers = useMemo(
     () =>
-      [...volvoRows]
+      [...filteredVolvoRows]
         .filter((x) => {
           const k = norm(x.c.name);
           if (!k) return false;
@@ -181,7 +290,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
         })
         .sort((a, b) => (b.c.sc ?? 0) - (a.c.sc ?? 0))
         .slice(0, 6),
-    [volvoRows, liquidatedDrivers, excludedDrivers, dept, minKmScor]
+    [filteredVolvoRows, liquidatedDrivers, excludedDrivers, dept, minKmScor]
   );
 
   const maxScore = useMemo(
@@ -197,11 +306,28 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
             ANALIZA
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Departamente (Extern, Intern, Comunitate &gt; {comunitateMinDays} zile scăzut din Extern)
+            Departamente ({deptFilter === 'ALL' ? 'Toate' : deptFilter} · Comunitate &gt; {comunitateMinDays} zile scăzut din Extern)
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            {['ALL', ...deptOptions].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDeptFilter(d)}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                  deptFilter === d
+                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {d === 'ALL' ? 'Toate' : d}
+              </button>
+            ))}
+          </div>
+
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
             <Calendar className="h-3.5 w-3.5 text-slate-600" />
             <select
@@ -261,7 +387,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
 
           <button
             type="button"
-            onClick={onExportExcel}
+            onClick={() => onExportExcel(filteredRows)}
             disabled={!hasAnyData}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
           >
@@ -274,7 +400,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               if (exportingKey) return;
               setExportingKey('all');
               try {
-                await onExportPdf(chartsRef.current);
+                await onExportPdf(chartsRef.current, filteredRows, filteredVolvoRows);
               } finally {
                 setExportingKey(null);
               }
@@ -290,9 +416,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
 
       {!hasAnyData ? (
         <div className="space-y-4">
-          {!hideCharts && monthlyTrend.length > 0 && (
+          {!hideCharts && filteredMonthlyTrend.length > 0 && (
             <MonthlyTrendChart
-              data={monthlyTrend}
+              data={filteredMonthlyTrend}
               selectedMonth={selectedMonth}
               onSelectMonth={onChangeMonth}
             />
@@ -363,7 +489,26 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               </span>
             </div>
             <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
-              <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+              <table
+                style={{
+                  width: `${totalSummaryTableWidth}px`,
+                  minWidth: `${totalSummaryTableWidth}px`,
+                  maxWidth: `${totalSummaryTableWidth}px`,
+                  tableLayout: 'fixed',
+                }}
+                className="border-separate border-spacing-0 text-left text-xs"
+              >
+                <colgroup>
+                  {SUMMARY_COLS.map((c) => {
+                    const w = getWidth(c.key);
+                    return (
+                      <col
+                        key={c.key}
+                        style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                      />
+                    );
+                  })}
+                </colgroup>
                 <thead className="sticky top-0 z-20 bg-slate-200 text-slate-900 font-bold">
                   <tr>
                     {SUMMARY_COLS.map((c, idx) => {
@@ -372,12 +517,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                       return (
                         <th
                           key={c.key}
-                          style={{ width: `${w}px`, minWidth: `${w}px` }}
-                          className={`relative border-b border-slate-300 bg-slate-200 px-3 py-2 whitespace-nowrap ${
+                          style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                          className={`relative border-b border-slate-300 bg-slate-200 px-2 py-2 align-top text-[11px] whitespace-normal break-words leading-tight ${
                             isFirst ? 'sticky left-0 z-30 border-r border-slate-300' : ''
                           } ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                         >
-                          <span className="truncate block pr-2">{c.label}</span>
+                          <span className="block pr-2">{c.label}</span>
                           <ColumnResizeHandle
                             onStartResize={(x) => startResize(c.key, x)}
                             onReset={() => resetWidth(c.key)}
@@ -388,83 +533,97 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                  {filteredRows.map((r) => {
+                    const deptW = getWidth('dept');
+                    const trucksW = getWidth('trucks');
+                    const driversW = getWidth('drivers');
+                    const kmGitsW = getWidth('kmGits');
+                    const litriGitsW = getWidth('litriGits');
+                    const plinW = getWidth('plin');
+                    const golW = getWidth('gol');
+                    const kmW = getWidth('km');
+                    const litriVolvoW = getWidth('litriVolvo');
+                    const plinVolvoW = getWidth('plinVolvo');
+                    const golVolvoW = getWidth('golVolvo');
+                    const tonajW = getWidth('tonaj');
+                    const scorW = getWidth('scor');
+                    return (
                     <tr key={r.departament} className="group hover:bg-slate-50">
                       <td
-                        style={{ width: `${getWidth('dept')}px`, minWidth: `${getWidth('dept')}px` }}
-                        className="sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-100 group-hover:bg-slate-200/70 px-3 py-2.5 font-bold text-slate-900 truncate"
+                        style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
+                        className="sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-100 group-hover:bg-slate-200/70 px-2 py-2 font-bold text-slate-900 whitespace-normal break-words leading-tight align-top"
                       >
                         {r.departament}
                       </td>
                       <td
-                        style={{ width: `${getWidth('trucks')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-800"
+                        style={{ width: `${trucksW}px`, minWidth: `${trucksW}px`, maxWidth: `${trucksW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-800 whitespace-nowrap align-top"
                       >
                         {r.truckCount}
                       </td>
                       <td
-                        style={{ width: `${getWidth('drivers')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-800"
+                        style={{ width: `${driversW}px`, minWidth: `${driversW}px`, maxWidth: `${driversW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-800 whitespace-nowrap align-top"
                       >
                         {r.driverCount}
                       </td>
                       <td
-                        style={{ width: `${getWidth('kmGits')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-900"
+                        style={{ width: `${kmGitsW}px`, minWidth: `${kmGitsW}px`, maxWidth: `${kmGitsW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                       >
                         {r.kmGits.toLocaleString('ro-RO')} km
                       </td>
                       <td
-                        style={{ width: `${getWidth('litriGits')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num text-slate-700"
+                        style={{ width: `${litriGitsW}px`, minWidth: `${litriGitsW}px`, maxWidth: `${litriGitsW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
                       >
                         {r.litriGits.toLocaleString('ro-RO')} L
                       </td>
                       <td
-                        style={{ width: `${getWidth('plin')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-900"
+                        style={{ width: `${plinW}px`, minWidth: `${plinW}px`, maxWidth: `${plinW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                       >
                         {fmtRo(r.condusPlinGits, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('gol')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-900"
+                        style={{ width: `${golW}px`, minWidth: `${golW}px`, maxWidth: `${golW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                       >
                         {fmtRo(r.condusGolGits, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('km')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold text-slate-900"
+                        style={{ width: `${kmW}px`, minWidth: `${kmW}px`, maxWidth: `${kmW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                       >
                         {r.condusVolvoKm.toLocaleString('ro-RO')} km
                       </td>
                       <td
-                        style={{ width: `${getWidth('litriVolvo')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num text-slate-700"
+                        style={{ width: `${litriVolvoW}px`, minWidth: `${litriVolvoW}px`, maxWidth: `${litriVolvoW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
                       >
                         {r.litriVolvo.toLocaleString('ro-RO')} L
                       </td>
                       <td
-                        style={{ width: `${getWidth('plinVolvo')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num text-slate-800"
+                        style={{ width: `${plinVolvoW}px`, minWidth: `${plinVolvoW}px`, maxWidth: `${plinVolvoW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                       >
                         {fmtRo(r.consumPlinVolvo, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('golVolvo')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num text-slate-800"
+                        style={{ width: `${golVolvoW}px`, minWidth: `${golVolvoW}px`, maxWidth: `${golVolvoW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                       >
                         {fmtRo(r.consumGolVolvo, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('tonaj')}px` }}
-                        className="border-b border-slate-200 px-3 py-2.5 text-right font-mono-num text-slate-800"
+                        style={{ width: `${tonajW}px`, minWidth: `${tonajW}px`, maxWidth: `${tonajW}px` }}
+                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                       >
                         {fmtRo(r.tonajMediu, 1)}
                       </td>
                       <td
-                        style={{ width: `${getWidth('scor')}px` }}
-                        className={`border-b border-slate-200 px-3 py-2.5 text-right font-mono-num font-semibold ${
+                        style={{ width: `${scorW}px`, minWidth: `${scorW}px`, maxWidth: `${scorW}px` }}
+                        className={`border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold whitespace-nowrap align-top ${
                           r.medieScor == null
                             ? 'text-slate-400'
                             : r.medieScor >= 100
@@ -477,7 +636,8 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                         {r.medieScor != null ? fmtRo(r.medieScor, 1) : '—'}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -489,6 +649,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               volvoRows={volvoRows}
               fleet={fleet}
               liquidatedDrivers={liquidatedDrivers}
+              departments={deptOptions}
+              externalDeptFilter={deptFilter}
+              gits={activeGits}
+              dept={dept}
+              deptHistory={fullState?.deptHistory}
+              comunitateMinDays={comunitateMinDays}
             />
           )}
 
@@ -496,7 +662,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
           {!hideCharts && (
             <div ref={chartsRef} data-analiza-charts="true" className="space-y-4">
               <MonthlyTrendChart
-                data={monthlyTrend}
+                data={filteredMonthlyTrend}
                 selectedMonth={selectedMonth}
                 onSelectMonth={onChangeMonth}
               />
@@ -542,7 +708,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                     </button>
                   </div>
                   <div className="p-3.5 space-y-2.5">
-                    {rows.map((r) => (
+                    {filteredRows.map((r) => (
                       <div key={r.departament} className="space-y-1 text-xs">
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-slate-900">
@@ -637,7 +803,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   </div>
                   <div className="p-3.5 space-y-3">
                     <div className="space-y-2 pb-2.5 border-b border-slate-100">
-                      {rows.map((r) => {
+                      {filteredRows.map((r) => {
                         const kmVal = r.condusVolvoKm > 0 ? r.condusVolvoKm : r.kmGits;
                         return (
                           <div key={r.departament} className="grid grid-cols-12 items-center gap-2 text-xs">

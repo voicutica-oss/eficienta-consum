@@ -12,11 +12,11 @@ export const PWAInstallButton: React.FC = () => {
       onClick={() => {
         void install();
       }}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
       title="Instalează aplicația Consum Flotă pe dispozitiv"
     >
-      <Download className="h-3.5 w-3.5" />
-      <span>Instalează aplicația</span>
+      <Download className="h-3 w-3" />
+      <span>Instalează</span>
     </button>
   );
 };

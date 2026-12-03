@@ -142,41 +142,43 @@ export const ColumnFilterHeader: React.FC<ColumnFilterHeaderProps> = ({
 
   return (
     <div
-      className={`inline-flex items-center gap-1 whitespace-nowrap ${
-        align === 'right' ? 'justify-end w-full' : ''
+      className={`flex items-start gap-1 w-full min-w-0 ${
+        align === 'right' ? 'justify-end text-right' : 'justify-start text-left'
       }`}
     >
       {onSort ? (
         <button
           type="button"
           onClick={() => onSort(colKey)}
-          className={`inline-flex items-center gap-1 text-left ${
+          className={`inline-flex items-start gap-1 min-w-0 whitespace-normal break-words leading-tight ${
+            align === 'right' ? 'justify-end text-right' : 'justify-start text-left'
+          } ${
             tone === 'dark' ? 'text-white hover:text-slate-200' : 'hover:text-slate-900'
           }`}
         >
-          <span>{label}</span>
+          <span className="min-w-0 whitespace-normal break-words">{label}</span>
           {!isSorted ? (
             <ArrowUpDown
-              className={`h-3 w-3 shrink-0 ${
+              className={`mt-0.5 h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-slate-300' : 'text-slate-400'
               }`}
             />
           ) : sortDir === 'asc' ? (
             <ArrowUp
-              className={`h-3 w-3 shrink-0 ${
+              className={`mt-0.5 h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-white' : 'text-slate-900'
               }`}
             />
           ) : (
             <ArrowDown
-              className={`h-3 w-3 shrink-0 ${
+              className={`mt-0.5 h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-white' : 'text-slate-900'
               }`}
             />
           )}
         </button>
       ) : (
-        <span>{label}</span>
+        <span className="min-w-0 whitespace-normal break-words leading-tight">{label}</span>
       )}
 
       <button

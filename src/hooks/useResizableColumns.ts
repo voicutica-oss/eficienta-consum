@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export function useResizableColumns(
   storageKey: string,
   defaultWidths: Record<string, number>,
-  minWidth = 56,
-  maxWidth = 620
+  minWidth = 30,
+  maxWidth = 1000
 ) {
   const [widths, setWidths] = useState<Record<string, number>>(() => {
     try {
@@ -12,7 +12,13 @@ export function useResizableColumns(
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, number>;
         if (parsed && typeof parsed === 'object') {
-          return { ...defaultWidths, ...parsed };
+          const merged: Record<string, number> = { ...defaultWidths };
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'number' && Number.isFinite(v)) {
+              merged[k] = Math.max(minWidth, Math.min(maxWidth, Math.round(v)));
+            }
+          }
+          return merged;
         }
       }
     } catch {
@@ -24,24 +30,31 @@ export function useResizableColumns(
   const widthsRef = useRef(widths);
   widthsRef.current = widths;
 
-  useEffect(() => {
-    const t = setTimeout(() => {
+  const persistNow = useCallback(
+    (nextWidths: Record<string, number>) => {
       try {
-        localStorage.setItem(storageKey, JSON.stringify(widthsRef.current));
+        localStorage.setItem(storageKey, JSON.stringify(nextWidths));
       } catch {
         // ignore quota errors
       }
-    }, 180);
+    },
+    [storageKey]
+  );
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      persistNow(widthsRef.current);
+    }, 150);
     return () => clearTimeout(t);
-  }, [widths, storageKey]);
+  }, [widths, persistNow]);
 
   const getWidth = useCallback(
-    (colKey: string, fallback = 110) => widths[colKey] ?? defaultWidths[colKey] ?? fallback,
+    (colKey: string, fallback = 90) => widths[colKey] ?? defaultWidths[colKey] ?? fallback,
     [widths, defaultWidths]
   );
 
   const startResize = useCallback(
-    (colKey: string, clientX: number, fallbackWidth = 110) => {
+    (colKey: string, clientX: number, fallbackWidth = 90) => {
       const startW = widthsRef.current[colKey] ?? defaultWidths[colKey] ?? fallbackWidth;
       const startX = clientX;
       document.body.style.cursor = 'col-resize';
@@ -52,7 +65,9 @@ export function useResizableColumns(
         const nextW = Math.max(minWidth, Math.min(maxWidth, Math.round(startW + delta)));
         setWidths((prev) => {
           if (prev[colKey] === nextW) return prev;
-          return { ...prev, [colKey]: nextW };
+          const next = { ...prev, [colKey]: nextW };
+          widthsRef.current = next;
+          return next;
         });
       };
 
@@ -61,16 +76,19 @@ export function useResizableColumns(
         document.body.style.userSelect = '';
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        persistNow(widthsRef.current);
       };
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     },
-    [defaultWidths, minWidth, maxWidth]
+    [defaultWidths, minWidth, maxWidth, persistNow]
   );
 
   const resetWidth = useCallback(
@@ -82,10 +100,12 @@ export function useResizableColumns(
         } else {
           delete copy[colKey];
         }
+        widthsRef.current = copy;
+        persistNow(copy);
         return copy;
       });
     },
-    [defaultWidths]
+    [defaultWidths, persistNow]
   );
 
   return { widths, getWidth, startResize, resetWidth };

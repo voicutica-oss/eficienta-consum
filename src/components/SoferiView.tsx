@@ -53,11 +53,11 @@ const COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nume: 240,
-  dept: 170,
-  lichidat: 105,
-  exclus: 155,
-  act: 54,
+  nume: 132,
+  dept: 118,
+  lichidat: 74,
+  exclus: 94,
+  act: 38,
 };
 
 export const SoferiView: React.FC<SoferiViewProps> = ({
@@ -86,6 +86,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'active' | 'history'>('active');
   const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
+  const [editingDriverKey, setEditingDriverKey] = useState<string | null>(null);
 
   const defaultDeptSet = useMemo(() => new Set<string>(DEFAULT_DEPARTMENTS), []);
   const customDepartments = useMemo(
@@ -101,10 +102,13 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   };
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_soferi_v1',
-    DEFAULT_WIDTHS,
-    50
+    'cf_cols_soferi_v2',
+    { _rowNum: 36, ...DEFAULT_WIDTHS },
+    28
   );
+  const rowNumW = getWidth('_rowNum', 36);
+  const totalSoferiTableWidth =
+    rowNumW + COLS.reduce((sum, c) => sum + getWidth(c.key), 0);
 
   const allDriverNames = useMemo(() => {
     const set = new Set<string>();
@@ -403,40 +407,89 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
 
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
         <DualScrollContainer maxHeightClass="max-h-[70vh]">
-          <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-xs">
+          <table
+            style={{
+              width: `${totalSoferiTableWidth}px`,
+              minWidth: `${totalSoferiTableWidth}px`,
+              maxWidth: `${totalSoferiTableWidth}px`,
+              tableLayout: 'fixed',
+            }}
+            className="border-separate border-spacing-0 text-xs"
+          >
+            <colgroup>
+              <col style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px` }} />
+              {COLS.map((c) => {
+                const w = getWidth(c.key);
+                return (
+                  <col
+                    key={c.key}
+                    style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                  />
+                );
+              })}
+            </colgroup>
             <thead className="sticky top-0 z-30">
               <tr>
-                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500" />
-                {COLS.map((c, i) => {
-                  const w = getWidth(c.key);
-                  return (
-                    <th
-                      key={c.key}
-                      style={{ width: `${w}px`, minWidth: `${w}px` }}
-                      className={`border-r border-b border-slate-300 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 ${
-                        i === 0 ? 'sticky left-[40px] z-40' : ''
-                      }`}
-                    >
-                      {colLetter(i)}
-                    </th>
-                  );
-                })}
-              </tr>
-              <tr>
-                <th className="sticky left-0 z-40 w-[40px] min-w-[40px] border-r border-b border-slate-300 bg-slate-100 px-2 py-2 text-center font-normal text-slate-500">
-                  1
+                <th
+                  style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                  className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500 relative"
+                >
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('_rowNum', x, 36)}
+                    onReset={() => resetWidth('_rowNum')}
+                  />
                 </th>
                 {COLS.map((c, i) => {
                   const w = getWidth(c.key);
                   return (
                     <th
                       key={c.key}
-                      style={{ width: `${w}px`, minWidth: `${w}px` }}
-                      className={`relative border-r border-b border-slate-300 bg-slate-700 px-3 py-2 text-left font-bold text-slate-100 whitespace-nowrap ${
-                        i === 0 ? 'sticky left-[40px] z-40' : ''
+                      style={{
+                        width: `${w}px`,
+                        minWidth: `${w}px`,
+                        maxWidth: `${w}px`,
+                        ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                      }}
+                      className={`relative border-r border-b border-slate-300 bg-slate-100 px-1.5 py-1 text-center font-normal text-slate-500 ${
+                        i === 0 ? 'sticky z-40' : ''
+                      }`}
+                    >
+                      <span className="truncate block pr-1.5">{colLetter(i)}</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize(c.key, x)}
+                        onReset={() => resetWidth(c.key)}
+                      />
+                    </th>
+                  );
+                })}
+              </tr>
+              <tr>
+                <th
+                  style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                  className="sticky z-40 border-r border-b border-slate-300 bg-slate-100 px-1 py-2 text-center font-normal text-slate-500 relative"
+                >
+                  1
+                  <ColumnResizeHandle
+                    onStartResize={(x) => startResize('_rowNum', x, 36)}
+                    onReset={() => resetWidth('_rowNum')}
+                  />
+                </th>
+                {COLS.map((c, i) => {
+                  const w = getWidth(c.key);
+                  return (
+                    <th
+                      key={c.key}
+                      style={{
+                        width: `${w}px`,
+                        minWidth: `${w}px`,
+                        maxWidth: `${w}px`,
+                        ...(i === 0 ? { left: `${rowNumW}px` } : {}),
+                      }}
+                      className={`relative border-r border-b border-slate-300 bg-slate-700 px-2 py-2 align-top text-left text-[11px] font-bold text-slate-100 whitespace-normal break-words leading-tight ${
+                        i === 0 ? 'sticky z-40' : ''
                       } ${c.key === 'lichidat' || c.key === 'exclus' ? 'text-center' : ''}`}
                     >
-                      <span className="truncate block pr-2">{c.label}</span>
+                      <span className="block pr-2">{c.label}</span>
                       <ColumnResizeHandle
                         tone="dark"
                         onStartResize={(x) => startResize(c.key, x)}
@@ -462,14 +515,23 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                   const dVal = dept[dKey] || '';
                   const isLiq = Boolean(liquidatedDrivers[dKey]);
                   const isExcluded = Boolean(excludedDrivers[dKey]);
+                  const isEditingName = editingDriverKey === dKey;
+                  const numeW = getWidth('nume');
+                  const deptW = getWidth('dept');
+                  const lichW = getWidth('lichidat');
+                  const exclW = getWidth('exclus');
+                  const actW = getWidth('act');
                   return (
                     <tr key={dKey} className="hover:bg-slate-50">
-                      <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 font-mono-num">
+                      <th
+                        style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                        className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500 font-mono-num"
+                      >
                         {idx + 2}
                       </th>
                       <td
-                        style={{ width: `${getWidth('nume')}px`, minWidth: `${getWidth('nume')}px` }}
-                        className={`sticky left-[40px] z-20 border-r border-b border-slate-200 p-0 ${
+                        style={{ width: `${numeW}px`, minWidth: `${numeW}px`, maxWidth: `${numeW}px`, left: `${rowNumW}px` }}
+                        className={`sticky z-20 border-r border-b border-slate-200 p-0 align-top ${
                           isLiq
                             ? 'bg-slate-100 text-slate-500'
                             : !hasEntry
@@ -477,19 +539,39 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                               : 'bg-white text-slate-900 font-semibold'
                         }`}
                       >
-                        <input
-                          type="text"
-                          defaultValue={dKey}
-                          onBlur={(e) => {
-                            const nk = norm(e.target.value);
-                            if (nk && nk !== dKey) onRenameDriver(dKey, nk);
-                          }}
-                          className="w-full bg-transparent px-3 py-2 focus:outline-2 focus:outline-slate-600"
-                        />
+                        {isEditingName ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            defaultValue={dKey}
+                            onBlur={(e) => {
+                              setEditingDriverKey(null);
+                              const nk = norm(e.target.value);
+                              if (nk && nk !== dKey) onRenameDriver(dKey, nk);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur();
+                              } else if (e.key === 'Escape') {
+                                setEditingDriverKey(null);
+                              }
+                            }}
+                            className="w-full bg-white px-2 py-1.5 focus:outline-2 focus:outline-slate-600"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setEditingDriverKey(dKey)}
+                            title="Apasă pentru a redenumi șoferul"
+                            className="w-full px-2 py-1.5 text-left whitespace-normal break-words leading-tight hover:bg-slate-50/70"
+                          >
+                            {dKey}
+                          </button>
+                        )}
                       </td>
                       <td
-                        style={{ width: `${getWidth('dept')}px` }}
-                        className={`border-r border-b border-slate-200 p-0 ${
+                        style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
+                        className={`border-r border-b border-slate-200 p-0 align-top ${
                           isLiq
                             ? 'bg-slate-50 text-slate-500'
                             : dVal
@@ -500,7 +582,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         <select
                           value={dVal}
                           onChange={(e) => onUpdateDriverDept(dKey, e.target.value)}
-                          className="w-full bg-transparent px-3 py-1.5 font-medium focus:outline-2 focus:outline-slate-600"
+                          className="w-full bg-transparent px-2 py-1.5 font-medium focus:outline-2 focus:outline-slate-600"
                         >
                           <option value="">— Alege —</option>
                           {departments.map((d) => (
@@ -510,16 +592,16 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                           ))}
                         </select>
                         {driverLastTripMap.get(dKey) && (
-                          <div className="px-3 pb-1.5 text-[10px] text-slate-500 font-mono-num">
+                          <div className="px-2 pb-1 text-[10px] text-slate-500 font-mono-num whitespace-normal break-words leading-tight">
                             Ultima cursă: <strong className="text-slate-700">{driverLastTripMap.get(dKey)?.lastDate}</strong>
                           </div>
                         )}
                       </td>
                       <td
-                        style={{ width: `${getWidth('lichidat')}px` }}
-                        className="border-r border-b border-slate-200 bg-white px-2 py-1 text-center"
+                        style={{ width: `${lichW}px`, minWidth: `${lichW}px`, maxWidth: `${lichW}px` }}
+                        className="border-r border-b border-slate-200 bg-white px-1.5 py-1.5 text-center align-top"
                       >
-                        <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                        <label className="inline-flex cursor-pointer items-center justify-center gap-1">
                           <input
                             type="checkbox"
                             checked={isLiq}
@@ -535,12 +617,12 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         </label>
                       </td>
                       <td
-                        style={{ width: `${getWidth('exclus')}px` }}
-                        className={`border-r border-b border-slate-200 px-2 py-1 text-center ${
+                        style={{ width: `${exclW}px`, minWidth: `${exclW}px`, maxWidth: `${exclW}px` }}
+                        className={`border-r border-b border-slate-200 px-1.5 py-1.5 text-center align-top ${
                           isExcluded ? 'bg-red-50/70' : 'bg-white'
                         }`}
                       >
-                        <label className="inline-flex cursor-pointer items-center justify-center gap-1.5">
+                        <label className="inline-flex cursor-pointer items-center justify-center gap-1">
                           <input
                             type="checkbox"
                             checked={isExcluded}
@@ -558,8 +640,8 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         </label>
                       </td>
                       <td
-                        style={{ width: `${getWidth('act')}px` }}
-                        className="border-b border-slate-200 bg-white px-2 py-1 text-center"
+                        style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
+                        className="border-b border-slate-200 bg-white px-1 py-1 text-center align-top"
                       >
                         <button
                           type="button"
@@ -577,12 +659,15 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
               )}
               {viewMode === 'active' && (
                 <tr>
-                  <th className="sticky left-0 z-20 w-[40px] min-w-[40px] border-r border-b border-slate-200 bg-slate-100 px-2 py-1 text-center font-normal text-slate-500 font-mono-num">
+                  <th
+                    style={{ width: `${rowNumW}px`, minWidth: `${rowNumW}px`, maxWidth: `${rowNumW}px`, left: '0px' }}
+                    className="sticky z-20 border-r border-b border-slate-200 bg-slate-100 px-1 py-1 text-center font-normal text-slate-500 font-mono-num"
+                  >
                     {activeDrivers.length + 2}
                   </th>
                   <td
-                    style={{ width: `${getWidth('nume')}px`, minWidth: `${getWidth('nume')}px` }}
-                    className="sticky left-[40px] z-20 border-r border-b border-slate-200 bg-slate-50 p-0"
+                    style={{ width: `${getWidth('nume')}px`, minWidth: `${getWidth('nume')}px`, maxWidth: `${getWidth('nume')}px`, left: `${rowNumW}px` }}
+                    className="sticky z-20 border-r border-b border-slate-200 bg-slate-50 p-0"
                   >
                     <input
                       type="text"
@@ -595,8 +680,8 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         }
                       }}
                       onBlur={handleAddNew}
-                      placeholder="+ șofer nou (NUME PRENUME)"
-                      className="w-full bg-transparent px-3 py-1.5 text-slate-800 placeholder:text-slate-400 focus:outline-2 focus:outline-slate-600"
+                      placeholder="+ șofer nou"
+                      className="w-full bg-transparent px-2 py-1.5 text-slate-800 placeholder:text-slate-400 focus:outline-2 focus:outline-slate-600"
                     />
                   </td>
                   <td className="border-r border-b border-slate-200 bg-slate-50" />

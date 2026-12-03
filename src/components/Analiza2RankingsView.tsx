@@ -54,16 +54,16 @@ const COLUMNS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nrCrt: 54,
-  numeSofer: 185,
-  nrCamion: 98,
-  scorGeneral: 95,
-  consumVolvo: 105,
-  consumGits: 100,
-  consumNormat: 112,
-  anFabricatie: 95,
-  km: 88,
-  status: 165,
+  nrCrt: 36,
+  numeSofer: 114,
+  nrCamion: 76,
+  scorGeneral: 66,
+  consumVolvo: 72,
+  consumGits: 70,
+  consumNormat: 74,
+  anFabricatie: 64,
+  km: 68,
+  status: 112,
 };
 
 export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
@@ -94,9 +94,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   const chartBestRef = useRef<HTMLElement>(null);
   const chartOverRef = useRef<HTMLElement>(null);
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_analiza2_v1',
+    'cf_cols_analiza2_v2',
     DEFAULT_WIDTHS,
-    46
+    28
   );
 
   const allDriverNames = useMemo(() => {
@@ -157,8 +157,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
     [topOverChart]
   );
 
-  const nrCrtW = getWidth('nrCrt');
-  const soferW = getWidth('numeSofer');
+  const nrCrtW = getWidth('nrCrt', 36);
+  const soferW = getWidth('numeSofer', 114);
+  const totalTableWidth = COLUMNS.reduce((sum, col) => sum + getWidth(col.key), 0);
 
   const renderRankingCard = (
     title: string,
@@ -194,23 +195,42 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
       </div>
 
       <DualScrollContainer className="flex-1" maxHeightClass="max-h-[420px]">
-        <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+        <table
+          style={{
+            width: `${totalTableWidth}px`,
+            minWidth: `${totalTableWidth}px`,
+            maxWidth: `${totalTableWidth}px`,
+            tableLayout: 'fixed',
+          }}
+          className="border-separate border-spacing-0 text-left text-xs"
+        >
+          <colgroup>
+            {COLUMNS.map((col) => {
+              const w = getWidth(col.key);
+              return (
+                <col
+                  key={col.key}
+                  style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
+                />
+              );
+            })}
+          </colgroup>
           <thead className="sticky top-0 z-30 bg-slate-100 text-slate-800">
             <tr>
               {COLUMNS.map((col, idx) => {
                 const w = getWidth(col.key);
                 const stickyStyle =
                   idx === 0
-                    ? { width: `${w}px`, minWidth: `${w}px`, left: '0px' }
+                    ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px`, left: '0px' }
                     : idx === 1
-                      ? { width: `${w}px`, minWidth: `${w}px`, left: `${nrCrtW}px` }
-                      : { width: `${w}px`, minWidth: `${w}px` };
+                      ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px`, left: `${nrCrtW}px` }
+                      : { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` };
 
                 return (
                   <th
                     key={col.key}
                     style={stickyStyle}
-                    className={`relative border-b border-slate-200 bg-slate-100 px-2.5 py-2 font-bold whitespace-nowrap ${
+                    className={`relative border-b border-slate-200 bg-slate-100 px-1.5 py-1.5 align-top text-[11px] font-bold whitespace-normal break-words leading-tight ${
                       idx === 0
                         ? 'sticky z-40 text-center border-r border-slate-200'
                         : idx === 1
@@ -220,7 +240,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                             : 'text-left'
                     }`}
                   >
-                    <span className="truncate block pr-2">{col.label}</span>
+                    <span className="block pr-2">{col.label}</span>
                     <ColumnResizeHandle
                       onStartResize={(x) => startResize(col.key, x)}
                       onReset={() => resetWidth(col.key)}
@@ -234,7 +254,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-4 py-6 text-center text-slate-400">
-                  Niciun șofer nu îndeplinește criteriile (&gt; {minKmAnaliza2.toLocaleString('ro-RO')} km · an 2021–2026)
+                  Niciun șofer din departamentul selectat nu îndeplinește criteriile (&gt; {minKmAnaliza2.toLocaleString('ro-RO')} km)
                 </td>
               </tr>
             ) : (
@@ -249,29 +269,37 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                   else rowStatus = 'Normal';
                 }
                 const liters = computeExcessLiters(diff, r.km);
+                const camW = getWidth('nrCamion');
+                const scorW = getWidth('scorGeneral');
+                const cVW = getWidth('consumVolvo');
+                const cGW = getWidth('consumGits');
+                const cNW = getWidth('consumNormat');
+                const anW = getWidth('anFabricatie');
+                const kmW = getWidth('km');
+                const stW = getWidth('status');
                 return (
                   <tr key={`${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`} className="group hover:bg-slate-50">
                     <td
-                      style={{ width: `${nrCrtW}px`, minWidth: `${nrCrtW}px`, left: '0px' }}
-                      className="sticky z-20 border-b border-r border-slate-200 bg-slate-200 px-2.5 py-1.5 text-center font-mono-num font-bold text-slate-900"
+                      style={{ width: `${nrCrtW}px`, minWidth: `${nrCrtW}px`, maxWidth: `${nrCrtW}px`, left: '0px' }}
+                      className="sticky z-20 border-b border-r border-slate-200 bg-slate-200 px-1 py-1.5 text-center font-mono-num font-bold text-slate-900 align-top"
                     >
                       {r.nrCrt}
                     </td>
                     <td
-                      style={{ width: `${soferW}px`, minWidth: `${soferW}px`, left: `${nrCrtW}px` }}
-                      className="sticky z-20 border-b border-r border-slate-200 bg-white group-hover:bg-slate-50 px-2.5 py-1.5 font-medium text-slate-900 truncate"
+                      style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px`, left: `${nrCrtW}px` }}
+                      className="sticky z-20 border-b border-r border-slate-200 bg-white group-hover:bg-slate-50 px-1.5 py-1.5 font-medium text-slate-900 whitespace-normal break-words leading-tight align-top"
                     >
                       {r.numeSofer}
                     </td>
                     <td
-                      style={{ width: `${getWidth('nrCamion')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 font-mono-num text-slate-700 truncate"
+                      style={{ width: `${camW}px`, minWidth: `${camW}px`, maxWidth: `${camW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 font-mono-num text-slate-700 whitespace-normal break-words leading-tight align-top"
                     >
                       {r.nrCamion}
                     </td>
                     <td
-                      style={{ width: `${getWidth('scorGeneral')}px` }}
-                      className={`border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num font-semibold ${
+                      style={{ width: `${scorW}px`, minWidth: `${scorW}px`, maxWidth: `${scorW}px` }}
+                      className={`border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num font-semibold whitespace-nowrap align-top ${
                         r.scorGeneral == null
                           ? 'text-slate-400'
                           : r.scorGeneral >= 100
@@ -284,38 +312,38 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                       {fmtRo(r.scorGeneral, 1)}
                     </td>
                     <td
-                      style={{ width: `${getWidth('consumVolvo')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-700"
+                      style={{ width: `${cVW}px`, minWidth: `${cVW}px`, maxWidth: `${cVW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
                     >
                       {fmtRo(r.consumVolvo, 1)}
                     </td>
                     <td
-                      style={{ width: `${getWidth('consumGits')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num font-semibold text-slate-900"
+                      style={{ width: `${cGW}px`, minWidth: `${cGW}px`, maxWidth: `${cGW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
                     >
                       {fmtRo(r.consumGits, 1)}
                     </td>
                     <td
-                      style={{ width: `${getWidth('consumNormat')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-600"
+                      style={{ width: `${cNW}px`, minWidth: `${cNW}px`, maxWidth: `${cNW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
                     >
                       {fmtRo(r.consumNormat, 1)}
                     </td>
                     <td
-                      style={{ width: `${getWidth('anFabricatie')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-600"
+                      style={{ width: `${anW}px`, minWidth: `${anW}px`, maxWidth: `${anW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
                     >
                       {r.anFabricatie ?? '—'}
                     </td>
                     <td
-                      style={{ width: `${getWidth('km')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 text-right font-mono-num text-slate-800"
+                      style={{ width: `${kmW}px`, minWidth: `${kmW}px`, maxWidth: `${kmW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                     >
                       {Math.round(r.km).toLocaleString('ro-RO')}
                     </td>
                     <td
-                      style={{ width: `${getWidth('status')}px` }}
-                      className="border-b border-slate-100 px-2.5 py-1.5 whitespace-nowrap"
+                      style={{ width: `${stW}px`, minWidth: `${stW}px`, maxWidth: `${stW}px` }}
+                      className="border-b border-slate-100 px-1.5 py-1.5 whitespace-normal break-words leading-tight align-top"
                     >
                       <StatusText
                         status={rowStatus}
@@ -342,7 +370,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             analiza 2
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Cele 6 tabele Top 3 (2021–2026) · Coloane redimensionabile
+            Clasamente Top 3 pe grupe de ani · Orice departament · Coloane redimensionabile
           </p>
         </div>
 
@@ -366,19 +394,22 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             </div>
           )}
 
-          <select
-            value={deptFilter}
-            onChange={(e) => onChangeDeptFilter(e.target.value)}
-            aria-label="Filtru departament șofer"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
-          >
-            {departments.map((d) => (
-              <option key={d} value={d}>
-                Dept. șofer: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
-              </option>
+          <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            {['ALL', ...departments].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => onChangeDeptFilter(d)}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                  deptFilter === d
+                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {d === 'ALL' ? 'Toate' : d}
+              </button>
             ))}
-            <option value="ALL">Toate departamentele</option>
-          </select>
+          </div>
 
           <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
             <span className="text-slate-600 font-medium whitespace-nowrap">KM &gt;</span>

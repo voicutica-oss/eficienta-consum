@@ -28,7 +28,6 @@ import {
   DEFAULT_NORM_RULES,
   DEFAULT_SECURITY_SETTINGS,
   DEFAULT_SETTINGS,
-  fetchDefaultGitsCsv,
   filterExcludedSoldTrucks,
   filterStateByMonth,
   getAllDepartments,
@@ -218,9 +217,7 @@ export default function App() {
   const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
   const [messages, setMessages] = useState({ g: '', v: '', c: '', s: '' });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [loadingInitial, setLoadingInitial] = useState(false);
   const [exportingGlobalPdf, setExportingGlobalPdf] = useState(false);
-  const [idbChecked, setIdbChecked] = useState(false);
   const [autoBackupMeta, setAutoBackupMeta] = useState<AutoBackupMeta | null>(null);
   const [pcFolderHandle, setPcFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
 
@@ -232,7 +229,6 @@ export default function App() {
   const pinRef = useRef<string>(security.pin);
   pinRef.current = security.pin;
   const dirtySaveRef = useRef(false);
-  const fetchedInitialRef = useRef(false);
 
   const navBackStateRef = useRef({
     isLocked,
@@ -335,9 +331,6 @@ export default function App() {
         } else if (hasSubstantialData(initialLoad.state)) {
           void saveStateToIdb(initialLoad.state);
         }
-      })
-      .finally(() => {
-        if (!cancelled) setIdbChecked(true);
       });
     return () => {
       cancelled = true;
@@ -463,45 +456,6 @@ export default function App() {
     []
   );
 
-  // Security gate: only preload default real CSV after 2-step authentication AND only if no imported/saved data exists
-  useEffect(() => {
-    if (
-      !isAuthenticated ||
-      !idbChecked ||
-      initialLoad.hadStoredKey ||
-      hasSubstantialData(latestStateRef.current) ||
-      fetchedInitialRef.current
-    ) {
-      return;
-    }
-    fetchedInitialRef.current = true;
-    setLoadingInitial(true);
-    let cancelled = false;
-    fetchDefaultGitsCsv()
-      .then((rows) => {
-        if (cancelled) return;
-        if (rows.length > 0) {
-          updateState((prev) => {
-            if (hasSubstantialData(prev)) return prev;
-            return { ...prev, gits: rows };
-          });
-          setMessages((m) => ({
-            ...m,
-            g: `Încărcate automat ${rows.length} curse inițiale din CSV.`,
-          }));
-        }
-      })
-      .catch(() => {
-        // Ignore if offline or CSV unavailable on first run
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingInitial(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, idbChecked, initialLoad.hadStoredKey, updateState]);
-
   const guardRealDataMutation = useCallback(() => {
     if (!isEffectiveDemo) return true;
     if (!isAuthenticated) {
@@ -560,7 +514,9 @@ export default function App() {
             settings.minKmAnaliza2,
             calcState.liquidatedDrivers,
             calcState.dept,
-            calcState.excludedDrivers
+            calcState.excludedDrivers,
+            monthFilteredState,
+            settings.comunitateMinDays
           )
         : [],
     [
@@ -571,6 +527,8 @@ export default function App() {
       calcState.liquidatedDrivers,
       calcState.dept,
       calcState.excludedDrivers,
+      monthFilteredState,
+      settings.comunitateMinDays,
     ]
   );
   const handleExportBoth = useCallback(() => {
@@ -583,7 +541,9 @@ export default function App() {
             settings.minKmAnaliza2,
             calcState.liquidatedDrivers,
             calcState.dept,
-            calcState.excludedDrivers
+            calcState.excludedDrivers,
+            monthFilteredState,
+            settings.comunitateMinDays
           );
     exportBothAnalysesToExcel(analizaRows, pairs);
   }, [
@@ -595,6 +555,8 @@ export default function App() {
     calcState.liquidatedDrivers,
     calcState.dept,
     calcState.excludedDrivers,
+    monthFilteredState,
+    settings.comunitateMinDays,
   ]);
 
   const handleExportCurrentPdf = useCallback(async () => {
@@ -919,19 +881,6 @@ export default function App() {
     const msg = 'Datele Volvo au fost șterse.';
     setMessages((m) => ({ ...m, v: msg }));
     notify(msg);
-  };
-
-  const handleReloadSampleGits = async () => {
-    if (!guardRealDataMutation()) return;
-    try {
-      const rows = await fetchDefaultGitsCsv();
-      updateState((prev) => ({ ...prev, gits: rows }));
-      const msg = `Reîncărcate ${rows.length} curse inițiale GITS din CSV.`;
-      setMessages((m) => ({ ...m, g: msg }));
-      notify(msg);
-    } catch {
-      notify('Nu s-a putut reîncărca fișierul CSV inițial.');
-    }
   };
 
   const handleUpdateTruck = useCallback(
@@ -1664,13 +1613,6 @@ export default function App() {
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <div ref={mainContentRef} className="mx-auto max-w-[1440px] space-y-5">
-            {loadingInitial ? (
-              <div className="space-y-4">
-                <div className="h-16 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
-                <div className="h-72 animate-pulse rounded-2xl border border-slate-200/80 bg-white" />
-              </div>
-            ) : (
-              <>
                 {activeTab === 'dashboard' && (
                   <DashboardView
                     fullState={calcState}
@@ -1711,6 +1653,9 @@ export default function App() {
                     volvoRows={computedVolvo}
                     fleet={activeState.fleet}
                     dept={activeState.dept}
+                    departments={allDepartments}
+                    gits={monthFilteredState.gits}
+                    fullState={calcState}
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     excludedDrivers={activeState.excludedDrivers || {}}
                     monthlyTrend={monthlyTrend}
@@ -1727,9 +1672,15 @@ export default function App() {
                     }
                     hideCharts={hideCharts}
                     onToggleHideCharts={handleToggleHideCharts}
-                    onExportExcel={() => exportAnalizaToExcel(analizaRows)}
-                    onExportPdf={(chartsEl) =>
-                      exportAnalizaToPdf(analizaRows, computedVolvo, chartsEl)
+                    onExportExcel={(filteredRows) =>
+                      exportAnalizaToExcel(filteredRows || analizaRows)
+                    }
+                    onExportPdf={(chartsEl, filteredRows, filteredVolvo) =>
+                      exportAnalizaToPdf(
+                        filteredRows || analizaRows,
+                        filteredVolvo || computedVolvo,
+                        chartsEl
+                      )
                     }
                     onGoToImport={() => setActiveTab('import')}
                   />
@@ -1786,7 +1737,6 @@ export default function App() {
                     onAddTrip={handleAddGitsTrip}
                     onDeleteTrip={handleDeleteGitsTrip}
                     onExportExcel={() => exportGitsToExcel(activeState.gits)}
-                    onResetSampleCsv={handleReloadSampleGits}
                     onGoToImport={() => setActiveTab('import')}
                   />
                 )}
@@ -1886,7 +1836,6 @@ export default function App() {
                       onCancelImport={() => setPendingImport(null)}
                       onUndoLastVolvo={handleUndoLastVolvo}
                       onClearAllVolvo={handleClearAllVolvo}
-                      onReloadSampleGits={handleReloadSampleGits}
                       onExportBothAnalize={handleExportBoth}
                       realState={state}
                       pin={security.pin}
@@ -1913,8 +1862,6 @@ export default function App() {
                     />
                   )
                 )}
-              </>
-            )}
           </div>
         </main>
       </div>

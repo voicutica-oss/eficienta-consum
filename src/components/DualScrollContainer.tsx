@@ -28,8 +28,9 @@ export const DualScrollContainer: React.FC<DualScrollContainerProps> = ({
     const updateSize = () => {
       const sw = bodyEl.scrollWidth;
       const cw = bodyEl.clientWidth;
-      setContentWidth(sw);
-      setHasOverflow(sw > cw + 2);
+      const nextOverflow = sw > cw + 2;
+      setContentWidth((prev) => (prev === sw ? prev : sw));
+      setHasOverflow((prev) => (prev === nextOverflow ? prev : nextOverflow));
     };
 
     updateSize();

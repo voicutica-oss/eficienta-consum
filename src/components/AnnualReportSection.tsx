@@ -25,6 +25,8 @@ import { exportSingleElementToPdf } from '../utils/pdfExport';
 interface AnnualReportSectionProps {
   state: AppStorageState;
   comunitateMinDays: number;
+  departments?: string[];
+  externalDeptFilter?: string;
 }
 
 const DEPT_COLOR_MAP: Record<string, { stroke: string; text: string }> = {
@@ -97,6 +99,8 @@ const CumulativeTooltip: React.FC<{
 export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   state,
   comunitateMinDays,
+  departments: propDepartments,
+  externalDeptFilter,
 }) => {
   const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
   const currentCalendarYear = new Date().getFullYear();
@@ -106,6 +110,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       ? currentCalendarYear
       : availableYears[0] || currentCalendarYear
   );
+  const [deptFilter, setDeptFilter] = useState<string>(externalDeptFilter || 'ALL');
   const [exportingKey, setExportingKey] = useState<
     'full' | 'chart1' | 'chart2' | 'chart3' | 'chart4' | null
   >(null);
@@ -116,6 +121,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   const chart2Ref = useRef<HTMLDivElement>(null);
   const chart3Ref = useRef<HTMLDivElement>(null);
   const chart4Ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (externalDeptFilter) {
+      setDeptFilter(externalDeptFilter);
+    }
+  }, [externalDeptFilter]);
 
   useEffect(() => {
     if (availableYears.length === 0) return;
@@ -132,6 +143,13 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     () => computeAnnualReport(state, selectedYear, comunitateMinDays),
     [state, selectedYear, comunitateMinDays]
   );
+
+  const visibleDepartments = useMemo(() => {
+    const base = propDepartments && propDepartments.length > 0 ? propDepartments : report.departments;
+    if (deptFilter === 'ALL') return report.departments;
+    if (report.departments.includes(deptFilter)) return [deptFilter];
+    return base.includes(deptFilter) ? [deptFilter] : report.departments;
+  }, [propDepartments, report.departments, deptFilter]);
 
   const yearlyComparison = useMemo(() => {
     const ascYears = [...availableYears].sort((a, b) => a - b);
@@ -219,9 +237,9 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {internVsExternDiff != null && (
-            <span className="text-[11px] font-mono-num text-slate-600 hidden md:inline">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {internVsExternDiff != null && deptFilter === 'ALL' && (
+            <span className="text-[11px] font-mono-num text-slate-600 hidden xl:inline">
               Intern vs. Extern Gol:{' '}
               <span
                 className={`font-semibold ${
@@ -232,6 +250,32 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               </span>
             </span>
           )}
+
+          <div
+            data-pdf-hide="true"
+            className="inline-flex flex-wrap items-center rounded-xl border border-slate-200/90 bg-slate-100/80 p-0.5 text-[11px]"
+            role="group"
+            aria-label="Filtru departament Raport Anual"
+          >
+            {['ALL', ...(propDepartments && propDepartments.length > 0 ? propDepartments : report.departments)].map((d) => {
+              const active = deptFilter === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDeptFilter(d)}
+                  className={`rounded-lg px-2 py-1 font-semibold transition-all whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {d === 'ALL' ? 'Toate' : d}
+                </button>
+              );
+            })}
+          </div>
+
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
@@ -252,15 +296,15 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               void handleExport(
                 'full',
                 sectionRef.current,
-                `Raport Anual ${report.year} — Comparatie Flote & Trend Cumulativ`,
-                `Raport_Anual_${report.year}.pdf`
+                `Raport Anual ${report.year} — ${deptFilter === 'ALL' ? 'Comparatie Flote' : deptFilter}`,
+                `Raport_Anual_${report.year}_${deptFilter}.pdf`
               )
             }
             disabled={exportingKey !== null}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5 text-red-700" />
-            <span>{exportingKey === 'full' ? 'Se generează...' : 'Export PDF'}</span>
+            <span>{exportingKey === 'full' ? '...' : 'Export PDF'}</span>
           </button>
         </div>
       </div>
@@ -285,7 +329,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           </div>
         </div>
 
-        {report.departments.map((d, idx) => {
+        {visibleDepartments.map((d, idx) => {
           const data = report.byDept[d];
           if (!data) return null;
           const style = getDeptStyle(d, idx);
@@ -393,9 +437,9 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   ]}
                   tickFormatter={(v: number) => `${v} L`}
                 />
-                <Tooltip content={<CumulativeTooltip departments={report.departments} />} />
+                <Tooltip content={<CumulativeTooltip departments={visibleDepartments} />} />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                {report.departments.map((d, idx) => {
+                {visibleDepartments.map((d, idx) => {
                   const style = getDeptStyle(d, idx);
                   return (
                     <Area
@@ -414,8 +458,16 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                 <Line
                   yAxisId="cons"
                   type="monotone"
-                  dataKey="cumAvgGolTotal"
-                  name="Medie Cumulată Gol (L/100)"
+                  dataKey={
+                    deptFilter !== 'ALL' && visibleDepartments.length === 1
+                      ? `cumAvgGolByDept.${visibleDepartments[0]}`
+                      : 'cumAvgGolTotal'
+                  }
+                  name={
+                    deptFilter !== 'ALL' && visibleDepartments.length === 1
+                      ? `Medie Cumulată Gol ${visibleDepartments[0]} (L/100)`
+                      : 'Medie Cumulată Gol (L/100)'
+                  }
                   stroke="#0f172a"
                   strokeWidth={2.5}
                   dot={{ r: 3.5, fill: '#0f172a' }}
@@ -431,7 +483,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-slate-900">
-                Comparație Cumulativă Consum Gol — {report.departments.join(' vs. ')}
+                Comparație Cumulativă Consum Gol — {visibleDepartments.join(' vs. ')}
               </h4>
               <p className="text-[11px] text-slate-500">
                 Evoluția cumulată a consumului mediu Gol (L/100 km) de la începutul anului {report.year}
@@ -489,7 +541,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                {report.departments.map((d, idx) => {
+                {visibleDepartments.map((d, idx) => {
                   const style = getDeptStyle(d, idx);
                   return (
                     <Line
@@ -522,8 +574,8 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               </h4>
               <p className="text-[11px] text-slate-500">
                 {monthlyMetric === 'gol'
-                  ? `Consum mediu Gol (L/100 km) individual pe fiecare lună · ${report.departments.join(', ')}`
-                  : `Kilometraj realizat lunar pe fiecare departament · ${report.departments.join(', ')}`}
+                  ? `Consum mediu Gol (L/100 km) individual pe fiecare lună · ${visibleDepartments.join(', ')}`
+                  : `Kilometraj realizat lunar pe fiecare departament · ${visibleDepartments.join(', ')}`}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0" data-pdf-hide="true">
@@ -604,7 +656,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                  {report.departments.map((d, idx) => {
+                  {visibleDepartments.map((d, idx) => {
                     const style = getDeptStyle(d, idx);
                     return (
                       <Line
@@ -652,7 +704,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                  {report.departments.map((d, idx) => {
+                  {visibleDepartments.map((d, idx) => {
                     const style = getDeptStyle(d, idx);
                     return (
                       <Bar
@@ -773,7 +825,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                {yearlyComparison.departments.map((d, idx) => {
+                {(deptFilter === 'ALL'
+                  ? yearlyComparison.departments
+                  : yearlyComparison.departments.includes(deptFilter)
+                    ? [deptFilter]
+                    : visibleDepartments
+                ).map((d, idx) => {
                   const style = getDeptStyle(d, idx);
                   return (
                     <Bar
