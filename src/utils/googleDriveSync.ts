@@ -112,6 +112,9 @@ export function extractDriveFileId(input: string): string | null {
   return null;
 }
 
+export const DEFAULT_GOOGLE_SHEET_ID = '1fcOYD0zoxUriZbnMN9-DTwoFED-HF5fL9myRZuqadSc';
+export const DEFAULT_GOOGLE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_GOOGLE_SHEET_ID}/edit`;
+
 export function buildSpreadsheetUrl(idOrInput: string): string {
   const id = extractSpreadsheetId(idOrInput);
   return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '';
@@ -119,9 +122,11 @@ export function buildSpreadsheetUrl(idOrInput: string): string {
 
 export function loadSavedGoogleSheetInput(): string {
   try {
-    return localStorage.getItem(TARGET_SHEET_STORAGE_KEY) || '';
+    const stored = localStorage.getItem(TARGET_SHEET_STORAGE_KEY);
+    if (stored !== null && stored.trim().length > 0) return stored;
+    return DEFAULT_GOOGLE_SHEET_URL;
   } catch {
-    return '';
+    return DEFAULT_GOOGLE_SHEET_URL;
   }
 }
 
