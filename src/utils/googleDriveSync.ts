@@ -7,6 +7,7 @@ import {
   signOut,
   User,
 } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { AppStorageState } from '../types/fleet';
 import { hasSubstantialData } from './idbStorage';
@@ -363,7 +364,25 @@ export async function googleDriveSignIn(
       ...(cleanHint && isValidEmail(cleanHint) ? { login_hint: cleanHint } : {}),
     });
 
-    const result = await signInWithPopup(auth, provider);
+    // In Android native APKs, popup auth often fails with disallowed_useragent. Fallback or use signInWithPopup.
+    let result;
+    try {
+      result = await signInWithPopup(auth, provider);
+    } catch (popupErr) {
+      if (Capacitor.isNativePlatform()) {
+        const { signInWithRedirect, getRedirectResult } = await import('firebase/auth');
+        await signInWithRedirect(auth, provider);
+        const redirRes = await getRedirectResult(auth);
+        if (redirRes) {
+          result = redirRes;
+        } else {
+          throw popupErr;
+        }
+      } else {
+        throw popupErr;
+      }
+    }
+
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Nu s-a putut obține permisiunea Google Drive.');
