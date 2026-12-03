@@ -12,7 +12,10 @@ import { AppStorageState } from '../types/fleet';
 import { hasSubstantialData } from './idbStorage';
 import { exportEncryptedBackup, importEncryptedBackup } from './security';
 
-export const SCOPES = ['https://www.googleapis.com/auth/drive'] as const;
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/spreadsheets',
+] as const;
 
 export const DEFAULT_DRIVE_FOLDER_ID = '17cSXVspc_MnDC8ZQplEtQfx1ewQz0lCz';
 export const DEFAULT_DRIVE_FOLDER_URL = `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}`;
@@ -21,6 +24,7 @@ const DRIVE_FOLDER_NAME = 'ConsumFlota_Date';
 export const DRIVE_BACKUP_FILE_NAME = 'consumflota_baza_date.cfbackup.json';
 const TARGET_EMAIL_STORAGE_KEY = 'consumflota_drive_target_email_v1';
 const TARGET_FOLDER_STORAGE_KEY = 'consumflota_drive_folder_v1';
+const TARGET_SHEET_STORAGE_KEY = 'consumflota_google_sheet_v1';
 const LAST_SYNC_META_KEY = 'consumflota_drive_last_meta_v1';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -44,6 +48,8 @@ export interface ExistingDriveBackupInfo {
   id: string;
   name: string;
   modifiedTime?: string;
+  mimeType?: string;
+  webViewLink?: string;
 }
 
 export interface DriveUploadFileItem {
@@ -67,6 +73,171 @@ export function extractDriveFolderId(input: string): string | null {
   }
 
   return null;
+}
+
+export function extractSpreadsheetId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (sheetMatch?.[1]) return sheetMatch[1];
+
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idParamMatch?.[1]) return idParamMatch[1];
+
+  if (/^[a-zA-Z0-9_-]{15,}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+export function extractDriveFileId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (sheetMatch?.[1]) return sheetMatch[1];
+
+  const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (fileMatch?.[1]) return fileMatch[1];
+
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idParamMatch?.[1]) return idParamMatch[1];
+
+  if (/^[a-zA-Z0-9_-]{15,}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+export function buildSpreadsheetUrl(idOrInput: string): string {
+  const id = extractSpreadsheetId(idOrInput);
+  return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '';
+}
+
+export function loadSavedGoogleSheetInput(): string {
+  try {
+    return localStorage.getItem(TARGET_SHEET_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveGoogleSheetInput(input: string): void {
+  try {
+    const clean = input.trim();
+    if (clean) {
+      localStorage.setItem(TARGET_SHEET_STORAGE_KEY, clean);
+    } else {
+      localStorage.removeItem(TARGET_SHEET_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function listDriveFiles(folderId?: string): Promise<ExistingDriveBackupInfo[]> {
+  const cleanFolderId = folderId ? extractDriveFolderId(folderId) : null;
+  const q = cleanFolderId
+    ? `'${cleanFolderId}' in parents and trashed = false`
+    : `trashed = false`;
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+      q
+    )}&fields=files(id,name,modifiedTime,mimeType,webViewLink)&orderBy=modifiedTime desc&pageSize=30&supportsAllDrives=true&includeItemsFromAllDrives=true`
+  );
+  if (!res.ok) throw new Error('Nu s-au putut lista fișierele din Google Drive.');
+  const data = (await res.json()) as { files?: ExistingDriveBackupInfo[] };
+  return data.files || [];
+}
+
+export async function listDriveSpreadsheets(
+  folderInput?: string
+): Promise<ExistingDriveBackupInfo[]> {
+  const cleanFolderId = folderInput ? extractDriveFolderId(folderInput) : null;
+  const sheetMimeFilter =
+    "(mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')";
+  const qFolder = cleanFolderId
+    ? `'${cleanFolderId}' in parents and ${sheetMimeFilter} and trashed = false`
+    : `${sheetMimeFilter} and trashed = false`;
+
+  const resFolder = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+      qFolder
+    )}&fields=files(id,name,modifiedTime,mimeType,webViewLink)&orderBy=modifiedTime desc&pageSize=30&supportsAllDrives=true&includeItemsFromAllDrives=true`
+  );
+  if (!resFolder.ok) throw new Error('Nu s-au putut căuta foile Google Sheets în Drive.');
+  const folderData = (await resFolder.json()) as { files?: ExistingDriveBackupInfo[] };
+  const folderFiles = folderData.files || [];
+
+  if (cleanFolderId && folderFiles.length === 0) {
+    // Fallback to searching all user Drive spreadsheets (e.g. CONSUM  NOU stored in My Drive)
+    const resAll = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+        `mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`
+      )}&fields=files(id,name,modifiedTime,mimeType,webViewLink)&orderBy=modifiedTime desc&pageSize=25&supportsAllDrives=true&includeItemsFromAllDrives=true`
+    );
+    if (resAll.ok) {
+      const allData = (await resAll.json()) as { files?: ExistingDriveBackupInfo[] };
+      return allData.files || [];
+    }
+  }
+
+  return folderFiles;
+}
+
+export async function downloadDriveFileBlob(
+  fileIdOrUrl: string
+): Promise<{ blob: Blob; name: string; mimeType: string }> {
+  const fileId = extractDriveFileId(fileIdOrUrl) || fileIdOrUrl.trim();
+  if (!fileId) throw new Error('ID sau link Google Drive invalid.');
+
+  const metaRes = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?fields=id,name,mimeType&supportsAllDrives=true`
+  );
+  if (!metaRes.ok) throw new Error('Fișierul Google Drive nu a putut fi accesat sau nu există.');
+  const meta = (await metaRes.json()) as { name?: string; mimeType?: string };
+
+  const XLSX_MIME =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  if (meta.mimeType === 'application/vnd.google-apps.spreadsheet') {
+    const exportRes = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+        fileId
+      )}/export?mimeType=${encodeURIComponent(XLSX_MIME)}`
+    );
+    if (!exportRes.ok) {
+      throw new Error('Nu s-a putut exporta Google Sheet-ul ca fișier Excel.');
+    }
+    const blob = await exportRes.blob();
+    const baseName = meta.name || 'CONSUM_NOU';
+    const finalName = baseName.toLowerCase().endsWith('.xlsx')
+      ? baseName
+      : `${baseName}.xlsx`;
+    return {
+      blob,
+      name: finalName,
+      mimeType: XLSX_MIME,
+    };
+  }
+
+  const mediaRes = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?alt=media&supportsAllDrives=true`
+  );
+  if (!mediaRes.ok) throw new Error('Nu s-a putut descărca conținutul fișierului din Google Drive.');
+  const blob = await mediaRes.blob();
+  return {
+    blob,
+    name: meta.name || 'document_drive.xlsx',
+    mimeType: meta.mimeType || 'application/octet-stream',
+  };
 }
 
 export function buildDriveFolderUrl(folderIdOrInput: string): string {
@@ -242,20 +413,25 @@ export async function googleDriveLogout(): Promise<void> {
   cachedAccessToken = null;
 }
 
-async function driveFetch(url: string, init?: RequestInit): Promise<Response> {
+export async function authorizedGoogleFetch(
+  url: string,
+  init?: RequestInit
+): Promise<Response> {
   const token = cachedAccessToken;
   if (!token) {
-    throw new Error('Sesiunea Google Drive nu este activă. Conectează-te din nou cu Google.');
+    throw new Error('Sesiunea Google Drive / Sheets nu este activă. Conectează-te din nou cu Google.');
   }
   const headers = new Headers(init?.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
   const res = await fetch(url, { ...init, headers });
   if (res.status === 401) {
     cachedAccessToken = null;
-    throw new Error('Sesiunea Google Drive a expirat. Reconectează-te cu Google.');
+    throw new Error('Sesiunea Google a expirat. Reconectează-te cu Google.');
   }
   return res;
 }
+
+const driveFetch = authorizedGoogleFetch;
 
 export async function verifyDriveFolderAccess(
   folderId: string

@@ -13,7 +13,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { AppStorageState, SecuritySettings } from '../types/fleet';
+import { AppStorageState, PendingImportTarget, SecuritySettings } from '../types/fleet';
 import { AutoBackupMeta } from '../utils/idbStorage';
 import {
   buildOtpAuthUri,
@@ -40,6 +40,7 @@ interface SecuritySettingsModalProps {
   onLockNow: () => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
+  onQueueImport?: (target: PendingImportTarget, file: File) => void;
 }
 
 export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
@@ -56,6 +57,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   onLockNow,
   onClose,
   onNotify,
+  onQueueImport,
 }) => {
   const [pin, setPin] = useState(security.pin);
   const [backupCode, setBackupCode] = useState(security.twoFactorCode);
@@ -353,6 +355,7 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
             autoBackupMeta={autoBackupMeta}
             onRunAutoBackupNow={onRunAutoBackupNow}
             onRestoreState={onRestoreBackupState}
+            onQueueImport={onQueueImport}
             onNotify={onNotify}
             pcFolderHandle={pcFolderHandle}
             onPcFolderHandleChange={onPcFolderHandleChange}

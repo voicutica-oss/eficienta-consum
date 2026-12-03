@@ -1905,6 +1905,7 @@ export default function App() {
                         setState(restored);
                         persistStateNow(restored);
                       }}
+                      onQueueImport={handleQueueImport}
                       onNotify={notify}
                       pcFolderHandle={pcFolderHandle}
                       onPcFolderHandleChange={setPcFolderHandle}

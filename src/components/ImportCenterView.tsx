@@ -38,6 +38,7 @@ interface ImportCenterViewProps {
   autoBackupMeta: AutoBackupMeta | null;
   onRunAutoBackupNow: () => Promise<void>;
   onRestoreState: (restored: AppStorageState) => void;
+  onQueueImport: (target: PendingImportTarget, file: File) => void;
   onNotify: (msg: string) => void;
   pcFolderHandle: FileSystemDirectoryHandle | null;
   onPcFolderHandleChange: (handle: FileSystemDirectoryHandle | null) => void;
@@ -71,6 +72,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
   autoBackupMeta,
   onRunAutoBackupNow,
   onRestoreState,
+  onQueueImport,
   onNotify,
   pcFolderHandle,
   onPcFolderHandleChange,
@@ -327,10 +329,10 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">
-            Backup Local &amp; Sincronizare (IndexedDB, Folder PC &amp; Google Drive)
+            Backup Local, Google Drive &amp; Sincronizare Live Google Sheets
           </h3>
           <p className="text-xs text-slate-500">
-            Salvează datele reale local în browser, într-un folder dedicat pe PC și în contul tău Google Drive (criptat AES-256).
+            Salvează datele reale local, conectează foaia Google Sheet (CONSUM NOU) cu auto-extindere rânduri &amp; Pivot și copiază scriptul Apps Script.
           </p>
         </div>
         <BackupSyncPanel
@@ -339,6 +341,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
           autoBackupMeta={autoBackupMeta}
           onRunAutoBackupNow={onRunAutoBackupNow}
           onRestoreState={onRestoreState}
+          onQueueImport={onQueueImport}
           onNotify={onNotify}
           pcFolderHandle={pcFolderHandle}
           onPcFolderHandleChange={onPcFolderHandleChange}
