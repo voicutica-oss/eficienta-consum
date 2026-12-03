@@ -1820,6 +1820,7 @@ export default function App() {
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     excludedDrivers={activeState.excludedDrivers || {}}
                     volvo={activeState.volvo}
+                    gits={activeState.gits}
                     statusMessage={messages.s}
                     departments={allDepartments}
                     onAddDepartment={handleAddDepartment}

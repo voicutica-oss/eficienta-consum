@@ -99,6 +99,16 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
     46
   );
 
+  const allDriverNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of pairs) {
+      for (const r of [...p.leftRows, ...p.rightRows]) {
+        if (r.numeSofer) set.add(r.numeSofer);
+      }
+    }
+    return Array.from(set).sort();
+  }, [pairs]);
+
   const filteredPairs = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return pairs;
@@ -392,9 +402,15 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Caută în tabele..."
-              className="w-36 sm:w-44 rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-2.5 text-xs text-slate-900 focus:border-slate-600 focus:outline-none"
+              placeholder="Scrie șofer, camion..."
+              list="analiza2-driver-suggestions"
+              className="w-36 sm:w-48 rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-2.5 text-xs text-slate-900 focus:border-slate-600 focus:outline-none"
             />
+            <datalist id="analiza2-driver-suggestions">
+              {allDriverNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
           </div>
 
           <button

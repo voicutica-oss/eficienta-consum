@@ -158,6 +158,14 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   const profileCardRef = useRef<HTMLElement>(null);
   const multiCardRef = useRef<HTMLElement>(null);
 
+  const allDriverNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of drivers) {
+      if (d.displayName) set.add(d.displayName);
+    }
+    return Array.from(set).sort();
+  }, [drivers]);
+
   const filteredDrivers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return drivers.filter((d) => {
@@ -355,9 +363,15 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Caută șofer..."
+              placeholder="Scrie sau caută șofer..."
+              list="driver-evolution-suggestions"
               className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:outline-none"
             />
+            <datalist id="driver-evolution-suggestions">
+              {allDriverNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
             {search && (
               <button
                 type="button"

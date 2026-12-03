@@ -3,6 +3,7 @@ import { Download, FileText, History, Plus, Search, Upload, Users, X } from 'luc
 import {
   DriverDeptMap,
   ExcludedDriverMap,
+  GitsRecord,
   LiquidatedDriverMap,
   QuickSaveDriverInput,
   UnregisteredDriverSuggestion,
@@ -26,6 +27,7 @@ interface SoferiViewProps {
   liquidatedDrivers: LiquidatedDriverMap;
   excludedDrivers: ExcludedDriverMap;
   volvo: VolvoRawRow[];
+  gits?: GitsRecord[];
   statusMessage: string;
   departments: string[];
   onAddDepartment: (name: string) => void;
@@ -63,6 +65,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   liquidatedDrivers,
   excludedDrivers,
   volvo,
+  gits = [],
   statusMessage,
   departments,
   onAddDepartment,
@@ -102,6 +105,38 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     DEFAULT_WIDTHS,
     50
   );
+
+  const allDriverNames = useMemo(() => {
+    const set = new Set<string>();
+    Object.keys(dept).forEach((d) => set.add(d));
+    Object.keys(liquidatedDrivers).forEach((d) => set.add(d));
+    Object.keys(excludedDrivers).forEach((d) => set.add(d));
+    return Array.from(set).sort();
+  }, [dept, liquidatedDrivers, excludedDrivers]);
+
+  const driverLastTripMap = useMemo(() => {
+    const map = new Map<string, { lastDate: string; tripCount: number }>();
+    if (!gits) return map;
+    for (const g of gits) {
+      const dr1 = norm(g.b);
+      const dr2 = norm(g.c);
+      const dateStr = g.ds || g.dp || '';
+      if (!dateStr) continue;
+
+      const record = (dKey: string) => {
+        if (!dKey) return;
+        const cur = map.get(dKey);
+        if (!cur || dateStr > cur.lastDate) {
+          map.set(dKey, { lastDate: dateStr, tripCount: (cur?.tripCount || 0) + 1 });
+        } else {
+          map.set(dKey, { lastDate: cur.lastDate, tripCount: cur.tripCount + 1 });
+        }
+      };
+      if (dr1) record(dr1);
+      if (dr2) record(dr2);
+    }
+    return map;
+  }, [gits]);
 
   const { activeDrivers, liquidatedList, excludedCount } = useMemo(() => {
     const set = new Set<string>([
@@ -344,9 +379,15 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Caută șofer sau dept..."
+            placeholder="Scrie sau caută șofer..."
+            list="soferi-view-suggestions"
             className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-600 focus:outline-none"
           />
+          <datalist id="soferi-view-suggestions">
+            {allDriverNames.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
           {search && (
             <button
               type="button"
@@ -468,6 +509,11 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                             </option>
                           ))}
                         </select>
+                        {driverLastTripMap.get(dKey) && (
+                          <div className="px-3 pb-1.5 text-[10px] text-slate-500 font-mono-num">
+                            Ultima cursă: <strong className="text-slate-700">{driverLastTripMap.get(dKey)?.lastDate}</strong>
+                          </div>
+                        )}
                       </td>
                       <td
                         style={{ width: `${getWidth('lichidat')}px` }}
