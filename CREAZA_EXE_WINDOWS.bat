@@ -28,14 +28,14 @@ call npm install --no-save electron@^35.0.0 electron-builder@^25.1.8
 if errorlevel 1 goto :err
 
 echo.
-echo [4/4] Impachetare ConsumFlota Setup .exe si Portable .exe...
-call npx electron-builder --config electron-builder.json --win
+echo [4/4] Impachetare ConsumFlota-Setup.exe si ConsumFlota-Portable.exe...
+call npx electron-builder --config electron-builder.json --win --publish never
 if errorlevel 1 goto :err
 
 echo.
 echo ============================================================
 echo   GATA! Fisierele .exe au fost create in folderul "release":
-echo   - release\ConsumFlota Setup ...exe (cu instalare + scurtatura Desktop)
+echo   - release\ConsumFlota-Setup.exe (cu instalare + scurtatura Desktop)
 echo   - release\ConsumFlota-Portable.exe (pornire directa, fara instalare)
 echo ============================================================
 start "" "%cd%\release"
