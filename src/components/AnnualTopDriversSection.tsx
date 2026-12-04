@@ -330,7 +330,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             )}
           </div>
           <div className="text-slate-500">
-            Șoferii lichidați și șoferii/camioanele bifate „Exclus din calcul” sunt excluși automat.
+            Referința (Normat, Gol GITS, Economie reală și Telemetrie Volvo) este calculată ponderat pe kilometri pe toate mașinile pe care a circulat șoferul în anul selectat. Șoferii lichidați și șoferii/camioanele bifate „Exclus din calcul” sunt excluși automat.
           </div>
         </div>
       )}
@@ -368,12 +368,14 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                       <div className={`text-[11px] font-bold uppercase tracking-wide ${cfg.accentText}`}>
                         Locul {driver.rank} · {cfg.label}
                       </div>
-                      <h4 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                      <h4 className="font-display text-sm sm:text-base font-bold text-slate-900 break-words leading-snug">
                         {driver.displayName}
                       </h4>
-                      <div className="text-[11px] text-slate-500 font-mono-num truncate">
-                        {driver.dept} · {driver.primaryTruck}
-                        {driver.primaryTruckYear ? ` (${driver.primaryTruckYear})` : ''}
+                      <div className="text-[11px] text-slate-500 font-mono-num">
+                        {driver.dept} ·{' '}
+                        {driver.trucks.length > 1
+                          ? `${driver.trucks.length} mașini conduse`
+                          : `${driver.primaryTruck}${driver.primaryTruckYear ? ` (${driver.primaryTruckYear})` : ''}`}
                       </div>
                     </div>
                   </div>
@@ -393,9 +395,11 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
 
                 {/* Rigorous Annual Metrics Table (unboxed hairline rows) */}
                 <div className="divide-y divide-slate-200/70 border-y border-slate-200/70 text-xs">
-                  <div className="flex items-center justify-between py-1.5">
-                    <span className="text-slate-600">Gol vs. Normat:</span>
-                    <span className="font-mono-num font-semibold text-slate-900">
+                  <div className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-slate-600">
+                      Gol vs. Normat{driver.trucks.length > 1 ? ' (mediat)' : ''}:
+                    </span>
+                    <span className="font-mono-num font-semibold text-slate-900 text-right">
                       {fmtRo(driver.avgGolGits, 2)} / {driver.avgNormat != null ? fmtRo(driver.avgNormat, 2) : '—'}{' '}
                       <span
                         className={
@@ -414,6 +418,42 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                       </span>
                     </span>
                   </div>
+
+                  {driver.trucks.length > 0 && (
+                    <div className="py-1.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                        <span>Mașini conduse ({driver.trucks.length}):</span>
+                        <span className="text-[10px] text-slate-400 font-mono-num">
+                          km · Gol / Normat
+                        </span>
+                      </div>
+                      <div className="space-y-0.5">
+                        {driver.trucks.map((tr) => (
+                          <div
+                            key={tr.plate}
+                            className="flex items-center justify-between gap-2 text-[11px] font-mono-num text-slate-700"
+                          >
+                            <span className="font-semibold text-slate-800 truncate">
+                              {tr.plate}
+                              {tr.year ? (
+                                <span className="font-normal text-slate-500"> ({tr.year})</span>
+                              ) : null}
+                            </span>
+                            <span className="shrink-0 text-right">
+                              {tr.km.toLocaleString('ro-RO')} km ·{' '}
+                              <span className="font-semibold text-slate-900">
+                                {tr.avgGolGits != null ? fmtRo(tr.avgGolGits, 1) : '—'}
+                              </span>
+                              <span className="text-slate-400"> / </span>
+                              <span className="text-slate-600">
+                                {tr.normat != null ? fmtRo(tr.normat, 1) : '—'}
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between py-1.5">
                     <span className="text-slate-600">Economie reală an:</span>

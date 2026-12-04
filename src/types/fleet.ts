@@ -162,6 +162,15 @@ export interface MonthlyTruckCountRow {
   soldActivePlates: string[];
 }
 
+export interface AnnualTopDriverTruckRef {
+  plate: string;
+  year: number | null;
+  km: number;
+  tripsCount: number;
+  avgGolGits: number | null;
+  normat: number | null;
+}
+
 export interface AnnualTopDriverItem {
   rank: 1 | 2 | 3;
   medal: 'AUR' | 'ARGINT' | 'BRONZ';
@@ -170,6 +179,7 @@ export interface AnnualTopDriverItem {
   dept: string;
   primaryTruck: string;
   primaryTruckYear: number | null;
+  trucks: AnnualTopDriverTruckRef[];
   totalKm: number;
   tripsCount: number;
   activeMonths: number;

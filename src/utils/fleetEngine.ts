@@ -9,6 +9,7 @@ import {
   AnnualReportData,
   AnnualTopDriverItem,
   AnnualTopDriversResult,
+  AnnualTopDriverTruckRef,
   AppStorageState,
   CompResult,
   ComputedVolvoRow,
@@ -1432,6 +1433,21 @@ export function computeAnnualTop3Drivers(
     golDen: number;
     normNum: number;
     normDen: number;
+    matchedGolNum: number;
+    matchedGolDen: number;
+    matchedNormNum: number;
+    matchedNormDen: number;
+  }
+
+  interface TruckAcc {
+    plate: string;
+    km: number;
+    weight: number;
+    tripsCount: number;
+    golNum: number;
+    golDen: number;
+    normNum: number;
+    normDen: number;
   }
 
   interface DriverAcc {
@@ -1445,10 +1461,15 @@ export function computeAnnualTop3Drivers(
     plinDen: number;
     normNum: number;
     normDen: number;
+    matchedGolNum: number;
+    matchedGolDen: number;
+    matchedNormNum: number;
+    matchedNormDen: number;
     tonNum: number;
     tonDen: number;
     deptWeights: Record<string, number>;
     truckKm: Record<string, number>;
+    truckAccMap: Map<string, TruckAcc>;
     months: Map<string, MonthBucket>;
   }
 
@@ -1461,7 +1482,7 @@ export function computeAnnualTop3Drivers(
     const pl = plate(g.a);
     if (pl && state.fleet[pl]?.exclusDinCalcul) continue;
 
-    const rawName = (g.b || '').trim();
+    const rawName = (g.b || '').trim() || (g.c || '').trim();
     const dKey = norm(rawName);
     if (!dKey) continue;
     if (!state.dept[dKey]) continue;
@@ -1485,10 +1506,15 @@ export function computeAnnualTop3Drivers(
         plinDen: 0,
         normNum: 0,
         normDen: 0,
+        matchedGolNum: 0,
+        matchedGolDen: 0,
+        matchedNormNum: 0,
+        matchedNormDen: 0,
         tonNum: 0,
         tonDen: 0,
         deptWeights: {},
         truckKm: {},
+        truckAccMap: new Map(),
         months: new Map(),
       };
       accMap.set(dKey, acc);
@@ -1499,35 +1525,104 @@ export function computeAnnualTop3Drivers(
     acc.tripsCount += 1;
     acc.totalKm += km;
 
+    let truckAcc: TruckAcc | null = null;
     if (pl) {
       acc.truckKm[pl] = (acc.truckKm[pl] || 0) + w;
+      truckAcc = acc.truckAccMap.get(pl) || null;
+      if (!truckAcc) {
+        truckAcc = {
+          plate: pl,
+          km: 0,
+          weight: 0,
+          tripsCount: 0,
+          golNum: 0,
+          golDen: 0,
+          normNum: 0,
+          normDen: 0,
+        };
+        acc.truckAccMap.set(pl, truckAcc);
+      }
+      truckAcc.km += km;
+      truckAcc.weight += w;
+      truckAcc.tripsCount += 1;
     }
 
     acc.deptWeights[tripDept] = (acc.deptWeights[tripDept] || 0) + w;
 
     let mb = acc.months.get(mk);
     if (!mb) {
-      mb = { km: 0, golNum: 0, golDen: 0, normNum: 0, normDen: 0 };
+      mb = {
+        km: 0,
+        golNum: 0,
+        golDen: 0,
+        normNum: 0,
+        normDen: 0,
+        matchedGolNum: 0,
+        matchedGolDen: 0,
+        matchedNormNum: 0,
+        matchedNormDen: 0,
+      };
       acc.months.set(mk, mb);
     }
     mb.km += km;
 
-    if (g.emp != null && g.emp > 0 && km > 0) {
-      acc.golNum += g.emp * km;
+    const hasEmp = g.emp != null && g.emp > 0 && km > 0;
+    if (hasEmp) {
+      const empVal = g.emp as number;
+      acc.golNum += empVal * km;
       acc.golDen += km;
-      mb.golNum += g.emp * km;
+      mb.golNum += empVal * km;
       mb.golDen += km;
+      if (truckAcc) {
+        truckAcc.golNum += empVal * km;
+        truckAcc.golDen += km;
+      }
     }
     if (g.full != null && g.full > 0 && km > 0) {
       acc.plinNum += g.full * km;
       acc.plinDen += km;
     }
-    const truckNorm = pl ? state.fleet[pl]?.n : null;
-    if (truckNorm != null && truckNorm > 0 && km > 0) {
-      acc.normNum += truckNorm * km;
+
+    const fl = pl ? state.fleet[pl] : undefined;
+    const ruleForTripDept = fl
+      ? resolveAutoNormForTruck(
+          fl.y,
+          tripDept,
+          state.normRules || DEFAULT_NORM_RULES,
+          fl.altConsum
+        )
+      : null;
+    const truckDeptClean = normalizeDeptName(fl?.d);
+    const truckNorm =
+      truckDeptClean && truckDeptClean !== tripDept && ruleForTripDept != null
+        ? ruleForTripDept
+        : fl?.n != null && fl.n > 0
+          ? fl.n
+          : ruleForTripDept;
+
+    const hasNorm = truckNorm != null && truckNorm > 0 && km > 0;
+    if (hasNorm) {
+      const normVal = truckNorm as number;
+      acc.normNum += normVal * km;
       acc.normDen += km;
-      mb.normNum += truckNorm * km;
+      mb.normNum += normVal * km;
       mb.normDen += km;
+      if (truckAcc) {
+        truckAcc.normNum += normVal * km;
+        truckAcc.normDen += km;
+      }
+    }
+    if (hasEmp && hasNorm) {
+      const empVal = g.emp as number;
+      const normVal = truckNorm as number;
+      acc.matchedGolNum += empVal * km;
+      acc.matchedGolDen += km;
+      acc.matchedNormNum += normVal * km;
+      acc.matchedNormDen += km;
+      mb.matchedGolNum += empVal * km;
+      mb.matchedGolDen += km;
+      mb.matchedNormNum += normVal * km;
+      mb.matchedNormDen += km;
     }
     if (g.t > 0 && km > 0) {
       acc.tonNum += g.t * km;
@@ -1622,6 +1717,7 @@ export function computeAnnualTop3Drivers(
     dept: string;
     primaryTruck: string;
     primaryTruckYear: number | null;
+    trucks: AnnualTopDriverTruckRef[];
     activeMonths: number;
     monthsWithinNorm: number;
     evalMonthsCount: number;
@@ -1667,10 +1763,22 @@ export function computeAnnualTop3Drivers(
     const avgPlinGits = acc.plinDen > 0 ? acc.plinNum / acc.plinDen : null;
     const avgTon = acc.tonDen > 0 ? acc.tonNum / acc.tonDen : null;
 
-    const primaryTruck =
-      Object.entries(acc.truckKm).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
-    const primaryTruckYear =
-      primaryTruck !== '—' ? (state.fleet[primaryTruck]?.y ?? null) : null;
+    const trucks: AnnualTopDriverTruckRef[] = Array.from(acc.truckAccMap.values())
+      .sort((a, b) => b.km - a.km || b.weight - a.weight)
+      .map((ta) => ({
+        plate: ta.plate,
+        year: state.fleet[ta.plate]?.y ?? null,
+        km: Math.round(ta.km),
+        tripsCount: ta.tripsCount,
+        avgGolGits: ta.golDen > 0 ? ta.golNum / ta.golDen : null,
+        normat:
+          ta.normDen > 0
+            ? ta.normNum / ta.normDen
+            : (state.fleet[ta.plate]?.n ?? null),
+      }));
+
+    const primaryTruck = trucks[0]?.plate || '—';
+    const primaryTruckYear = trucks[0]?.year ?? null;
 
     const sortedMonthKeys = Array.from(acc.months.keys()).sort();
     const monthlyDiffs: number[] = [];
@@ -1683,7 +1791,16 @@ export function computeAnnualTop3Drivers(
       if (mb.golDen > 0) {
         const mGol = mb.golNum / mb.golDen;
         monthlyGols.push(mGol);
-        if (mb.normDen > 0) {
+        if (mb.matchedGolDen > 0 && mb.matchedNormDen > 0) {
+          const mDiff =
+            mb.matchedGolNum / mb.matchedGolDen -
+            mb.matchedNormNum / mb.matchedNormDen;
+          monthlyDiffs.push(mDiff);
+          evalMonthsCount++;
+          if (mDiff <= overLimitThreshold * 0.5) {
+            monthsWithinNorm++;
+          }
+        } else if (mb.normDen > 0) {
           const mNorm = mb.normNum / mb.normDen;
           const mDiff = mGol - mNorm;
           monthlyDiffs.push(mDiff);
@@ -1716,11 +1833,18 @@ export function computeAnnualTop3Drivers(
       trendSlope = secondHalf - firstHalf;
     }
 
+    const matchedGol = acc.matchedGolDen > 0 ? acc.matchedGolNum / acc.matchedGolDen : null;
+    const matchedNorm = acc.matchedNormDen > 0 ? acc.matchedNormNum / acc.matchedNormDen : null;
     const diffFromNorm =
-      avgGolGits != null && avgNormat != null ? avgGolGits - avgNormat : null;
+      matchedGol != null && matchedNorm != null
+        ? matchedGol - matchedNorm
+        : avgGolGits != null && avgNormat != null
+          ? avgGolGits - avgNormat
+          : null;
+    const normEvalKm = acc.matchedGolDen > 0 ? acc.matchedGolDen : acc.golDen;
     const litersSaved =
-      diffFromNorm != null && acc.golDen > 0
-        ? -(diffFromNorm * acc.golDen) / 100
+      diffFromNorm != null && normEvalKm > 0
+        ? -(diffFromNorm * normEvalKm) / 100
         : null;
 
     candidatesAllDept.push({
@@ -1728,6 +1852,7 @@ export function computeAnnualTop3Drivers(
       dept: resolvedDept,
       primaryTruck,
       primaryTruckYear,
+      trucks,
       activeMonths: acc.months.size,
       monthsWithinNorm,
       evalMonthsCount,
@@ -1920,6 +2045,7 @@ export function computeAnnualTop3Drivers(
     dept: item.candidate.dept,
     primaryTruck: item.candidate.primaryTruck,
     primaryTruckYear: item.candidate.primaryTruckYear,
+    trucks: item.candidate.trucks,
     totalKm: Math.round(item.candidate.acc.totalKm),
     tripsCount: item.candidate.acc.tripsCount,
     activeMonths: item.candidate.activeMonths,
