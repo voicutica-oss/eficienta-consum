@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, Download, Eye, EyeOff, FileText, Search, Upload } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, Search, Upload } from 'lucide-react';
+import { MonthMultiSelect } from './MonthMultiSelect';
+import { ChartMinKmControl } from './ChartMinKmControl';
 import {
   Analiza2Pair,
   Analiza2RowItem,
@@ -23,10 +25,16 @@ interface Analiza2RankingsViewProps {
   deptFilter: string;
   onChangeDeptFilter: (dept: string) => void;
   availableMonths: { key: string; label: string }[];
-  selectedMonth: string;
-  onChangeMonth: (monthKey: string) => void;
+  selectedMonths: string[];
+  onChangeMonths: (months: string[]) => void;
+  include2025?: boolean;
+  onToggleInclude2025?: (next: boolean) => void;
+  activeMonthCount?: number;
   minKmAnaliza2: number;
+  autoMinKmAnaliza2?: number;
+  isCustomMinKmAnaliza2?: boolean;
   onChangeMinKmAnaliza2: (val: number) => void;
+  onResetMinKmAnaliza2?: () => void;
   hideCharts: boolean;
   onToggleHideCharts: () => void;
   hasVolvoData: boolean;
@@ -72,10 +80,16 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   deptFilter,
   onChangeDeptFilter,
   availableMonths,
-  selectedMonth,
-  onChangeMonth,
+  selectedMonths,
+  onChangeMonths,
+  include2025 = false,
+  onToggleInclude2025,
+  activeMonthCount = 1,
   minKmAnaliza2,
+  autoMinKmAnaliza2,
+  isCustomMinKmAnaliza2 = false,
   onChangeMinKmAnaliza2,
+  onResetMinKmAnaliza2,
   hideCharts,
   onToggleHideCharts,
   hasVolvoData,
@@ -254,7 +268,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-4 py-6 text-center text-slate-400">
-                  Niciun șofer din departamentul selectat nu îndeplinește criteriile (&gt; {minKmAnaliza2.toLocaleString('ro-RO')} km)
+                  Niciun șofer din departamentul selectat nu îndeplinește criteriile (&ge; {minKmAnaliza2.toLocaleString('ro-RO')} km)
                 </td>
               </tr>
             ) : (
@@ -376,22 +390,13 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {availableMonths.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-              <Calendar className="h-3.5 w-3.5 text-slate-600" />
-              <select
-                value={selectedMonth}
-                onChange={(e) => onChangeMonth(e.target.value)}
-                aria-label="Filtru lună"
-                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-              >
-                <option value="ALL">Toate lunile</option>
-                {availableMonths.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <MonthMultiSelect
+              availableMonths={availableMonths}
+              selectedMonths={selectedMonths}
+              onChangeMonths={onChangeMonths}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
+            />
           )}
 
           <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
@@ -411,21 +416,17 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             ))}
           </div>
 
-          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
-            <span className="text-slate-600 font-medium whitespace-nowrap">KM &gt;</span>
-            <input
-              type="number"
-              step="500"
-              min="0"
-              max="50000"
-              value={minKmAnaliza2}
-              onChange={(e) =>
-                onChangeMinKmAnaliza2(Math.max(0, Number(e.target.value) || 0))
-              }
-              aria-label="Prag minim kilometri analiza 2"
-              className="w-20 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
-            />
-          </label>
+          <ChartMinKmControl
+            value={minKmAnaliza2}
+            autoValue={autoMinKmAnaliza2 ?? activeMonthCount * 10000}
+            monthCount={activeMonthCount}
+            isCustom={isCustomMinKmAnaliza2}
+            onChange={onChangeMinKmAnaliza2}
+            onReset={
+              onResetMinKmAnaliza2 ??
+              (() => onChangeMinKmAnaliza2(autoMinKmAnaliza2 ?? activeMonthCount * 10000))
+            }
+          />
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -510,7 +511,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
       ) : (
         <>
           {/* Visual Comparison Charts (toggleable via Ascunde graficele) */}
-          {!hideCharts && (topBestChart.length > 0 || topOverChart.length > 0) && (
+          {!hideCharts && pairs.length > 0 && (
             <div
               ref={chartsRef}
               data-analiza2-charts="true"
@@ -522,7 +523,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 data-pdf-block="true"
                 className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
               >
-                <div className="border-b border-slate-200 px-4 py-2.5 flex items-start justify-between gap-2">
+                <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                       Top Buni (GITS vs. Normat)
@@ -531,34 +532,49 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                       Verde = Gol GITS · Gri = Normat
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    data-pdf-hide="true"
-                    onClick={async () => {
-                      if (!chartBestRef.current || exportingKey) return;
-                      setExportingKey('best');
-                      try {
-                        await exportSingleElementToPdf({
-                          element: chartBestRef.current,
-                          title: `analiza 2 — Top Buni (${deptFilter})`,
-                          filename: `analiza2_Top_Buni_${new Date().toISOString().slice(0, 10)}.pdf`,
-                        });
-                      } finally {
-                        setExportingKey(null);
-                      }
-                    }}
-                    disabled={exportingKey !== null}
-                    title="Exportă acest grafic ca PDF"
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
-                  >
-                    <FileText className="h-3 w-3 text-red-700" />
-                    <span>{exportingKey === 'best' ? '...' : 'PDF'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div data-pdf-hide="true">
+                      <ChartMinKmControl
+                        value={minKmAnaliza2}
+                        autoValue={autoMinKmAnaliza2 ?? activeMonthCount * 10000}
+                        monthCount={activeMonthCount}
+                        isCustom={isCustomMinKmAnaliza2}
+                        onChange={onChangeMinKmAnaliza2}
+                        onReset={
+                          onResetMinKmAnaliza2 ??
+                          (() => onChangeMinKmAnaliza2(autoMinKmAnaliza2 ?? activeMonthCount * 10000))
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      data-pdf-hide="true"
+                      onClick={async () => {
+                        if (!chartBestRef.current || exportingKey) return;
+                        setExportingKey('best');
+                        try {
+                          await exportSingleElementToPdf({
+                            element: chartBestRef.current,
+                            title: `analiza 2 — Top Buni (${deptFilter})`,
+                            filename: `analiza2_Top_Buni_${new Date().toISOString().slice(0, 10)}.pdf`,
+                          });
+                        } finally {
+                          setExportingKey(null);
+                        }
+                      }}
+                      disabled={exportingKey !== null}
+                      title="Exportă acest grafic ca PDF"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                    >
+                      <FileText className="h-3 w-3 text-red-700" />
+                      <span>{exportingKey === 'best' ? '...' : 'PDF'}</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="p-3 space-y-2 bg-slate-50/40">
                   {topBestChart.length === 0 ? (
                     <p className="text-xs text-slate-400 py-3 text-center">
-                      Niciun șofer în top buni pentru filtrul curent.
+                      Niciun șofer în top buni (&ge; {minKmAnaliza2.toLocaleString('ro-RO')} km).
                     </p>
                   ) : (
                     topBestChart.map((r) => (
@@ -615,7 +631,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 data-pdf-block="true"
                 className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
               >
-                <div className="border-b border-slate-200 px-4 py-2.5 flex items-start justify-between gap-2">
+                <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                       Top Depășiri vs. Normat
@@ -624,34 +640,49 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                       Diferență Gol GITS &minus; Normat (L/100 și litri)
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    data-pdf-hide="true"
-                    onClick={async () => {
-                      if (!chartOverRef.current || exportingKey) return;
-                      setExportingKey('over');
-                      try {
-                        await exportSingleElementToPdf({
-                          element: chartOverRef.current,
-                          title: `analiza 2 — Top Depasiri vs Normat (${deptFilter})`,
-                          filename: `analiza2_Top_Depasiri_${new Date().toISOString().slice(0, 10)}.pdf`,
-                        });
-                      } finally {
-                        setExportingKey(null);
-                      }
-                    }}
-                    disabled={exportingKey !== null}
-                    title="Exportă acest grafic ca PDF"
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
-                  >
-                    <FileText className="h-3 w-3 text-red-700" />
-                    <span>{exportingKey === 'over' ? '...' : 'PDF'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div data-pdf-hide="true">
+                      <ChartMinKmControl
+                        value={minKmAnaliza2}
+                        autoValue={autoMinKmAnaliza2 ?? activeMonthCount * 10000}
+                        monthCount={activeMonthCount}
+                        isCustom={isCustomMinKmAnaliza2}
+                        onChange={onChangeMinKmAnaliza2}
+                        onReset={
+                          onResetMinKmAnaliza2 ??
+                          (() => onChangeMinKmAnaliza2(autoMinKmAnaliza2 ?? activeMonthCount * 10000))
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      data-pdf-hide="true"
+                      onClick={async () => {
+                        if (!chartOverRef.current || exportingKey) return;
+                        setExportingKey('over');
+                        try {
+                          await exportSingleElementToPdf({
+                            element: chartOverRef.current,
+                            title: `analiza 2 — Top Depasiri vs Normat (${deptFilter})`,
+                            filename: `analiza2_Top_Depasiri_${new Date().toISOString().slice(0, 10)}.pdf`,
+                          });
+                        } finally {
+                          setExportingKey(null);
+                        }
+                      }}
+                      disabled={exportingKey !== null}
+                      title="Exportă acest grafic ca PDF"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                    >
+                      <FileText className="h-3 w-3 text-red-700" />
+                      <span>{exportingKey === 'over' ? '...' : 'PDF'}</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="p-3 space-y-2 bg-slate-50/40">
                   {topOverChart.length === 0 ? (
                     <p className="text-xs text-slate-400 py-3 text-center">
-                      Nicio depășire detectată pentru filtrul curent.
+                      Nicio depășire detectată (&ge; {minKmAnaliza2.toLocaleString('ro-RO')} km).
                     </p>
                   ) : (
                     topOverChart.map((r) => {

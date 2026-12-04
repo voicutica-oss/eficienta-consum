@@ -562,7 +562,7 @@ function compWithIndex(
     ton,
     V,
     an: fl.y,
-    dep: normDriverDept || normTruckDept || '—',
+    dep: normTruckDept || normDriverDept || '—',
     Rr,
     Sx,
     T,
@@ -798,17 +798,83 @@ export function getAvailableGitsMonths(
     .map((key) => ({ key, label: formatMonthRo(key, false) }));
 }
 
+export function getPeriodActiveMonths(
+  availableMonths: { key: string; label: string }[],
+  selectedMonths: string[],
+  include2025 = false
+): { key: string; label: string }[] {
+  const isAll = selectedMonths.includes('ALL') || selectedMonths.length === 0;
+  if (!isAll) {
+    const set = new Set(selectedMonths);
+    const matched = availableMonths.filter((m) => set.has(m.key));
+    return matched.length > 0
+      ? matched
+      : selectedMonths.map((key) => ({ key, label: formatMonthRo(key, false) }));
+  }
+  const hasNon2025 = availableMonths.some((m) => !m.key.startsWith('2025-'));
+  if (!include2025 && hasNon2025) {
+    return availableMonths.filter((m) => !m.key.startsWith('2025-'));
+  }
+  return availableMonths;
+}
+
+export function toggleMonthSelection(
+  current: string[],
+  monthKey: string
+): string[] {
+  if (monthKey === 'ALL') return ['ALL'];
+  const isAll = current.includes('ALL') || current.length === 0;
+  if (isAll) return [monthKey];
+  if (current.includes(monthKey)) {
+    const next = current.filter((m) => m !== monthKey);
+    return next.length > 0 ? next : ['ALL'];
+  }
+  return [...current, monthKey].sort();
+}
+
+export function filterGitsRecordsByMonths(
+  gits: GitsRecord[],
+  selectedMonths: string | string[],
+  include2025 = false,
+  respectAllOnly2025Rule = true
+): GitsRecord[] {
+  const months = Array.isArray(selectedMonths) ? selectedMonths : [selectedMonths];
+  const isAll = !months.length || months.includes('ALL');
+
+  if (isAll) {
+    if (!respectAllOnly2025Rule || include2025) return gits;
+    const hasNon2025 = gits.some((g) => {
+      const mk = parseTripMonthKey(g.dp, g.ds);
+      return Boolean(mk && !mk.startsWith('2025-'));
+    });
+    if (!hasNon2025) return gits;
+    return gits.filter((g) => {
+      const mk = parseTripMonthKey(g.dp, g.ds);
+      return !mk || !mk.startsWith('2025-');
+    });
+  }
+
+  const monthSet = new Set(months);
+  return gits.filter((g) => {
+    const mk = parseTripMonthKey(g.dp, g.ds);
+    return Boolean(mk && monthSet.has(mk));
+  });
+}
+
 export function filterStateByMonth(
   state: AppStorageState,
-  monthKey: string
+  selectedMonths: string | string[],
+  include2025 = false
 ): AppStorageState {
-  if (!monthKey || monthKey === 'ALL') return state;
+  const months = Array.isArray(selectedMonths) ? selectedMonths : [selectedMonths];
+  const isAll = !months.length || months.includes('ALL');
 
-  const monthlyGits = state.gits.filter(
-    (g) => parseTripMonthKey(g.dp, g.ds) === monthKey
-  );
+  if (isAll && include2025) return state;
 
-  // Pair Volvo rows with active trips in the selected month if matches exist
+  const monthlyGits = filterGitsRecordsByMonths(state.gits, months, include2025, true);
+  if (isAll && monthlyGits.length === state.gits.length) return state;
+
+  // Pair Volvo rows with active trips in the selected period if matches exist
   const pairSet = new Set<string>();
   for (const g of monthlyGits) {
     const pl = plate(g.a);
@@ -1410,6 +1476,7 @@ export function computeAnnualTop3Drivers(
     minKmScor?: number;
     comunitateMinDays?: number;
     overLimitThreshold?: number;
+    minKmOverride?: number;
   }
 ): AnnualTopDriversResult {
   const deptFilter = options?.deptFilter
@@ -1885,7 +1952,6 @@ export function computeAnnualTop3Drivers(
     };
   }
 
-  // Adaptive minimum KM threshold so short-run outliers cannot win against full-year drivers
   const monthQualified = candidatesAllDept.filter(
     (c) => c.activeMonths >= minMonthsThreshold
   );
@@ -1893,22 +1959,33 @@ export function computeAnnualTop3Drivers(
     .map((c) => c.acc.totalKm)
     .sort((a, b) => a - b);
   const medianKm = kmPool[Math.floor(kmPool.length / 2)] || 0;
-  const targetMinKm =
-    totalYearMonths >= 6 ? 20000 : Math.max(3000, totalYearMonths * 3000);
-  let minKmThreshold = targetMinKm;
-  let eligible = monthQualified.filter((c) => c.acc.totalKm >= minKmThreshold);
+  const hasExplicitMinKm =
+    options?.minKmOverride != null && Number.isFinite(options.minKmOverride);
 
-  if (eligible.length < Math.min(3, monthQualified.length)) {
-    minKmThreshold = Math.max(1000, Math.round((medianKm * 0.45) / 500) * 500);
-    eligible = monthQualified.filter((c) => c.acc.totalKm >= minKmThreshold);
-  }
-  if (eligible.length < Math.min(3, monthQualified.length)) {
-    minKmThreshold = 0;
-    eligible = [...monthQualified];
-  }
-  if (eligible.length === 0) {
-    minKmThreshold = 0;
-    eligible = [...candidatesAllDept];
+  let minKmThreshold = hasExplicitMinKm
+    ? Math.max(0, options!.minKmOverride as number)
+    : totalYearMonths >= 6
+      ? 20000
+      : Math.max(3000, totalYearMonths * 3000);
+  let eligible = candidatesAllDept.filter((c) =>
+    hasExplicitMinKm
+      ? c.acc.totalKm >= minKmThreshold
+      : c.activeMonths >= minMonthsThreshold && c.acc.totalKm >= minKmThreshold
+  );
+
+  if (!hasExplicitMinKm) {
+    if (eligible.length < Math.min(3, monthQualified.length)) {
+      minKmThreshold = Math.max(1000, Math.round((medianKm * 0.45) / 500) * 500);
+      eligible = monthQualified.filter((c) => c.acc.totalKm >= minKmThreshold);
+    }
+    if (eligible.length < Math.min(3, monthQualified.length)) {
+      minKmThreshold = 0;
+      eligible = [...monthQualified];
+    }
+    if (eligible.length === 0) {
+      minKmThreshold = 0;
+      eligible = [...candidatesAllDept];
+    }
   }
 
   const clamp = (v: number, min = 0, max = 100) => Math.max(min, Math.min(max, v));
@@ -2662,21 +2739,16 @@ export function computeAnaliza2Pairs(
     return false;
   };
 
-  // Dynamic years: include standard 2026..2021 plus any extra years (e.g. 2027, 2020, or null) present in activeRows
-  const extraYearsSet = new Set<number | null>();
-  const stdSet = new Set<number>(RANKING_YEARS);
+  const yearSet = new Set<number>();
   for (const x of activeRows) {
-    const y = x.c.an ?? null;
-    if (y == null || !stdSet.has(y)) {
-      extraYearsSet.add(y);
+    if (x.c.an != null && Number.isFinite(x.c.an)) {
+      yearSet.add(x.c.an);
     }
   }
-  const extraYears = Array.from(extraYearsSet).sort((a, b) => {
-    if (a == null && b == null) return 0;
-    if (a == null) return 1;
-    if (b == null) return -1;
-    return b - a;
-  });
+  const rankingYears = Array.from(yearSet).sort((a, b) => b - a);
+  if (rankingYears.length === 0) {
+    rankingYears.push(new Date().getFullYear());
+  }
 
   const ok = (x: ComputedVolvoRow) => x.c.emp != null && x.c.V != null;
   const df = (x: ComputedVolvoRow) => (x.c.emp as number) - (x.c.V as number);
@@ -2689,28 +2761,19 @@ export function computeAnaliza2Pairs(
   ): Analiza2RowItem[] => {
     let collected: ComputedVolvoRow[] = [];
     const deptEligible = activeRows.filter(
-      (x) => rowMatchesDept(x) && (x.r.d ?? 0) > minKmAnaliza2 && cond(x)
+      (x) => rowMatchesDept(x) && (x.r.d ?? 0) >= minKmAnaliza2 && cond(x)
     );
 
-    const newerExtra = extraYears.filter((y) => y != null && y > RANKING_YEARS[0]);
-    const olderOrNullExtra = extraYears.filter((y) => y == null || y < RANKING_YEARS[RANKING_YEARS.length - 1]);
-
-    for (const y of newerExtra) {
-      const matches = deptEligible.filter((x) => (x.c.an ?? null) === y).sort(ord).slice(0, 3);
-      collected = collected.concat(matches);
-    }
-    RANKING_YEARS.forEach((y, k) => {
-      const limit = Array.isArray(lim) ? lim[k] : lim;
+    rankingYears.forEach((y, k) => {
+      const limit = Array.isArray(lim) ? (lim[k] !== undefined ? lim[k] : lim[lim.length - 1]) : lim;
       const matches = deptEligible
         .filter((x) => x.c.an === y)
         .sort(ord)
         .slice(0, limit);
       collected = collected.concat(matches);
     });
-    for (const y of olderOrNullExtra) {
-      const matches = deptEligible.filter((x) => (x.c.an ?? null) === y).sort(ord).slice(0, 3);
-      collected = collected.concat(matches);
-    }
+    const nullMatches = deptEligible.filter((x) => x.c.an == null).sort(ord).slice(0, 3);
+    collected = collected.concat(nullMatches);
 
     return collected.map((x, idx) => ({
       nrCrt: idx + 1,

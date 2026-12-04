@@ -36,11 +36,20 @@ import {
 import { DualScrollContainer } from './DualScrollContainer';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
+import { MonthMultiSelect } from './MonthMultiSelect';
+import { useChartMinKm } from '../hooks/useChartMinKm';
+import { ChartMinKmControl } from './ChartMinKmControl';
 
 interface DriverEvolutionViewProps {
   months: { monthKey: string; label: string; shortLabel: string }[];
   drivers: DriverEvolutionSummary[];
   departments: string[];
+  availableMonths?: { key: string; label: string }[];
+  selectedMonths?: string[];
+  onChangeMonths?: (months: string[]) => void;
+  include2025?: boolean;
+  onToggleInclude2025?: (next: boolean) => void;
+  activeMonthCount?: number;
   onGoToImport: () => void;
 }
 
@@ -148,6 +157,12 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   months,
   drivers,
   departments,
+  availableMonths = [],
+  selectedMonths = ['ALL'],
+  onChangeMonths,
+  include2025 = false,
+  onToggleInclude2025,
+  activeMonthCount,
   onGoToImport,
 }) => {
   const [deptFilter, setDeptFilter] = useState<DeptFilter>('EXTERN');
@@ -159,6 +174,9 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   const [exportingPdf, setExportingPdf] = useState<'all' | 'profile' | 'multi' | null>(null);
   const profileCardRef = useRef<HTMLElement>(null);
   const multiCardRef = useRef<HTMLElement>(null);
+
+  const effectiveMonthsCount = activeMonthCount ?? Math.max(1, months.length);
+  const minKmCtrl = useChartMinKm(effectiveMonthsCount);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
     'cf_cols_driver_evo_v2',
@@ -197,6 +215,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
     const q = search.trim().toLowerCase();
     return drivers.filter((d) => {
       if (!includeLiquidated && d.isLiquidated) return false;
+      if (d.totalKm < minKmCtrl.value) return false;
       if (
         deptFilter !== 'ALL' &&
         d.dept !== deptFilter &&
@@ -209,7 +228,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       }
       return true;
     });
-  }, [drivers, includeLiquidated, deptFilter, search]);
+  }, [drivers, includeLiquidated, deptFilter, search, minKmCtrl.value]);
 
   // Keep selectedDriverKey valid
   useEffect(() => {
@@ -333,18 +352,30 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   if (months.length === 0 || drivers.length === 0) {
     return (
       <div className="space-y-4">
-        <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            Evoluție Șoferi pe Luni
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Urmărește evoluția consumului de la o lună la alta pentru fiecare șofer
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+              Evoluție Șoferi pe Luni
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Urmărește evoluția consumului de la o lună la alta pentru fiecare șofer
+            </p>
+          </div>
+
+          {availableMonths.length > 0 && onChangeMonths && (
+            <MonthMultiSelect
+              availableMonths={availableMonths}
+              selectedMonths={selectedMonths}
+              onChangeMonths={onChangeMonths}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
+            />
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
           <p className="text-sm text-slate-600">
-            Nu există suficiente curse GITS cu date calendaristice pentru a genera graficul lunar pe șoferi.
+            Nu există suficiente curse GITS cu date calendaristice pentru perioada selectată.
           </p>
           <button
             type="button"
@@ -368,11 +399,21 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
             Evoluție Șoferi pe Luni
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {filteredDrivers.length} șoferi · {months.length} {months.length === 1 ? 'lună analizată' : 'luni analizate'} · comparație consum gol, plin și normat
+            {filteredDrivers.length} șoferi (&ge; {minKmCtrl.value.toLocaleString('ro-RO')} km) · {months.length} {months.length === 1 ? 'lună analizată' : 'luni analizate'} · comparație consum gol, plin și normat
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {availableMonths.length > 0 && onChangeMonths && (
+            <MonthMultiSelect
+              availableMonths={availableMonths}
+              selectedMonths={selectedMonths}
+              onChangeMonths={onChangeMonths}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
+            />
+          )}
+
           <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             {['ALL', ...departments].map((d) => (
               <button
@@ -389,6 +430,15 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
               </button>
             ))}
           </div>
+
+          <ChartMinKmControl
+            value={minKmCtrl.value}
+            autoValue={minKmCtrl.autoValue}
+            monthCount={minKmCtrl.monthCount}
+            isCustom={minKmCtrl.isCustom}
+            onChange={minKmCtrl.setValue}
+            onReset={minKmCtrl.reset}
+          />
 
           <div className="relative w-48 sm:w-56">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -483,46 +533,58 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
             </div>
           </div>
 
-          {filteredDrivers.length > 0 && (
-            <div className="flex items-center gap-2 shrink-0">
-              <select
-                value={selectedDriver?.driverKey || ''}
-                onChange={(e) => setSelectedDriverKey(e.target.value)}
-                aria-label="Selectează șofer pentru grafic"
-                className="max-w-[260px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
-              >
-                {filteredDrivers.map((d) => (
-                  <option key={d.driverKey} value={d.driverKey}>
-                    {d.displayName} ({d.dept} · {d.totalKm.toLocaleString('ro-RO')} km)
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                data-pdf-hide="true"
-                onClick={async () => {
-                  if (!profileCardRef.current || exportingPdf) return;
-                  setExportingPdf('profile');
-                  try {
-                    await exportSingleElementToPdf({
-                      element: profileCardRef.current,
-                      title: `Profil Sofer — ${selectedDriver?.displayName || 'Evolutie'}`,
-                      subtitle: `${selectedDriver?.dept || ''} · ${months.length} luni`,
-                      filename: `Profil_Sofer_${new Date().toISOString().slice(0, 10)}.pdf`,
-                    });
-                  } finally {
-                    setExportingPdf(null);
-                  }
-                }}
-                disabled={exportingPdf !== null}
-                title="Exportă profilul șoferului ca PDF"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <FileText className="h-3 w-3 text-red-700" />
-                <span>{exportingPdf === 'profile' ? '...' : 'PDF'}</span>
-              </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div data-pdf-hide="true">
+              <ChartMinKmControl
+                value={minKmCtrl.value}
+                autoValue={minKmCtrl.autoValue}
+                monthCount={minKmCtrl.monthCount}
+                isCustom={minKmCtrl.isCustom}
+                onChange={minKmCtrl.setValue}
+                onReset={minKmCtrl.reset}
+              />
             </div>
-          )}
+            {filteredDrivers.length > 0 && (
+              <>
+                <select
+                  value={selectedDriver?.driverKey || ''}
+                  onChange={(e) => setSelectedDriverKey(e.target.value)}
+                  aria-label="Selectează șofer pentru grafic"
+                  className="max-w-[260px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+                >
+                  {filteredDrivers.map((d) => (
+                    <option key={d.driverKey} value={d.driverKey}>
+                      {d.displayName} ({d.dept} · {d.totalKm.toLocaleString('ro-RO')} km)
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-pdf-hide="true"
+                  onClick={async () => {
+                    if (!profileCardRef.current || exportingPdf) return;
+                    setExportingPdf('profile');
+                    try {
+                      await exportSingleElementToPdf({
+                        element: profileCardRef.current,
+                        title: `Profil Sofer — ${selectedDriver?.displayName || 'Evolutie'}`,
+                        subtitle: `${selectedDriver?.dept || ''} · ${months.length} luni`,
+                        filename: `Profil_Sofer_${new Date().toISOString().slice(0, 10)}.pdf`,
+                      });
+                    } finally {
+                      setExportingPdf(null);
+                    }
+                  }}
+                  disabled={exportingPdf !== null}
+                  title="Exportă profilul șoferului ca PDF"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <FileText className="h-3 w-3 text-red-700" />
+                  <span>{exportingPdf === 'profile' ? '...' : 'PDF'}</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {selectedDriver ? (
@@ -683,8 +745,19 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
             </div>
           </>
         ) : (
-          <div className="p-8 text-center text-xs text-slate-500">
-            Niciun șofer nu corespunde filtrelor curente.
+          <div className="p-8 text-center text-xs text-slate-500 space-y-2">
+            <div>
+              Niciun șofer nu corespunde filtrelor curente (&ge; {minKmCtrl.value.toLocaleString('ro-RO')} km).
+            </div>
+            {minKmCtrl.value > 0 && (
+              <button
+                type="button"
+                onClick={() => minKmCtrl.setValue(0)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Arată toți șoferii (Min KM = 0)
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -709,6 +782,16 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div data-pdf-hide="true">
+              <ChartMinKmControl
+                value={minKmCtrl.value}
+                autoValue={minKmCtrl.autoValue}
+                monthCount={minKmCtrl.monthCount}
+                isCustom={minKmCtrl.isCustom}
+                onChange={minKmCtrl.setValue}
+                onReset={minKmCtrl.reset}
+              />
+            </div>
             <select
               value={metric}
               onChange={(e) => setMetric(e.target.value as CompareMetric)}

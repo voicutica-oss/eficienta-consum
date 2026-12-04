@@ -29,10 +29,12 @@ import {
   DEFAULT_SECURITY_SETTINGS,
   DEFAULT_SETTINGS,
   filterExcludedSoldTrucks,
+  filterGitsRecordsByMonths,
   filterStateByMonth,
   getAllDepartments,
   getAvailableGitsMonths,
   getDemoStorageState,
+  getPeriodActiveMonths,
   importWorkbookMulti,
   inspectWorkbookImport,
   loadStorageState,
@@ -196,7 +198,9 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [analiza2DeptFilter, setAnaliza2DeptFilter] = useState<string>('EXTERN');
-  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [selectedMonths, setSelectedMonths] = useState<string[]>(['ALL']);
+  const [include2025, setInclude2025] = useState<boolean>(false);
+  const [analiza2MinKmOverride, setAnaliza2MinKmOverride] = useState<number | null>(null);
 
   const isEffectiveDemo = !isAuthenticated || security.privacyModeActive;
   const demoState = useMemo(() => getDemoStorageState(), []);
@@ -472,20 +476,44 @@ export default function App() {
     () => getAvailableGitsMonths(calcState.gits),
     [calcState.gits]
   );
+  const activePeriodMonths = useMemo(
+    () => getPeriodActiveMonths(availableMonths, selectedMonths, include2025),
+    [availableMonths, selectedMonths, include2025]
+  );
+  const activeMonthCount = Math.max(1, activePeriodMonths.length);
+  const autoAnaliza2MinKm = activeMonthCount * 10000;
+  const effectiveAnaliza2MinKm = analiza2MinKmOverride ?? autoAnaliza2MinKm;
+
+  useEffect(() => {
+    setAnaliza2MinKmOverride(null);
+  }, [activeMonthCount]);
+
+  const explicit2025Selected =
+    !selectedMonths.includes('ALL') &&
+    selectedMonths.some((m) => m.startsWith('2025-'));
+
   const monthlyTrend = useMemo(
-    () => computeMonthlyConsumptionTrend(calcState.gits),
-    [calcState.gits]
+    () =>
+      computeMonthlyConsumptionTrend(
+        filterGitsRecordsByMonths(
+          calcState.gits,
+          ['ALL'],
+          include2025 || explicit2025Selected,
+          true
+        )
+      ),
+    [calcState.gits, include2025, explicit2025Selected]
+  );
+  const monthFilteredState = useMemo(
+    () => filterStateByMonth(calcState, selectedMonths, include2025),
+    [calcState, selectedMonths, include2025]
   );
   const driverEvolution = useMemo(
     () =>
       activeTab === 'evolutie_soferi'
-        ? computeDriverMonthlyEvolution(calcState, settings.comunitateMinDays)
+        ? computeDriverMonthlyEvolution(monthFilteredState, settings.comunitateMinDays)
         : { months: [], drivers: [] },
-    [activeTab, calcState, settings.comunitateMinDays]
-  );
-  const monthFilteredState = useMemo(
-    () => filterStateByMonth(calcState, selectedMonth),
-    [calcState, selectedMonth]
+    [activeTab, monthFilteredState, settings.comunitateMinDays]
   );
 
   const computedVolvo = useMemo(
@@ -511,7 +539,7 @@ export default function App() {
         ? computeAnaliza2Pairs(
             computedVolvo,
             analiza2DeptFilter,
-            settings.minKmAnaliza2,
+            effectiveAnaliza2MinKm,
             calcState.liquidatedDrivers,
             calcState.dept,
             calcState.excludedDrivers,
@@ -523,7 +551,7 @@ export default function App() {
       activeTab,
       computedVolvo,
       analiza2DeptFilter,
-      settings.minKmAnaliza2,
+      effectiveAnaliza2MinKm,
       calcState.liquidatedDrivers,
       calcState.dept,
       calcState.excludedDrivers,
@@ -538,7 +566,7 @@ export default function App() {
         : computeAnaliza2Pairs(
             computedVolvo,
             analiza2DeptFilter,
-            settings.minKmAnaliza2,
+            effectiveAnaliza2MinKm,
             calcState.liquidatedDrivers,
             calcState.dept,
             calcState.excludedDrivers,
@@ -551,7 +579,7 @@ export default function App() {
     analizaRows,
     computedVolvo,
     analiza2DeptFilter,
-    settings.minKmAnaliza2,
+    effectiveAnaliza2MinKm,
     calcState.liquidatedDrivers,
     calcState.dept,
     calcState.excludedDrivers,
@@ -566,6 +594,12 @@ export default function App() {
       const container = mainContentRef.current;
       const dateStr = new Date().toISOString().slice(0, 10);
       const liq = activeState.liquidatedDrivers || {};
+      const periodSubtitle =
+        selectedMonths.includes('ALL') || selectedMonths.length === 0
+          ? include2025
+            ? 'Tot anul (+ 2025)'
+            : 'Tot anul (fără 2025)'
+          : selectedMonths.join(', ');
 
       if (activeTab === 'dashboard') {
         if (!container) return;
@@ -574,7 +608,7 @@ export default function App() {
         await exportDomSectionsToPdf({
           blocks,
           title: 'Dashboard Flota — KPI, Grafice & Raport Anual',
-          subtitle: `Perioada: ${selectedMonth === 'ALL' ? 'Toate lunile' : selectedMonth} · Comunitate > ${settings.comunitateMinDays} zile`,
+          subtitle: `Perioada: ${periodSubtitle} · Comunitate > ${settings.comunitateMinDays} zile`,
           filename: `Dashboard_Flota_${dateStr}.pdf`,
           afterBlocks: (doc) => {
             appendDashboardStatusTableToDoc(
@@ -656,7 +690,8 @@ export default function App() {
     activeState,
     calcState.gits,
     computedVolvo,
-    selectedMonth,
+    selectedMonths,
+    include2025,
     settings,
     driverEvolution,
     analizaRows,
@@ -1056,12 +1091,34 @@ export default function App() {
   );
 
   const handleUpdateDriverDept = useCallback(
-    (driverKey: string, department: string) => {
+    (driverKey: string, department: string, effectiveDate?: string) => {
       if (!guardRealDataMutation()) return;
-      updateState((prev) => ({
-        ...prev,
-        dept: { ...prev.dept, [driverKey]: department.trim().toUpperCase() },
-      }));
+      updateState((prev) => {
+        const cleanDept = department.trim().toUpperCase();
+        const prevDept = prev.dept[driverKey] || 'EXTERN';
+        const transitions = [...(prev.deptHistory?.[driverKey] || [])];
+        const dateStr = effectiveDate || new Date().toISOString().slice(0, 10);
+        const existingIdx = transitions.findIndex((t) => t.effectiveDate === dateStr);
+        if (existingIdx >= 0) {
+          transitions[existingIdx] = { ...transitions[existingIdx], toDept: cleanDept };
+        } else {
+          transitions.push({
+            fromDept: prevDept,
+            toDept: cleanDept,
+            effectiveDate: dateStr,
+          });
+        }
+        transitions.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+
+        return {
+          ...prev,
+          dept: { ...prev.dept, [driverKey]: cleanDept },
+          deptHistory: {
+            ...(prev.deptHistory || {}),
+            [driverKey]: transitions,
+          },
+        };
+      });
     },
     [guardRealDataMutation, updateState]
   );
@@ -1623,8 +1680,11 @@ export default function App() {
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     monthlyTrend={monthlyTrend}
                     availableMonths={availableMonths}
-                    selectedMonth={selectedMonth}
-                    onChangeMonth={setSelectedMonth}
+                    selectedMonths={selectedMonths}
+                    onChangeMonths={setSelectedMonths}
+                    include2025={include2025}
+                    onToggleInclude2025={setInclude2025}
+                    activeMonthCount={activeMonthCount}
                     settings={settings}
                     onUpdateSettings={handleUpdateSettings}
                     hideCharts={hideCharts}
@@ -1643,6 +1703,12 @@ export default function App() {
                     months={driverEvolution.months}
                     drivers={driverEvolution.drivers}
                     departments={allDepartments}
+                    availableMonths={availableMonths}
+                    selectedMonths={selectedMonths}
+                    onChangeMonths={setSelectedMonths}
+                    include2025={include2025}
+                    onToggleInclude2025={setInclude2025}
+                    activeMonthCount={activeMonthCount}
                     onGoToImport={() => setActiveTab('import')}
                   />
                 )}
@@ -1660,8 +1726,11 @@ export default function App() {
                     excludedDrivers={activeState.excludedDrivers || {}}
                     monthlyTrend={monthlyTrend}
                     availableMonths={availableMonths}
-                    selectedMonth={selectedMonth}
-                    onChangeMonth={setSelectedMonth}
+                    selectedMonths={selectedMonths}
+                    onChangeMonths={setSelectedMonths}
+                    include2025={include2025}
+                    onToggleInclude2025={setInclude2025}
+                    activeMonthCount={activeMonthCount}
                     minKmScor={settings.minKmScor}
                     onChangeMinKmScor={(val) =>
                       handleUpdateSettings({ ...settings, minKmScor: val })
@@ -1693,12 +1762,21 @@ export default function App() {
                     deptFilter={analiza2DeptFilter}
                     onChangeDeptFilter={setAnaliza2DeptFilter}
                     availableMonths={availableMonths}
-                    selectedMonth={selectedMonth}
-                    onChangeMonth={setSelectedMonth}
-                    minKmAnaliza2={settings.minKmAnaliza2}
-                    onChangeMinKmAnaliza2={(val) =>
-                      handleUpdateSettings({ ...settings, minKmAnaliza2: val })
+                    selectedMonths={selectedMonths}
+                    onChangeMonths={setSelectedMonths}
+                    include2025={include2025}
+                    onToggleInclude2025={setInclude2025}
+                    activeMonthCount={activeMonthCount}
+                    minKmAnaliza2={effectiveAnaliza2MinKm}
+                    autoMinKmAnaliza2={autoAnaliza2MinKm}
+                    isCustomMinKmAnaliza2={
+                      analiza2MinKmOverride !== null &&
+                      analiza2MinKmOverride !== autoAnaliza2MinKm
                     }
+                    onChangeMinKmAnaliza2={(val) =>
+                      setAnaliza2MinKmOverride(Math.max(0, Math.round(val)))
+                    }
+                    onResetMinKmAnaliza2={() => setAnaliza2MinKmOverride(null)}
                     hideCharts={hideCharts}
                     onToggleHideCharts={handleToggleHideCharts}
                     hasVolvoData={computedVolvo.length > 0}

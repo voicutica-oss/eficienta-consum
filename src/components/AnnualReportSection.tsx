@@ -21,12 +21,16 @@ import {
   getAvailableGitsYears,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
+import { useChartMinKm } from '../hooks/useChartMinKm';
+import { ChartMinKmControl } from './ChartMinKmControl';
 
 interface AnnualReportSectionProps {
   state: AppStorageState;
   comunitateMinDays: number;
   departments?: string[];
   externalDeptFilter?: string;
+  include2025?: boolean;
+  onToggleInclude2025?: (next: boolean) => void;
 }
 
 const DEPT_COLOR_MAP: Record<string, { stroke: string; text: string }> = {
@@ -101,15 +105,30 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   comunitateMinDays,
   departments: propDepartments,
   externalDeptFilter,
+  include2025: propInclude2025,
+  onToggleInclude2025,
 }) => {
   const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
-  const currentCalendarYear = new Date().getFullYear();
-
-  const [selectedYear, setSelectedYear] = useState<number>(() =>
-    availableYears.includes(currentCalendarYear)
-      ? currentCalendarYear
-      : availableYears[0] || currentCalendarYear
+  const non2025Years = useMemo(
+    () => availableYears.filter((y) => y !== 2025),
+    [availableYears]
   );
+  const has2025 = availableYears.includes(2025);
+  const currentCalendarYear = new Date().getFullYear();
+  const [localInclude2025, setLocalInclude2025] = useState(false);
+  const include2025 = propInclude2025 ?? localInclude2025;
+  const handleToggle2025 = (next: boolean) => {
+    if (onToggleInclude2025) onToggleInclude2025(next);
+    else setLocalInclude2025(next);
+  };
+
+  const defaultPreferredYear = useMemo(() => {
+    if (non2025Years.includes(currentCalendarYear)) return currentCalendarYear;
+    if (non2025Years.length > 0) return non2025Years[0];
+    return availableYears[0] || currentCalendarYear;
+  }, [non2025Years, availableYears, currentCalendarYear]);
+
+  const [selectedYear, setSelectedYear] = useState<number>(defaultPreferredYear);
   const [deptFilter, setDeptFilter] = useState<string>(externalDeptFilter || 'ALL');
   const [exportingKey, setExportingKey] = useState<
     'full' | 'chart1' | 'chart2' | 'chart3' | 'chart4' | null
@@ -131,17 +150,23 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   useEffect(() => {
     if (availableYears.length === 0) return;
     if (!availableYears.includes(selectedYear)) {
-      setSelectedYear(
-        availableYears.includes(currentCalendarYear)
-          ? currentCalendarYear
-          : availableYears[0]
-      );
+      setSelectedYear(defaultPreferredYear);
+    } else if (selectedYear === 2025 && !include2025 && non2025Years.length > 0) {
+      setSelectedYear(defaultPreferredYear);
     }
-  }, [availableYears, selectedYear, currentCalendarYear]);
+  }, [availableYears, selectedYear, defaultPreferredYear, include2025, non2025Years.length]);
 
   const report = useMemo(
     () => computeAnnualReport(state, selectedYear, comunitateMinDays),
     [state, selectedYear, comunitateMinDays]
+  );
+
+  const minKmCtrl = useChartMinKm(Math.max(1, report.months.length));
+  const perMonthMinKm = Math.round(minKmCtrl.value / Math.max(1, minKmCtrl.monthCount));
+
+  const visibleReportMonths = useMemo(
+    () => report.months.filter((m) => m.kmTotal >= perMonthMinKm),
+    [report.months, perMonthMinKm]
   );
 
   const visibleDepartments = useMemo(() => {
@@ -152,37 +177,58 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   }, [propDepartments, report.departments, deptFilter]);
 
   const yearlyComparison = useMemo(() => {
-    const ascYears = [...availableYears].sort((a, b) => a - b);
+    const yearsToCompare =
+      non2025Years.length > 0 && !include2025 && selectedYear !== 2025
+        ? non2025Years
+        : availableYears;
+    const ascYears = [...yearsToCompare].sort((a, b) => a - b);
     const allDeptsSet = new Set<string>();
-    const rows = ascYears.map((y) => {
-      const rep = computeAnnualReport(state, y, comunitateMinDays);
-      const golByDept: Record<string, number | null> = {};
-      const kmByDept: Record<string, number> = {};
-      for (const d of rep.departments) {
-        allDeptsSet.add(d);
-        const m = rep.byDept[d];
-        golByDept[d] =
-          m?.avgGol != null && Number.isFinite(m.avgGol)
-            ? Math.round(m.avgGol * 100) / 100
-            : null;
-        kmByDept[d] = m?.km ?? 0;
-      }
-      return {
-        year: String(y),
-        golByDept,
-        kmByDept,
-        totalKm: rep.totalKm,
-        avgGol:
-          rep.avgGol != null && Number.isFinite(rep.avgGol)
-            ? Math.round(rep.avgGol * 100) / 100
-            : null,
-      };
-    });
+    const rows = ascYears
+      .map((y) => {
+        const rep = computeAnnualReport(state, y, comunitateMinDays);
+        const yearPerMonthMin = Math.round(
+          (minKmCtrl.value / Math.max(1, minKmCtrl.monthCount)) * Math.max(1, rep.months.length)
+        );
+        if (rep.totalKm < yearPerMonthMin && ascYears.length > 1) {
+          return null;
+        }
+        const golByDept: Record<string, number | null> = {};
+        const kmByDept: Record<string, number> = {};
+        for (const d of rep.departments) {
+          allDeptsSet.add(d);
+          const m = rep.byDept[d];
+          golByDept[d] =
+            m?.avgGol != null && Number.isFinite(m.avgGol)
+              ? Math.round(m.avgGol * 100) / 100
+              : null;
+          kmByDept[d] = m?.km ?? 0;
+        }
+        return {
+          year: String(y),
+          golByDept,
+          kmByDept,
+          totalKm: rep.totalKm,
+          avgGol:
+            rep.avgGol != null && Number.isFinite(rep.avgGol)
+              ? Math.round(rep.avgGol * 100) / 100
+              : null,
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
     return {
       rows,
       departments: Array.from(allDeptsSet),
     };
-  }, [state, availableYears, comunitateMinDays]);
+  }, [
+    state,
+    availableYears,
+    non2025Years,
+    include2025,
+    selectedYear,
+    comunitateMinDays,
+    minKmCtrl.value,
+    minKmCtrl.monthCount,
+  ]);
 
   if (availableYears.length === 0 || report.months.length === 0) {
     return null;
@@ -276,13 +322,43 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             })}
           </div>
 
+          <div data-pdf-hide="true">
+            <ChartMinKmControl
+              value={minKmCtrl.value}
+              autoValue={minKmCtrl.autoValue}
+              monthCount={minKmCtrl.monthCount}
+              isCustom={minKmCtrl.isCustom}
+              onChange={minKmCtrl.setValue}
+              onReset={minKmCtrl.reset}
+            />
+          </div>
+
+          {has2025 && non2025Years.length > 0 && (
+            <label
+              data-pdf-hide="true"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <input
+                type="checkbox"
+                checked={include2025}
+                onChange={(e) => handleToggle2025(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-700"
+              />
+              <span className="whitespace-nowrap">Include 2025</span>
+            </label>
+          )}
+
           <select
             value={selectedYear}
-            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            onChange={(e) => {
+              const y = Number(e.target.value);
+              setSelectedYear(y);
+              if (y === 2025 && !include2025) handleToggle2025(true);
+            }}
             aria-label="Selectează anul pentru Raport Anual"
             className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-mono-num font-semibold text-slate-900 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
           >
-            {availableYears.map((y) => (
+            {(include2025 || non2025Years.length === 0 ? availableYears : non2025Years).map((y) => (
               <option key={y} value={y}>
                 Anul {y}
               </option>
@@ -406,7 +482,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
-                data={report.months}
+                data={visibleReportMonths}
                 margin={{ top: 8, right: 12, left: 0, bottom: 2 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -511,7 +587,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={report.months}
+                data={visibleReportMonths}
                 margin={{ top: 8, right: 16, left: -8, bottom: 2 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -626,7 +702,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               {monthlyMetric === 'gol' ? (
                 <LineChart
-                  data={report.months}
+                  data={visibleReportMonths}
                   margin={{ top: 8, right: 16, left: -8, bottom: 2 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -674,7 +750,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                 </LineChart>
               ) : (
                 <BarChart
-                  data={report.months}
+                  data={visibleReportMonths}
                   margin={{ top: 8, right: 12, left: 0, bottom: 2 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />

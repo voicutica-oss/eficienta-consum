@@ -15,6 +15,8 @@ import { FileText, RotateCcw, Target } from 'lucide-react';
 import { MonthlyTrendPoint } from '../types/fleet';
 import { fmtRo } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
+import { useChartMinKm } from '../hooks/useChartMinKm';
+import { ChartMinKmControl } from './ChartMinKmControl';
 
 const TARGET_STORAGE_KEY = 'consumflota_target_l100_v1';
 
@@ -43,7 +45,8 @@ function loadTargetPref(): StoredTargetPref {
 interface MonthlyTargetChartProps {
   data: MonthlyTrendPoint[];
   defaultTargetGol: number | null;
-  selectedMonth?: string;
+  selectedMonths?: string[];
+  activeMonthCount?: number;
   onSelectMonth?: (monthKey: string) => void;
 }
 
@@ -117,12 +120,17 @@ const CustomTooltip: React.FC<{
 export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
   data,
   defaultTargetGol,
-  selectedMonth,
+  selectedMonths = [],
+  activeMonthCount,
   onSelectMonth,
 }) => {
   const [pref, setPref] = useState<StoredTargetPref>(() => loadTargetPref());
   const [exportingPdf, setExportingPdf] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
+
+  const effectiveMonthsCount = activeMonthCount ?? Math.max(1, data.length);
+  const minKmCtrl = useChartMinKm(effectiveMonthsCount);
+  const perMonthMinKm = Math.round(minKmCtrl.value / Math.max(1, minKmCtrl.monthCount));
 
   const activeTarget = useMemo(() => {
     if (pref.mode === 'custom') return pref.value;
@@ -143,17 +151,19 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
 
   const chartData = useMemo<ChartPoint[]>(
     () =>
-      data.map((m) => ({
-        monthKey: m.monthKey,
-        shortLabel: m.shortLabel,
-        label: m.label,
-        avgGol: m.avgGol != null ? Math.round(m.avgGol * 100) / 100 : null,
-        avgPlin: m.avgPlin != null ? Math.round(m.avgPlin * 100) / 100 : null,
-        targetLine: activeTarget,
-        tripsCount: m.tripsCount,
-        totalKm: m.totalKm,
-      })),
-    [data, activeTarget]
+      data
+        .filter((m) => m.totalKm >= perMonthMinKm)
+        .map((m) => ({
+          monthKey: m.monthKey,
+          shortLabel: m.shortLabel,
+          label: m.label,
+          avgGol: m.avgGol != null ? Math.round(m.avgGol * 100) / 100 : null,
+          avgPlin: m.avgPlin != null ? Math.round(m.avgPlin * 100) / 100 : null,
+          targetLine: activeTarget,
+          tripsCount: m.tripsCount,
+          totalKm: m.totalKm,
+        })),
+    [data, activeTarget, perMonthMinKm]
   );
 
   const summary = useMemo(() => {
@@ -174,6 +184,11 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
     return null;
   }
 
+  const isAllSelected = selectedMonths.includes('ALL') || selectedMonths.length === 0;
+  const selectedLabel = !isAllSelected
+    ? ` (${selectedMonths.length} ${selectedMonths.length === 1 ? 'lună' : 'luni'} sel.)`
+    : '';
+
   const handleExportPdf = async () => {
     if (!sectionRef.current || exportingPdf) return;
     setExportingPdf(true);
@@ -181,7 +196,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
       await exportSingleElementToPdf({
         element: sectionRef.current,
         title: 'Evolutie Consum Lunar vs. Obiectiv',
-        subtitle: `Obiectiv Gol: ${fmtRo(activeTarget, 2)} L/100 · ${data.length} luni`,
+        subtitle: `Obiectiv Gol: ${fmtRo(activeTarget, 2)} L/100 · Min ${minKmCtrl.value.toLocaleString('ro-RO')} km (${minKmCtrl.monthCount} luni) · ${chartData.length} luni afișate`,
         filename: `Evolutie_Consum_Obiectiv_${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } finally {
@@ -202,7 +217,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               <Target className="h-3.5 w-3.5" />
             </span>
             <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-              Evoluție Consum Lunar vs. Obiectiv
+              Evoluție Consum Lunar vs. Obiectiv{selectedLabel}
             </h3>
           </div>
           {summary.validCount > 0 && (
@@ -229,6 +244,17 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div data-pdf-hide="true">
+            <ChartMinKmControl
+              value={minKmCtrl.value}
+              autoValue={minKmCtrl.autoValue}
+              monthCount={minKmCtrl.monthCount}
+              isCustom={minKmCtrl.isCustom}
+              onChange={minKmCtrl.setValue}
+              onReset={minKmCtrl.reset}
+            />
+          </div>
+
           <label className="flex items-center gap-1.5">
             <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
               Obiectiv Gol (L/100):
@@ -282,98 +308,109 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
       </div>
 
       <div className="p-3 sm:p-4">
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart
-              data={chartData}
-              margin={{ top: 10, right: 16, left: -12, bottom: 2 }}
-              onClick={(state) => {
-                const payload = (
-                  state as { activePayload?: TooltipPayloadItem[] } | null
-                )?.activePayload?.[0]?.payload;
-                if (payload && onSelectMonth) {
-                  onSelectMonth(
-                    selectedMonth === payload.monthKey ? 'ALL' : payload.monthKey
-                  );
-                }
-              }}
+        {chartData.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-500">
+            Nicio lună nu depășește pragul de {perMonthMinKm.toLocaleString('ro-RO')} km/lună.{' '}
+            <button
+              type="button"
+              onClick={() => minKmCtrl.setValue(0)}
+              className="font-semibold text-emerald-700 hover:underline"
             >
-              <defs>
-                <linearGradient id="golAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#0284c7" stopOpacity={0.22} />
-                  <stop offset="95%" stopColor="#0284c7" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-              <XAxis
-                dataKey="shortLabel"
-                tick={{ fontSize: 11, fill: '#475569' }}
-                tickLine={false}
-                axisLine={{ stroke: '#cbd5e1' }}
-              />
-              <YAxis
-                tick={{ fontSize: 11, fill: '#475569' }}
-                tickLine={false}
-                axisLine={false}
-                domain={[
-                  (dataMin: number) => Math.max(0, Math.floor(Math.min(dataMin, activeTarget) - 2)),
-                  (dataMax: number) => Math.ceil(Math.max(dataMax, activeTarget) + 2),
-                ]}
-                tickFormatter={(v: number) => `${v} L`}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend
-                wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
-                iconType="line"
-              />
-              <ReferenceLine
-                y={activeTarget}
-                stroke="#059669"
-                strokeDasharray="6 4"
-                strokeWidth={2}
-                ifOverflow="extendDomain"
-                label={{
-                  value: `Obiectiv ${fmtRo(activeTarget, 1)}`,
-                  position: 'insideTopRight',
-                  fill: '#059669',
-                  fontSize: 11,
-                  fontWeight: 700,
+              Arată toate lunile
+            </button>
+          </div>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={chartData}
+                margin={{ top: 10, right: 16, left: -12, bottom: 2 }}
+                onClick={(state) => {
+                  const payload = (
+                    state as { activePayload?: TooltipPayloadItem[] } | null
+                  )?.activePayload?.[0]?.payload;
+                  if (payload && onSelectMonth) {
+                    onSelectMonth(payload.monthKey);
+                  }
                 }}
-              />
-              <Area
-                type="monotone"
-                dataKey="avgGol"
-                name="Consum Gol Mediu (L/100)"
-                stroke="#0284c7"
-                strokeWidth={2.5}
-                fill="url(#golAreaGrad)"
-                dot={{ r: 3.5, fill: '#0284c7', strokeWidth: 1.5, stroke: '#ffffff' }}
-                activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
-                connectNulls
-              />
-              <Line
-                type="monotone"
-                dataKey="avgPlin"
-                name="Consum Plin Mediu (L/100)"
-                stroke="#334155"
-                strokeWidth={2}
-                dot={{ r: 3, fill: '#334155' }}
-                activeDot={{ r: 5 }}
-                connectNulls
-              />
-              <Line
-                type="monotone"
-                dataKey="targetLine"
-                name="Obiectiv Stabilit (L/100)"
-                stroke="#059669"
-                strokeWidth={1.5}
-                strokeDasharray="5 5"
-                dot={false}
-                activeDot={false}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
+              >
+                <defs>
+                  <linearGradient id="golAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0284c7" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#0284c7" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="shortLabel"
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tickLine={false}
+                  axisLine={false}
+                  domain={[
+                    (dataMin: number) => Math.max(0, Math.floor(Math.min(dataMin, activeTarget) - 2)),
+                    (dataMax: number) => Math.ceil(Math.max(dataMax, activeTarget) + 2),
+                  ]}
+                  tickFormatter={(v: number) => `${v} L`}
+                />
+                <Tooltip content={<CustomTooltip />} />
+                <Legend
+                  wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
+                  iconType="line"
+                />
+                <ReferenceLine
+                  y={activeTarget}
+                  stroke="#059669"
+                  strokeDasharray="6 4"
+                  strokeWidth={2}
+                  ifOverflow="extendDomain"
+                  label={{
+                    value: `Obiectiv ${fmtRo(activeTarget, 1)}`,
+                    position: 'insideTopRight',
+                    fill: '#059669',
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="avgGol"
+                  name="Consum Gol Mediu (L/100)"
+                  stroke="#0284c7"
+                  strokeWidth={2.5}
+                  fill="url(#golAreaGrad)"
+                  dot={{ r: 3.5, fill: '#0284c7', strokeWidth: 1.5, stroke: '#ffffff' }}
+                  activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
+                  connectNulls
+                />
+                <Line
+                  type="monotone"
+                  dataKey="avgPlin"
+                  name="Consum Plin Mediu (L/100)"
+                  stroke="#334155"
+                  strokeWidth={2}
+                  dot={{ r: 3, fill: '#334155' }}
+                  activeDot={{ r: 5 }}
+                  connectNulls
+                />
+                <Line
+                  type="monotone"
+                  dataKey="targetLine"
+                  name="Obiectiv Stabilit (L/100)"
+                  stroke="#059669"
+                  strokeWidth={1.5}
+                  strokeDasharray="5 5"
+                  dot={false}
+                  activeDot={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
     </section>
   );

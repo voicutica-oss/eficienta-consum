@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, Download, Eye, EyeOff, FileText, Upload } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, Upload } from 'lucide-react';
+import { MonthMultiSelect } from './MonthMultiSelect';
 import {
   AnalizaDeptRow,
   AppStorageState,
@@ -13,17 +14,21 @@ import {
 } from '../types/fleet';
 import {
   computeMonthlyConsumptionTrend,
+  filterGitsRecordsByMonths,
   fmtRo,
   norm,
   normalizeDeptName,
   plate,
   resolveGitsTripDept,
+  toggleMonthSelection,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { AnalizaPivotTable } from './AnalizaPivotTable';
 import { MonthlyTrendChart } from './MonthlyTrendChart';
+import { useChartMinKm } from '../hooks/useChartMinKm';
+import { ChartMinKmControl } from './ChartMinKmControl';
 
 interface AnalizaSummaryViewProps {
   rows: AnalizaDeptRow[];
@@ -37,8 +42,11 @@ interface AnalizaSummaryViewProps {
   excludedDrivers?: ExcludedDriverMap;
   monthlyTrend: MonthlyTrendPoint[];
   availableMonths: { key: string; label: string }[];
-  selectedMonth: string;
-  onChangeMonth: (monthKey: string) => void;
+  selectedMonths: string[];
+  onChangeMonths: (months: string[]) => void;
+  include2025?: boolean;
+  onToggleInclude2025?: (next: boolean) => void;
+  activeMonthCount?: number;
   minKmScor: number;
   onChangeMinKmScor: (val: number) => void;
   comunitateMinDays: number;
@@ -98,8 +106,11 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   excludedDrivers,
   monthlyTrend,
   availableMonths,
-  selectedMonth,
-  onChangeMonth,
+  selectedMonths,
+  onChangeMonths,
+  include2025 = false,
+  onToggleInclude2025,
+  activeMonthCount,
   minKmScor,
   onChangeMinKmScor,
   comunitateMinDays,
@@ -203,13 +214,26 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     });
   }, [volvoRows, deptFilter, pairTripDepts, driverTripDepts]);
 
+  const effectiveMonthsCount = activeMonthCount ?? Math.max(1, monthlyTrend.length);
+  const chartConsMinKm = useChartMinKm(effectiveMonthsCount);
+  const chartKmMinKm = useChartMinKm(effectiveMonthsCount);
+
   const filteredMonthlyTrend = useMemo(() => {
     if (deptFilter === 'ALL' || !fullState) return monthlyTrend;
-    const deptGits = fullState.gits.filter(
+    const explicit2025Selected =
+      !selectedMonths.includes('ALL') &&
+      selectedMonths.some((m) => m.startsWith('2025-'));
+    const baseTrendGits = filterGitsRecordsByMonths(
+      fullState.gits,
+      ['ALL'],
+      Boolean(include2025 || explicit2025Selected),
+      true
+    );
+    const deptGits = baseTrendGits.filter(
       (g) => resolveGitsTripDept(g, fullState, comunitateMinDays) === deptFilter
     );
     return computeMonthlyConsumptionTrend(deptGits);
-  }, [deptFilter, fullState, monthlyTrend, comunitateMinDays]);
+  }, [deptFilter, fullState, monthlyTrend, comunitateMinDays, selectedMonths, include2025]);
 
   const hasAnyData = useMemo(
     () => volvoRows.length > 0 || rows.some((r) => r.kmGits > 0 || r.condusVolvoKm > 0),
@@ -262,20 +286,36 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     };
   }, [filteredRows]);
 
+  const chartConsRows = useMemo(
+    () =>
+      filteredRows.filter(
+        (r) => Math.max(r.condusVolvoKm, r.kmGits) >= chartConsMinKm.value
+      ),
+    [filteredRows, chartConsMinKm.value]
+  );
+
+  const chartKmRows = useMemo(
+    () =>
+      filteredRows.filter(
+        (r) => Math.max(r.condusVolvoKm, r.kmGits) >= chartKmMinKm.value
+      ),
+    [filteredRows, chartKmMinKm.value]
+  );
+
   const maxCons = useMemo(
     () =>
       Math.max(
-        ...filteredRows.map((r) =>
+        ...chartConsRows.map((r) =>
           Math.max(r.condusPlinGits, r.condusGolGits, r.consumPlinVolvo, r.consumGolVolvo)
         ),
         1
       ),
-    [filteredRows]
+    [chartConsRows]
   );
 
   const maxKm = useMemo(
-    () => Math.max(...filteredRows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)), 1),
-    [filteredRows]
+    () => Math.max(...chartKmRows.map((r) => Math.max(r.condusVolvoKm, r.kmGits)), 1),
+    [chartKmRows]
   );
 
   const topScoredDrivers = useMemo(
@@ -286,11 +326,11 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
           if (!k) return false;
           if (liquidatedDrivers[k] || excludedDrivers?.[k]) return false;
           if (dept && !dept[k]) return false;
-          return x.c.sc != null && (x.r.d ?? 0) >= minKmScor;
+          return x.c.sc != null && (x.r.d ?? 0) >= chartKmMinKm.value;
         })
         .sort((a, b) => (b.c.sc ?? 0) - (a.c.sc ?? 0))
         .slice(0, 6),
-    [filteredVolvoRows, liquidatedDrivers, excludedDrivers, dept, minKmScor]
+    [filteredVolvoRows, liquidatedDrivers, excludedDrivers, dept, chartKmMinKm.value]
   );
 
   const maxScore = useMemo(
@@ -328,22 +368,15 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
             ))}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-            <Calendar className="h-3.5 w-3.5 text-slate-600" />
-            <select
-              value={selectedMonth}
-              onChange={(e) => onChangeMonth(e.target.value)}
-              aria-label="Selectează luna pentru analiză"
-              className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-            >
-              <option value="ALL">Toate lunile</option>
-              {availableMonths.map((m) => (
-                <option key={m.key} value={m.key}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {availableMonths.length > 0 && (
+            <MonthMultiSelect
+              availableMonths={availableMonths}
+              selectedMonths={selectedMonths}
+              onChangeMonths={onChangeMonths}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
+            />
+          )}
 
           <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
             <span className="text-slate-600 font-medium whitespace-nowrap">
@@ -419,8 +452,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
           {!hideCharts && filteredMonthlyTrend.length > 0 && (
             <MonthlyTrendChart
               data={filteredMonthlyTrend}
-              selectedMonth={selectedMonth}
-              onSelectMonth={onChangeMonth}
+              selectedMonths={selectedMonths}
+              activeMonthCount={activeMonthCount}
+              onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
             />
           )}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
@@ -663,8 +697,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
             <div ref={chartsRef} data-analiza-charts="true" className="space-y-4">
               <MonthlyTrendChart
                 data={filteredMonthlyTrend}
-                selectedMonth={selectedMonth}
-                onSelectMonth={onChangeMonth}
+                selectedMonths={selectedMonths}
+                activeMonthCount={activeMonthCount}
+                onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
               />
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -674,7 +709,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   data-pdf-block="true"
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden"
                 >
-                  <div className="border-b border-slate-200 px-4 py-2.5 flex items-start justify-between gap-2">
+                  <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
                         Consum Departamente (Plin / Gol)
@@ -683,67 +718,85 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                         Închis = Plin GITS · Albastru = Gol GITS (L/100 km)
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      data-pdf-hide="true"
-                      onClick={async () => {
-                        if (!chartDeptConsRef.current || exportingKey) return;
-                        setExportingKey('cons');
-                        try {
-                          await exportSingleElementToPdf({
-                            element: chartDeptConsRef.current,
-                            title: 'Consum Departamente (Plin / Gol)',
-                            filename: `ANALIZA_Consum_Departamente_${new Date().toISOString().slice(0, 10)}.pdf`,
-                          });
-                        } finally {
-                          setExportingKey(null);
-                        }
-                      }}
-                      disabled={exportingKey !== null}
-                      title="Exportă graficul ca PDF"
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
-                    >
-                      <FileText className="h-3 w-3 text-red-700" />
-                      <span>{exportingKey === 'cons' ? '...' : 'PDF'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div data-pdf-hide="true">
+                        <ChartMinKmControl
+                          value={chartConsMinKm.value}
+                          autoValue={chartConsMinKm.autoValue}
+                          monthCount={chartConsMinKm.monthCount}
+                          isCustom={chartConsMinKm.isCustom}
+                          onChange={chartConsMinKm.setValue}
+                          onReset={chartConsMinKm.reset}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        data-pdf-hide="true"
+                        onClick={async () => {
+                          if (!chartDeptConsRef.current || exportingKey) return;
+                          setExportingKey('cons');
+                          try {
+                            await exportSingleElementToPdf({
+                              element: chartDeptConsRef.current,
+                              title: 'Consum Departamente (Plin / Gol)',
+                              filename: `ANALIZA_Consum_Departamente_${new Date().toISOString().slice(0, 10)}.pdf`,
+                            });
+                          } finally {
+                            setExportingKey(null);
+                          }
+                        }}
+                        disabled={exportingKey !== null}
+                        title="Exportă graficul ca PDF"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                      >
+                        <FileText className="h-3 w-3 text-red-700" />
+                        <span>{exportingKey === 'cons' ? '...' : 'PDF'}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="p-3.5 space-y-2.5">
-                    {filteredRows.map((r) => (
-                      <div key={r.departament} className="space-y-1 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-900">
-                            {r.departament}{' '}
-                            <span className="font-mono-num text-[11px] font-normal text-slate-500">
-                              ({r.truckCount} cam · {r.driverCount} șof)
-                            </span>
-                          </span>
-                          <span className="font-mono-num text-[11px] text-slate-700">
-                            <span className="font-semibold text-slate-900">
-                              {fmtRo(r.condusPlinGits, 1)}
-                            </span>{' '}
-                            / {fmtRo(r.condusGolGits, 1)} · {fmtRo(r.tonajMediu, 1)} t
-                          </span>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full bg-slate-800"
-                              style={{
-                                width: `${Math.min(100, (r.condusPlinGits / maxCons) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                          <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full bg-sky-500"
-                              style={{
-                                width: `${Math.min(100, (r.condusGolGits / maxCons) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
+                    {chartConsRows.length === 0 ? (
+                      <div className="py-5 text-center text-xs text-slate-400">
+                        Niciun departament cu &ge; {chartConsMinKm.value.toLocaleString('ro-RO')} km în perioada selectată.
                       </div>
-                    ))}
+                    ) : (
+                      chartConsRows.map((r) => (
+                        <div key={r.departament} className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-slate-900">
+                              {r.departament}{' '}
+                              <span className="font-mono-num text-[11px] font-normal text-slate-500">
+                                ({r.truckCount} cam · {r.driverCount} șof)
+                              </span>
+                            </span>
+                            <span className="font-mono-num text-[11px] text-slate-700">
+                              <span className="font-semibold text-slate-900">
+                                {fmtRo(r.condusPlinGits, 1)}
+                              </span>{' '}
+                              / {fmtRo(r.condusGolGits, 1)} · {fmtRo(r.tonajMediu, 1)} t
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
+                              <div
+                                className="h-full bg-slate-800"
+                                style={{
+                                  width: `${Math.min(100, (r.condusPlinGits / maxCons) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                            <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                              <div
+                                className="h-full bg-sky-500"
+                                style={{
+                                  width: `${Math.min(100, (r.condusGolGits / maxCons) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </section>
 
@@ -762,20 +815,17 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                         KM pe departamente și top șoferi activi
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <label className="inline-flex items-center gap-1 text-xs text-slate-600">
-                        <span>&ge;</span>
-                        <input
-                          type="number"
-                          step="50"
-                          min="0"
-                          max="50000"
-                          value={minKmScor}
-                          onChange={(e) => onChangeMinKmScor(Math.max(0, Number(e.target.value) || 0))}
-                          className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div data-pdf-hide="true">
+                        <ChartMinKmControl
+                          value={chartKmMinKm.value}
+                          autoValue={chartKmMinKm.autoValue}
+                          monthCount={chartKmMinKm.monthCount}
+                          isCustom={chartKmMinKm.isCustom}
+                          onChange={chartKmMinKm.setValue}
+                          onReset={chartKmMinKm.reset}
                         />
-                        <span>km</span>
-                      </label>
+                      </div>
                       <button
                         type="button"
                         data-pdf-hide="true"
@@ -803,35 +853,41 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   </div>
                   <div className="p-3.5 space-y-3">
                     <div className="space-y-2 pb-2.5 border-b border-slate-100">
-                      {filteredRows.map((r) => {
-                        const kmVal = r.condusVolvoKm > 0 ? r.condusVolvoKm : r.kmGits;
-                        return (
-                          <div key={r.departament} className="grid grid-cols-12 items-center gap-2 text-xs">
-                            <div className="col-span-3 font-semibold text-slate-800 truncate">
-                              {r.departament}
-                            </div>
-                            <div className="col-span-6">
-                              <div className="h-2.5 w-full rounded-xs bg-slate-100 overflow-hidden">
-                                <div
-                                  className="h-full bg-slate-600"
-                                  style={{
-                                    width: `${Math.max(4, (kmVal / maxKm) * 100)}%`,
-                                  }}
-                                />
+                      {chartKmRows.length === 0 ? (
+                        <div className="py-3 text-center text-xs text-slate-400">
+                          Niciun departament cu &ge; {chartKmMinKm.value.toLocaleString('ro-RO')} km în perioada selectată.
+                        </div>
+                      ) : (
+                        chartKmRows.map((r) => {
+                          const kmVal = r.condusVolvoKm > 0 ? r.condusVolvoKm : r.kmGits;
+                          return (
+                            <div key={r.departament} className="grid grid-cols-12 items-center gap-2 text-xs">
+                              <div className="col-span-3 font-semibold text-slate-800 truncate">
+                                {r.departament}
+                              </div>
+                              <div className="col-span-6">
+                                <div className="h-2.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                  <div
+                                    className="h-full bg-slate-600"
+                                    style={{
+                                      width: `${Math.max(4, (kmVal / maxKm) * 100)}%`,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="col-span-3 text-right font-mono-num text-[11px] text-slate-700 whitespace-nowrap">
+                                {kmVal.toLocaleString('ro-RO')} km
                               </div>
                             </div>
-                            <div className="col-span-3 text-right font-mono-num text-[11px] text-slate-700 whitespace-nowrap">
-                              {kmVal.toLocaleString('ro-RO')} km
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })
+                      )}
                     </div>
 
                     {topScoredDrivers.length > 0 && (
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                          Top Scor General
+                          Top Scor General (&ge; {chartKmMinKm.value.toLocaleString('ro-RO')} km)
                         </div>
                         {topScoredDrivers.map((d) => (
                           <div

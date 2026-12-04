@@ -14,6 +14,7 @@ import {
   DEFAULT_DEPARTMENTS,
   norm,
   normalizeDeptName,
+  parseGitsDateYmd,
   swap,
 } from '../utils/fleetEngine';
 import { exportSoferiToExcel, exportSoferiToPdf } from '../utils/exporters';
@@ -33,7 +34,7 @@ interface SoferiViewProps {
   onAddDepartment: (name: string) => void;
   onDeleteDepartment: (name: string) => void;
   onGoToImport: () => void;
-  onUpdateDriverDept: (driverKey: string, department: string) => void;
+  onUpdateDriverDept: (driverKey: string, department: string, effectiveDate?: string) => void;
   onToggleDriverLiquidated: (driverKey: string, liquidated: boolean) => void;
   onToggleDriverExcluded: (driverKey: string, excluded: boolean) => void;
   onBatchExcludeLiquidatedDrivers: (excluded: boolean) => void;
@@ -87,6 +88,12 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   const [viewMode, setViewMode] = useState<'active' | 'history'>('active');
   const [deptFilter, setDeptFilter] = useState<string>('EXTERN');
   const [editingDriverKey, setEditingDriverKey] = useState<string | null>(null);
+  const [pendingDeptChange, setPendingDeptChange] = useState<{
+    driverKey: string;
+    oldDept: string;
+    newDept: string;
+    effectiveDate: string;
+  } | null>(null);
 
   const defaultDeptSet = useMemo(() => new Set<string>(DEFAULT_DEPARTMENTS), []);
   const customDepartments = useMemo(
@@ -119,21 +126,22 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   }, [dept, liquidatedDrivers, excludedDrivers]);
 
   const driverLastTripMap = useMemo(() => {
-    const map = new Map<string, { lastDate: string; tripCount: number }>();
+    const map = new Map<string, { lastDate: string; lastDateYmd?: string; tripCount: number }>();
     if (!gits) return map;
     for (const g of gits) {
       const dr1 = norm(g.b);
       const dr2 = norm(g.c);
       const dateStr = g.ds || g.dp || '';
       if (!dateStr) continue;
+      const ymd = parseGitsDateYmd(dateStr) || undefined;
 
       const record = (dKey: string) => {
         if (!dKey) return;
         const cur = map.get(dKey);
         if (!cur || dateStr > cur.lastDate) {
-          map.set(dKey, { lastDate: dateStr, tripCount: (cur?.tripCount || 0) + 1 });
+          map.set(dKey, { lastDate: dateStr, lastDateYmd: ymd, tripCount: (cur?.tripCount || 0) + 1 });
         } else {
-          map.set(dKey, { lastDate: cur.lastDate, tripCount: cur.tripCount + 1 });
+          map.set(dKey, { lastDate: cur.lastDate, lastDateYmd: cur.lastDateYmd, tripCount: cur.tripCount + 1 });
         }
       };
       if (dr1) record(dr1);
@@ -581,7 +589,18 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                       >
                         <select
                           value={dVal}
-                          onChange={(e) => onUpdateDriverDept(dKey, e.target.value)}
+                          onChange={(e) => {
+                            const newDept = e.target.value;
+                            if (!newDept || newDept === dVal) return;
+                            const lastTrip = driverLastTripMap.get(dKey);
+                            const defaultDate = lastTrip?.lastDateYmd || new Date().toISOString().slice(0, 10);
+                            setPendingDeptChange({
+                              driverKey: dKey,
+                              oldDept: dVal,
+                              newDept,
+                              effectiveDate: defaultDate,
+                            });
+                          }}
                           className="w-full bg-transparent px-2 py-1.5 font-medium focus:outline-2 focus:outline-slate-600"
                         >
                           <option value="">— Alege —</option>
@@ -694,6 +713,60 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
           </table>
         </DualScrollContainer>
       </div>
+
+      {pendingDeptChange && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <h3 className="font-display text-base font-bold text-slate-900">
+              Schimbare Departament Șofer
+            </h3>
+            <p className="text-xs text-slate-600">
+              Șofer: <strong className="text-slate-900">{pendingDeptChange.driverKey}</strong>
+              <br />
+              Trecere de la <span className="font-semibold text-slate-700">{pendingDeptChange.oldDept || 'Fără'}</span> la <span className="font-semibold text-emerald-700">{pendingDeptChange.newDept}</span>.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Data schimbării departamentului (YYYY-MM-DD):
+              </label>
+              <input
+                type="date"
+                value={pendingDeptChange.effectiveDate}
+                onChange={(e) =>
+                  setPendingDeptChange({ ...pendingDeptChange, effectiveDate: e.target.value })
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Această dată va fi utilizată în istoric pentru calculul corect al curselor și rapoartelor.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeptChange(null)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Anulează
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateDriverDept(
+                    pendingDeptChange.driverKey,
+                    pendingDeptChange.newDept,
+                    pendingDeptChange.effectiveDate
+                  );
+                  setPendingDeptChange(null);
+                }}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Salvează Schimbarea
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

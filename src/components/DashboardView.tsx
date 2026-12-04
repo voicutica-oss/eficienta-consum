@@ -14,6 +14,7 @@ import {
   Truck,
   Upload,
 } from 'lucide-react';
+import { MonthMultiSelect } from './MonthMultiSelect';
 import {
   AnalizaDeptRow,
   AnalysisSettings,
@@ -32,6 +33,7 @@ import {
   computeExcessLiters,
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
+  filterGitsRecordsByMonths,
   fmtRo,
   getAllDepartments,
   getDiffFromNorm,
@@ -40,6 +42,7 @@ import {
   normalizeDeptName,
   plate,
   resolveGitsTripDept,
+  toggleMonthSelection,
 } from '../utils/fleetEngine';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
@@ -68,8 +71,11 @@ interface DashboardViewProps {
   liquidatedDrivers: LiquidatedDriverMap;
   monthlyTrend: MonthlyTrendPoint[];
   availableMonths: { key: string; label: string }[];
-  selectedMonth: string;
-  onChangeMonth: (monthKey: string) => void;
+  selectedMonths: string[];
+  onChangeMonths: (months: string[]) => void;
+  include2025?: boolean;
+  onToggleInclude2025?: (next: boolean) => void;
+  activeMonthCount?: number;
   settings: AnalysisSettings;
   onUpdateSettings: (next: AnalysisSettings) => void;
   hideCharts: boolean;
@@ -117,8 +123,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   liquidatedDrivers,
   monthlyTrend,
   availableMonths,
-  selectedMonth,
-  onChangeMonth,
+  selectedMonths,
+  onChangeMonths,
+  include2025 = false,
+  onToggleInclude2025,
+  activeMonthCount,
   settings,
   onUpdateSettings,
   hideCharts,
@@ -232,11 +241,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const deptMonthlyTrend = useMemo(() => {
     if (globalDeptFilter === 'ALL') return monthlyTrend;
-    const matchingYearGits = fullState.gits.filter(
+    const explicit2025Selected =
+      !selectedMonths.includes('ALL') &&
+      selectedMonths.some((m) => m.startsWith('2025-'));
+    const baseTrendGits = filterGitsRecordsByMonths(
+      fullState.gits,
+      ['ALL'],
+      Boolean(include2025 || explicit2025Selected),
+      true
+    );
+    const matchingYearGits = baseTrendGits.filter(
       (g) => resolveGitsTripDept(g, fullState, settings.comunitateMinDays) === globalDeptFilter
     );
     return computeMonthlyConsumptionTrend(matchingYearGits);
-  }, [globalDeptFilter, monthlyTrend, fullState, settings.comunitateMinDays]);
+  }, [globalDeptFilter, monthlyTrend, fullState, settings.comunitateMinDays, selectedMonths, include2025]);
 
   // Exclude liquidated drivers from active list display, while keeping ALL historical data in totals & analizaRows
   const activeComputedVolvo = useMemo(
@@ -512,10 +530,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     settings.minKmAnaliza2 === DEFAULT_SETTINGS.minKmAnaliza2 &&
     settings.comunitateMinDays === DEFAULT_SETTINGS.comunitateMinDays;
 
-  const monthLabel =
-    selectedMonth === 'ALL'
-      ? 'Toate lunile'
-      : availableMonths.find((m) => m.key === selectedMonth)?.label || selectedMonth;
+  const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
+  const monthLabel = isAllMonths
+    ? include2025
+      ? 'Tot anul (+ 2025)'
+      : 'Tot anul (fără 2025)'
+    : selectedMonths.length === 1
+      ? availableMonths.find((m) => m.key === selectedMonths[0])?.label || selectedMonths[0]
+      : `${selectedMonths.length} luni selectate`;
 
   const handleExportDashboardPdf = async () => {
     if (!captureContainerRef.current || exportingPdf) return;
@@ -588,22 +610,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {availableMonths.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <Calendar className="h-3.5 w-3.5 text-emerald-700" />
-              <select
-                value={selectedMonth}
-                onChange={(e) => onChangeMonth(e.target.value)}
-                aria-label="Selectează luna"
-                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-              >
-                <option value="ALL">Toate lunile</option>
-                {availableMonths.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <MonthMultiSelect
+              availableMonths={availableMonths}
+              selectedMonths={selectedMonths}
+              onChangeMonths={onChangeMonths}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
+            />
           )}
 
           <button
@@ -801,13 +814,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <MonthlyTargetChart
                   data={deptMonthlyTrend}
                   defaultTargetGol={defaultTargetGol}
-                  selectedMonth={selectedMonth}
-                  onSelectMonth={onChangeMonth}
+                  selectedMonths={selectedMonths}
+                  activeMonthCount={activeMonthCount}
+                  onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
                 />
                 <MonthlyTrendChart
                   data={deptMonthlyTrend}
-                  selectedMonth={selectedMonth}
-                  onSelectMonth={onChangeMonth}
+                  selectedMonths={selectedMonths}
+                  activeMonthCount={activeMonthCount}
+                  onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
                 />
               </div>
             )}
@@ -829,6 +844,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               comunitateMinDays={settings.comunitateMinDays}
               departments={allDeptOptions}
               externalDeptFilter={globalDeptFilter}
+              include2025={include2025}
+              onToggleInclude2025={onToggleInclude2025}
             />
           </div>
         ) : (
@@ -1012,13 +1029,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <MonthlyTargetChart
                 data={deptMonthlyTrend}
                 defaultTargetGol={defaultTargetGol}
-                selectedMonth={selectedMonth}
-                onSelectMonth={onChangeMonth}
+                selectedMonths={selectedMonths}
+                activeMonthCount={activeMonthCount}
+                onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
               />
               <MonthlyTrendChart
                 data={deptMonthlyTrend}
-                selectedMonth={selectedMonth}
-                onSelectMonth={onChangeMonth}
+                selectedMonths={selectedMonths}
+                activeMonthCount={activeMonthCount}
+                onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
               />
             </div>
           )}
@@ -1029,6 +1048,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             comunitateMinDays={settings.comunitateMinDays}
             departments={allDeptOptions}
             externalDeptFilter={globalDeptFilter}
+            include2025={include2025}
+            onToggleInclude2025={onToggleInclude2025}
           />
 
           {/* Annual Top 3 Drivers Podium (Gold, Silver, Bronze) */}

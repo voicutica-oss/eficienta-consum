@@ -14,6 +14,9 @@ import {
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
+import { parseTripMonthKey } from '../utils/fleetEngine';
+import { useChartMinKm } from '../hooks/useChartMinKm';
+import { ChartMinKmControl } from './ChartMinKmControl';
 
 interface AnnualTopDriversSectionProps {
   state: AppStorageState;
@@ -139,13 +142,19 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
     () => getAvailableGitsYears(state.gits),
     [state.gits]
   );
+  const non2025Years = useMemo(
+    () => availableYears.filter((y) => y !== 2025),
+    [availableYears]
+  );
   const currentCalendarYear = new Date().getFullYear();
 
-  const [selectedYear, setSelectedYear] = useState<number>(() =>
-    availableYears.includes(currentCalendarYear)
-      ? currentCalendarYear
-      : availableYears[0] || currentCalendarYear
-  );
+  const preferredYear = useMemo(() => {
+    if (non2025Years.includes(currentCalendarYear)) return currentCalendarYear;
+    if (non2025Years.length > 0) return non2025Years[0];
+    return availableYears[0] || currentCalendarYear;
+  }, [non2025Years, availableYears, currentCalendarYear]);
+
+  const [selectedYear, setSelectedYear] = useState<number>(preferredYear);
   const [deptFilter, setDeptFilter] = useState<string>(externalDeptFilter || 'EXTERN');
   const [showCriteria, setShowCriteria] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -160,13 +169,21 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   useEffect(() => {
     if (availableYears.length === 0) return;
     if (!availableYears.includes(selectedYear)) {
-      setSelectedYear(
-        availableYears.includes(currentCalendarYear)
-          ? currentCalendarYear
-          : availableYears[0]
-      );
+      setSelectedYear(preferredYear);
     }
-  }, [availableYears, selectedYear, currentCalendarYear]);
+  }, [availableYears, selectedYear, preferredYear]);
+
+  const yearMonthsCount = useMemo(() => {
+    const prefix = `${selectedYear}-`;
+    const set = new Set<string>();
+    for (const g of state.gits) {
+      const mk = parseTripMonthKey(g.dp, g.ds);
+      if (mk && mk.startsWith(prefix)) set.add(mk);
+    }
+    return Math.max(1, set.size);
+  }, [state.gits, selectedYear]);
+
+  const minKmCtrl = useChartMinKm(yearMonthsCount);
 
   const result = useMemo(
     () =>
@@ -176,8 +193,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
         minKmScor: settings.minKmScor,
         comunitateMinDays: settings.comunitateMinDays,
         overLimitThreshold: settings.overLimitThreshold,
+        minKmOverride: minKmCtrl.value,
       }),
-    [state, selectedYear, deptFilter, settings]
+    [state, selectedYear, deptFilter, settings, minKmCtrl.value]
   );
 
   if (availableYears.length === 0) {
@@ -249,6 +267,17 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                 </button>
               );
             })}
+          </div>
+
+          <div data-pdf-hide="true">
+            <ChartMinKmControl
+              value={minKmCtrl.value}
+              autoValue={minKmCtrl.autoValue}
+              monthCount={minKmCtrl.monthCount}
+              isCustom={minKmCtrl.isCustom}
+              onChange={minKmCtrl.setValue}
+              onReset={minKmCtrl.reset}
+            />
           </div>
 
           <select

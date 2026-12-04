@@ -111,7 +111,9 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
         plateDeptWeights.set(pl, w);
       }
       const km = r.r.d != null && r.r.d > 0 ? r.r.d : 1;
-      const d = (r.c.dep || 'EXTERN').trim().toUpperCase();
+      const truckAssigned = (fleet[pl]?.d || '').trim().toUpperCase();
+      const rowDept = (r.c.dep || '').trim().toUpperCase();
+      const d = truckAssigned || rowDept || 'EXTERN';
       w[d] = (w[d] || 0) + km;
     }
 
