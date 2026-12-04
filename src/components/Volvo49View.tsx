@@ -110,44 +110,50 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   );
 
   const volvoTruckStats = useMemo(() => {
-    const gitsForResolution = periodGits ?? allGits;
-    const stateForResolve: AppStorageState = {
-      gits: gitsForResolution,
-      volvo: [],
-      fleet,
-      dept,
-      deptHistory,
-    };
+    const buildWeights = (gitsList: GitsRecord[]) => {
+      const stateForResolve: AppStorageState = {
+        gits: gitsList,
+        volvo: [],
+        fleet,
+        dept,
+        deptHistory,
+      };
+      const pairDeptWeights = new Map<string, Record<string, number>>();
+      const plateGitsDeptWeights = new Map<string, Record<string, number>>();
 
-    const pairDeptWeights = new Map<string, Record<string, number>>();
-    const plateGitsDeptWeights = new Map<string, Record<string, number>>();
+      const addWeight = (
+        map: Map<string, Record<string, number>>,
+        key: string,
+        d: string,
+        w: number
+      ) => {
+        if (!key) return;
+        let rec = map.get(key);
+        if (!rec) {
+          rec = {};
+          map.set(key, rec);
+        }
+        rec[d] = (rec[d] || 0) + w;
+      };
 
-    const addWeight = (
-      map: Map<string, Record<string, number>>,
-      key: string,
-      d: string,
-      w: number
-    ) => {
-      if (!key) return;
-      let rec = map.get(key);
-      if (!rec) {
-        rec = {};
-        map.set(key, rec);
+      for (const g of gitsList) {
+        const pl = plate(g.a);
+        if (!pl) continue;
+        const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+        const w = g.km > 0 ? g.km : 1;
+        addWeight(plateGitsDeptWeights, pl, td, w);
+        const drB = norm(g.b);
+        if (drB) addWeight(pairDeptWeights, `${pl}|${drB}`, td, w);
+        const drC = norm(g.c);
+        if (drC) addWeight(pairDeptWeights, `${pl}|${drC}`, td, w);
       }
-      rec[d] = (rec[d] || 0) + w;
+
+      return { pairDeptWeights, plateGitsDeptWeights };
     };
 
-    for (const g of gitsForResolution) {
-      const pl = plate(g.a);
-      if (!pl) continue;
-      const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
-      const w = g.km > 0 ? g.km : 1;
-      addWeight(plateGitsDeptWeights, pl, td, w);
-      const drB = norm(g.b);
-      if (drB) addWeight(pairDeptWeights, `${pl}|${drB}`, td, w);
-      const drC = norm(g.c);
-      if (drC) addWeight(pairDeptWeights, `${pl}|${drC}`, td, w);
-    }
+    const primaryWeights = buildWeights(periodGits ?? allGits);
+    const fallbackWeights =
+      periodGits && periodGits.length < allGits.length ? buildWeights(allGits) : primaryWeights;
 
     const plateDeptWeights = new Map<string, Record<string, number>>();
     for (const r of rows) {
@@ -160,8 +166,13 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       }
       const km = r.r.d != null && r.r.d > 0 ? r.r.d : 1;
       const drKey = norm(swap(r.r.b));
-      const pairW = drKey ? pairDeptWeights.get(`${pl}|${drKey}`) : undefined;
-      const sourceW = pairW || plateGitsDeptWeights.get(pl);
+      const pairW = drKey ? primaryWeights.pairDeptWeights.get(`${pl}|${drKey}`) : undefined;
+      const plateW = primaryWeights.plateGitsDeptWeights.get(pl);
+      const fallbackPairW = drKey
+        ? fallbackWeights.pairDeptWeights.get(`${pl}|${drKey}`)
+        : undefined;
+      const fallbackPlateW = fallbackWeights.plateGitsDeptWeights.get(pl);
+      const sourceW = pairW || plateW || fallbackPairW || fallbackPlateW;
 
       if (sourceW) {
         let totalSourceW = 0;
@@ -214,7 +225,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
     () =>
       computeMonthlyTruckBreakdown(
         {
-          gits: periodGits ?? allGits,
+          gits: allGits,
           volvo: [],
           fleet,
           dept,
@@ -222,7 +233,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
         },
         comunitateMinDays
       ),
-    [periodGits, allGits, fleet, dept, deptHistory, comunitateMinDays]
+    [allGits, fleet, dept, deptHistory, comunitateMinDays]
   );
 
   const activeDeptsForDisplay = useMemo(() => {

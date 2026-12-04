@@ -41,6 +41,7 @@ import {
   norm,
   normalizeDeptName,
   plate,
+  resolveGitsEmptyConsumption,
   resolveGitsTripDept,
   toggleMonthSelection,
 } from '../utils/fleetEngine';
@@ -243,8 +244,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const deptMonthlyTrend = useMemo(() => {
     if (globalDeptFilter === 'ALL') return monthlyTrend;
-    return computeMonthlyConsumptionTrend(deptGits);
-  }, [globalDeptFilter, monthlyTrend, deptGits]);
+    return computeMonthlyConsumptionTrend(deptGits, {
+      fleet,
+      tonnageCoeff: settings.tonnageCoeff,
+      normRules: fullState.normRules,
+    });
+  }, [globalDeptFilter, monthlyTrend, deptGits, fleet, settings.tonnageCoeff, fullState.normRules]);
 
   // Exclude liquidated drivers from active list display, while keeping ALL historical data in totals & analizaRows
   const activeComputedVolvo = useMemo(
@@ -277,9 +282,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         gitsPlinNum += g.full * g.km;
         gitsPlinDen += g.km;
       }
-      if (g.emp != null && g.emp > 0 && g.km > 0) {
-        gitsGolNum += g.emp * g.km;
-        gitsGolDen += g.km;
+      if (g.km > 0) {
+        const resolvedEmp = resolveGitsEmptyConsumption(
+          g,
+          fleet,
+          settings.tonnageCoeff,
+          fullState.normRules
+        );
+        if (resolvedEmp != null && resolvedEmp > 0) {
+          gitsGolNum += resolvedEmp * g.km;
+          gitsGolDen += g.km;
+        }
       }
     }
 
@@ -431,6 +444,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     deptGits,
     fleet,
     settings.overLimitThreshold,
+    settings.tonnageCoeff,
+    fullState.normRules,
   ]);
 
   const defaultTargetGol = useMemo(() => {
@@ -837,6 +852,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <AnnualReportSection
               state={effectivePeriodState}
               comunitateMinDays={settings.comunitateMinDays}
+              tonnageCoeff={settings.tonnageCoeff}
               departments={allDeptOptions}
               externalDeptFilter={globalDeptFilter}
               include2025={include2025}
@@ -1042,6 +1058,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <AnnualReportSection
             state={effectivePeriodState}
             comunitateMinDays={settings.comunitateMinDays}
+            tonnageCoeff={settings.tonnageCoeff}
             departments={allDeptOptions}
             externalDeptFilter={globalDeptFilter}
             include2025={include2025}

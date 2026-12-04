@@ -500,9 +500,22 @@ export default function App() {
           selectedMonths,
           include2025 || explicit2025Selected,
           true
-        )
+        ),
+        {
+          fleet: calcState.fleet,
+          tonnageCoeff: settings.tonnageCoeff,
+          normRules: calcState.normRules,
+        }
       ),
-    [calcState.gits, selectedMonths, include2025, explicit2025Selected]
+    [
+      calcState.gits,
+      selectedMonths,
+      include2025,
+      explicit2025Selected,
+      calcState.fleet,
+      settings.tonnageCoeff,
+      calcState.normRules,
+    ]
   );
   const monthFilteredState = useMemo(
     () => filterStateByMonth(calcState, selectedMonths, include2025),
@@ -511,9 +524,13 @@ export default function App() {
   const driverEvolution = useMemo(
     () =>
       activeTab === 'evolutie_soferi'
-        ? computeDriverMonthlyEvolution(monthFilteredState, settings.comunitateMinDays)
+        ? computeDriverMonthlyEvolution(
+            monthFilteredState,
+            settings.comunitateMinDays,
+            settings.tonnageCoeff
+          )
         : { months: [], drivers: [] },
-    [activeTab, monthFilteredState, settings.comunitateMinDays]
+    [activeTab, monthFilteredState, settings.comunitateMinDays, settings.tonnageCoeff]
   );
 
   const computedVolvo = useMemo(
@@ -525,9 +542,34 @@ export default function App() {
       ),
     [monthFilteredState, settings.tonnageCoeff, settings.minKmScor]
   );
+  const allVolvoRows = useMemo(
+    () =>
+      activeTab === 'volvo'
+        ? computeAllVolvoRows(calcState, settings.tonnageCoeff, settings.minKmScor)
+        : [],
+    [activeTab, calcState, settings.tonnageCoeff, settings.minKmScor]
+  );
+  const volvoPeriodGits = useMemo(
+    () =>
+      activeTab === 'volvo'
+        ? filterGitsRecordsByMonths(calcState.gits, ['ALL'], include2025, true)
+        : [],
+    [activeTab, calcState.gits, include2025]
+  );
   const analizaRows = useMemo(
-    () => computeAnalizaSummary(computedVolvo, monthFilteredState, settings.comunitateMinDays),
-    [computedVolvo, monthFilteredState, settings.comunitateMinDays]
+    () =>
+      computeAnalizaSummary(
+        computedVolvo,
+        monthFilteredState,
+        settings.comunitateMinDays,
+        settings.tonnageCoeff
+      ),
+    [
+      computedVolvo,
+      monthFilteredState,
+      settings.comunitateMinDays,
+      settings.tonnageCoeff,
+    ]
   );
   const unregisteredDrivers = useMemo(
     () => computeUnregisteredDriverSuggestions(activeState),
@@ -1741,6 +1783,7 @@ export default function App() {
                     onChangeComunitateMinDays={(val) =>
                       handleUpdateSettings({ ...settings, comunitateMinDays: val })
                     }
+                    tonnageCoeff={settings.tonnageCoeff}
                     hideCharts={hideCharts}
                     onToggleHideCharts={handleToggleHideCharts}
                     onExportExcel={(filteredRows) =>
@@ -1797,9 +1840,9 @@ export default function App() {
 
                 {activeTab === 'volvo' && (
                   <Volvo49View
-                    rows={computedVolvo}
+                    rows={allVolvoRows}
                     allGits={calcState.gits}
-                    periodGits={monthFilteredState.gits}
+                    periodGits={volvoPeriodGits}
                     fleet={activeState.fleet}
                     dept={activeState.dept}
                     deptHistory={activeState.deptHistory}

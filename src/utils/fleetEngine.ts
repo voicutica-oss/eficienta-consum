@@ -454,6 +454,41 @@ function buildGitsPlateIndex(gits: GitsRecord[]): Map<string, IndexedGitsRecord[
   return map;
 }
 
+export function resolveGitsEmptyConsumption(
+  g: GitsRecord,
+  fleet?: FleetTruckMap,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
+  normRules?: NormRulesConfig,
+  tripDept?: string
+): number | null {
+  if (g.emp != null && Number.isFinite(g.emp) && g.emp > 0) {
+    return g.emp;
+  }
+  if (g.full != null && Number.isFinite(g.full) && g.full > 0 && g.t > 0) {
+    const est = g.full - g.t * tonnageCoeff;
+    if (Number.isFinite(est) && est > 0) {
+      return est;
+    }
+  }
+  const pl = plate(g.a);
+  const fl = pl && fleet ? fleet[pl] : undefined;
+  if (fl) {
+    if (fl.n != null && Number.isFinite(fl.n) && fl.n > 0) {
+      return fl.n;
+    }
+    const autoN = resolveAutoNormForTruck(
+      fl.y,
+      tripDept || fl.d || '',
+      normRules || DEFAULT_NORM_RULES,
+      fl.altConsum
+    );
+    if (autoN != null && Number.isFinite(autoN) && autoN > 0) {
+      return autoN;
+    }
+  }
+  return null;
+}
+
 function compWithIndex(
   r: VolvoRawRow,
   state: AppStorageState,
@@ -485,17 +520,54 @@ function compWithIndex(
   const all = P.concat(R);
   const km = sumKey(all, (g) => g.km) || null;
 
-  const avgField = (key: 'full' | 'emp'): number | null => {
-    const helper = (list: GitsRecord[]) => {
-      const vals = list.map((g) => g[key]).filter((x): x is number => x != null);
-      return vals.length ? vals.reduce((s, x) => s + x, 0) / vals.length : null;
-    };
-    const primary = helper(P);
-    return primary != null ? primary : helper(R);
+  const avgFull = (list: GitsRecord[]): number | null => {
+    let num = 0;
+    let den = 0;
+    let sum = 0;
+    let cnt = 0;
+    for (const g of list) {
+      if (g.full != null && g.full > 0) {
+        if (g.km > 0) {
+          num += g.full * g.km;
+          den += g.km;
+        }
+        sum += g.full;
+        cnt += 1;
+      }
+    }
+    if (den > 0) return num / den;
+    return cnt > 0 ? sum / cnt : null;
   };
 
-  const full = avgField('full');
-  const emp = avgField('emp');
+  const avgEmp = (list: GitsRecord[]): number | null => {
+    let num = 0;
+    let den = 0;
+    let sum = 0;
+    let cnt = 0;
+    for (const g of list) {
+      const val = resolveGitsEmptyConsumption(
+        g,
+        state.fleet,
+        tonnageCoeff,
+        state.normRules
+      );
+      if (val != null && val > 0) {
+        if (g.km > 0) {
+          num += val * g.km;
+          den += g.km;
+        }
+        sum += val;
+        cnt += 1;
+      }
+    }
+    if (den > 0) return num / den;
+    return cnt > 0 ? sum / cnt : null;
+  };
+
+  const primaryFull = avgFull(P);
+  const full = primaryFull != null ? primaryFull : avgFull(R);
+  const primaryEmp = avgEmp(P);
+  const emp = primaryEmp != null ? primaryEmp : avgEmp(R);
   const lit = sumKey(all, (g) => g.l) || null;
 
   const tw = all.filter((g) => g.t > 0);
@@ -504,6 +576,17 @@ function compWithIndex(
 
   const fl = state.fleet[pl] || {};
   const V = fl.n == null ? null : fl.n;
+  const fallbackNormV =
+    V != null && V > 0
+      ? V
+      : fl.y != null
+        ? resolveAutoNormForTruck(
+            fl.y,
+            normalizeDeptName(fl.d) || normalizeDeptName(state.dept[a]) || '',
+            state.normRules || DEFAULT_NORM_RULES,
+            fl.altConsum
+          )
+        : null;
 
   const Rr = r.o ? (r.p ?? 0) / r.o : null;
   const Sx = r.i != null && r.i > 0 && r.j != null && r.j > 0 ? r.i - r.j : null;
@@ -549,10 +632,24 @@ function compWithIndex(
   const normTruckDept = normalizeDeptName(fl.d);
   const normDriverDept = normalizeDeptName(state.dept[a]);
 
+  let W: number | null = null;
+  if (r.l != null && r.l > 0) {
+    const effectiveTons =
+      T != null && T > 0 ? T : ton != null && ton > 0 ? ton : null;
+    if (effectiveTons != null && effectiveTons > 0) {
+      const estW = r.l - effectiveTons * tonnageCoeff;
+      W = estW > 0 ? estW : fallbackNormV != null && fallbackNormV > 0 ? fallbackNormV : null;
+    } else {
+      W = fallbackNormV != null && fallbackNormV > 0 ? fallbackNormV : r.l;
+    }
+  } else if (fallbackNormV != null && fallbackNormV > 0) {
+    W = fallbackNormV;
+  }
+
   return {
     z: normTruckDept,
     at: normDriverDept,
-    W: r.l != null ? r.l - (T || 0) * tonnageCoeff : null,
+    W,
     name: swap(r.b),
     pl,
     km,
@@ -874,27 +971,29 @@ export function filterStateByMonth(
   const monthlyGits = filterGitsRecordsByMonths(state.gits, months, include2025, true);
   if (isAll && monthlyGits.length === state.gits.length) return state;
 
-  const accumulatePairKm = (list: GitsRecord[]): Map<string, number> => {
-    const map = new Map<string, number>();
+  const accumulateKm = (list: GitsRecord[]) => {
+    const pairMap = new Map<string, number>();
+    const plateMap = new Map<string, number>();
     for (const g of list) {
       const pl = plate(g.a);
       if (!pl) continue;
       const km = g.km > 0 ? g.km : 0;
+      plateMap.set(pl, (plateMap.get(pl) || 0) + km);
       const d1 = norm(g.b);
       const d2 = norm(g.c);
       if (d1) {
         const k1 = `${pl}|${d1}`;
-        map.set(k1, (map.get(k1) || 0) + km);
+        pairMap.set(k1, (pairMap.get(k1) || 0) + km);
       }
       if (d2 && d2 !== d1) {
         const k2 = `${pl}|${d2}`;
-        map.set(k2, (map.get(k2) || 0) + km);
+        pairMap.set(k2, (pairMap.get(k2) || 0) + km);
       }
     }
-    return map;
+    return { pairMap, plateMap };
   };
 
-  const monthlyPairKm = accumulatePairKm(monthlyGits);
+  const { pairMap: monthlyPairKm, plateMap: monthlyPlateKm } = accumulateKm(monthlyGits);
   const explicit2025 = !isAll && months.some((m) => m.startsWith('2025-'));
   const baselineGits = filterGitsRecordsByMonths(
     state.gits,
@@ -902,13 +1001,21 @@ export function filterStateByMonth(
     include2025 || explicit2025,
     true
   );
-  const baselinePairKm = accumulatePairKm(baselineGits);
-  const allPairKm = accumulatePairKm(state.gits);
+  const { pairMap: baselinePairKm, plateMap: baselinePlateKm } = accumulateKm(baselineGits);
+  const { pairMap: allPairKm, plateMap: allPlateKm } = accumulateKm(state.gits);
 
-  // Pair Volvo rows with active trips in the selected period
-  const matchedRaw = state.volvo.filter((r) =>
-    monthlyPairKm.has(`${plate(r.c)}|${norm(swap(r.b))}`)
-  );
+  // Pair Volvo rows with active trips in the selected period without dropping trucks that lack GITS pairings on 'ALL'
+  const matchedRaw = state.volvo.filter((r) => {
+    const pl = plate(r.c);
+    const pk = `${pl}|${norm(swap(r.b))}`;
+    if (allPairKm.has(pk)) {
+      return monthlyPairKm.has(pk);
+    }
+    if (allPlateKm.has(pl)) {
+      return monthlyPlateKm.has(pl);
+    }
+    return isAll;
+  });
 
   // Detect whether state.volvo covers a broader multi-month period than monthlyGits
   let sumVolvoKm = 0;
@@ -917,8 +1024,10 @@ export function filterStateByMonth(
   let sumAllKm = 0;
   const seenPairs = new Set<string>();
   for (const r of matchedRaw) {
+    const pl = plate(r.c);
+    const pk = `${pl}|${norm(swap(r.b))}`;
+    if (!allPairKm.has(pk)) continue;
     sumVolvoKm += r.d ?? 0;
-    const pk = `${plate(r.c)}|${norm(swap(r.b))}`;
     if (!seenPairs.has(pk)) {
       seenPairs.add(pk);
       sumMonthlyKm += monthlyPairKm.get(pk) || 0;
@@ -930,6 +1039,7 @@ export function filterStateByMonth(
   const useAllAsRef =
     Math.abs(sumVolvoKm - sumAllKm) < Math.abs(sumVolvoKm - sumBaselineKm);
   const refPairKm = useAllAsRef ? allPairKm : baselinePairKm;
+  const refPlateKm = useAllAsRef ? allPlateKm : baselinePlateKm;
   const sumRefKm = useAllAsRef ? sumAllKm : sumBaselineKm;
 
   const isVolvoBroaderThanSelection =
@@ -938,9 +1048,15 @@ export function filterStateByMonth(
 
   const matchedVolvo = isVolvoBroaderThanSelection
     ? matchedRaw.map((r) => {
-        const pk = `${plate(r.c)}|${norm(swap(r.b))}`;
-        const mKm = monthlyPairKm.get(pk) || 0;
-        const refKm = refPairKm.get(pk) || 0;
+        const pl = plate(r.c);
+        const pk = `${pl}|${norm(swap(r.b))}`;
+        const hasPair = allPairKm.has(pk);
+        const hasPlate = allPlateKm.has(pl);
+        if (!hasPair && !hasPlate) {
+          return r;
+        }
+        const mKm = hasPair ? monthlyPairKm.get(pk) || 0 : monthlyPlateKm.get(pl) || 0;
+        const refKm = hasPair ? refPairKm.get(pk) || 0 : refPlateKm.get(pl) || 0;
         if (mKm <= 0) {
           return { ...r, d: 0 };
         }
@@ -965,8 +1081,14 @@ export function filterStateByMonth(
 }
 
 export function computeMonthlyConsumptionTrend(
-  gits: GitsRecord[]
+  gits: GitsRecord[],
+  options?: {
+    fleet?: FleetTruckMap;
+    tonnageCoeff?: number;
+    normRules?: NormRulesConfig;
+  }
 ): MonthlyTrendPoint[] {
+  const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
   const buckets = new Map<string, GitsRecord[]>();
   for (const g of gits) {
     const mk = parseTripMonthKey(g.dp, g.ds);
@@ -992,12 +1114,22 @@ export function computeMonthlyConsumptionTrend(
         ? validFull.reduce((s, g) => s + (g.full as number) * g.km, 0) / kmFull
         : null;
 
-    const validEmp = list.filter((g) => g.emp != null && g.emp > 0 && g.km > 0);
-    const kmEmp = sumKey(validEmp, (g) => g.km);
-    const avgGol =
-      kmEmp > 0
-        ? validEmp.reduce((s, g) => s + (g.emp as number) * g.km, 0) / kmEmp
-        : null;
+    let empNum = 0;
+    let empDen = 0;
+    for (const g of list) {
+      if (g.km <= 0) continue;
+      const empVal = resolveGitsEmptyConsumption(
+        g,
+        options?.fleet,
+        tonnageCoeff,
+        options?.normRules
+      );
+      if (empVal != null && empVal > 0) {
+        empNum += empVal * g.km;
+        empDen += g.km;
+      }
+    }
+    const avgGol = empDen > 0 ? empNum / empDen : null;
 
     const prev = points[i - 1];
     const deltaPlinPct =
@@ -1031,7 +1163,8 @@ export function computeMonthlyConsumptionTrend(
 
 export function computeDriverMonthlyEvolution(
   state: AppStorageState,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
 ): {
   months: { monthKey: string; label: string; shortLabel: string }[];
   drivers: DriverEvolutionSummary[];
@@ -1101,8 +1234,19 @@ export function computeDriverMonthlyEvolution(
     b.totalKm += km;
     b.totalLitri += g.l || 0;
 
-    if (g.emp != null && g.emp > 0 && km > 0) {
-      b.golNum += g.emp * km;
+    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+    const empVal =
+      km > 0
+        ? resolveGitsEmptyConsumption(
+            g,
+            state.fleet,
+            tonnageCoeff,
+            state.normRules,
+            tripDept
+          )
+        : null;
+    if (empVal != null && empVal > 0 && km > 0) {
+      b.golNum += empVal * km;
       b.golDen += km;
     }
     if (g.full != null && g.full > 0 && km > 0) {
@@ -1119,7 +1263,6 @@ export function computeDriverMonthlyEvolution(
       b.tonDen += km;
     }
 
-    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
     b.deptWeights[tripDept] = (b.deptWeights[tripDept] || 0) + w;
 
     const dw = driverDeptWeights.get(dKey) || {};
@@ -1264,7 +1407,8 @@ export function getAvailableGitsYears(gits: GitsRecord[]): number[] {
 export function computeAnnualReport(
   state: AppStorageState,
   year: number,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
 ): AnnualReportData {
   const prefix = `${year}-`;
   const baseDepts: string[] = [...DEFAULT_DEPARTMENTS];
@@ -1398,14 +1542,24 @@ export function computeAnnualReport(
       mb.plinDenTotal += km;
     }
 
-    if (g.emp != null && g.emp > 0 && km > 0) {
-      totalGolNum += g.emp * km;
+    const empVal =
+      km > 0
+        ? resolveGitsEmptyConsumption(
+            g,
+            state.fleet,
+            tonnageCoeff,
+            state.normRules,
+            d
+          )
+        : null;
+    if (empVal != null && empVal > 0 && km > 0) {
+      totalGolNum += empVal * km;
       totalGolDen += km;
-      da.golNum += g.emp * km;
+      da.golNum += empVal * km;
       da.golDen += km;
-      mb.golNumTotal += g.emp * km;
+      mb.golNumTotal += empVal * km;
       mb.golDenTotal += km;
-      mb.golNumByDept[d] = (mb.golNumByDept[d] || 0) + g.emp * km;
+      mb.golNumByDept[d] = (mb.golNumByDept[d] || 0) + empVal * km;
       mb.golDenByDept[d] = (mb.golDenByDept[d] || 0) + km;
     }
 
@@ -1704,9 +1858,19 @@ export function computeAnnualTop3Drivers(
     }
     mb.km += km;
 
-    const hasEmp = g.emp != null && g.emp > 0 && km > 0;
+    const resolvedEmp =
+      km > 0
+        ? resolveGitsEmptyConsumption(
+            g,
+            state.fleet,
+            tonnageCoeff,
+            state.normRules,
+            tripDept
+          )
+        : null;
+    const hasEmp = resolvedEmp != null && resolvedEmp > 0 && km > 0;
     if (hasEmp) {
-      const empVal = g.emp as number;
+      const empVal = resolvedEmp as number;
       acc.golNum += empVal * km;
       acc.golDen += km;
       mb.golNum += empVal * km;
@@ -1751,7 +1915,7 @@ export function computeAnnualTop3Drivers(
       }
     }
     if (hasEmp && hasNorm) {
-      const empVal = g.emp as number;
+      const empVal = resolvedEmp as number;
       const normVal = truckNorm as number;
       acc.matchedGolNum += empVal * km;
       acc.matchedGolDen += km;
@@ -2473,7 +2637,8 @@ type DeptBucketKey = string;
 export function computeAnalizaSummary(
   rows: ComputedVolvoRow[],
   state?: AppStorageState,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
 ): AnalizaDeptRow[] {
   const depts: DeptBucketKey[] = state
     ? getAllDepartments(state)
@@ -2565,8 +2730,18 @@ export function computeAnalizaSummary(
       b.fullNum += g.full * g.km;
       b.fullDen += g.km;
     }
-    if (g.emp != null && g.emp > 0 && g.km > 0) {
-      b.empNum += g.emp * g.km;
+    const empVal =
+      g.km > 0
+        ? resolveGitsEmptyConsumption(
+            g,
+            state?.fleet,
+            tonnageCoeff,
+            state?.normRules,
+            d
+          )
+        : null;
+    if (empVal != null && empVal > 0 && g.km > 0) {
+      b.empNum += empVal * g.km;
       b.empDen += g.km;
     }
     if (g.t > 0 && g.km > 0) {

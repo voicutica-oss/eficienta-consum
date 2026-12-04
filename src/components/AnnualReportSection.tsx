@@ -17,6 +17,7 @@ import { CalendarRange, FileText } from 'lucide-react';
 import { AnnualMonthPoint, AppStorageState } from '../types/fleet';
 import {
   computeAnnualReport,
+  DEFAULT_SETTINGS,
   fmtRo,
   getAvailableGitsYears,
 } from '../utils/fleetEngine';
@@ -27,6 +28,7 @@ import { ChartMinKmControl } from './ChartMinKmControl';
 interface AnnualReportSectionProps {
   state: AppStorageState;
   comunitateMinDays: number;
+  tonnageCoeff?: number;
   departments?: string[];
   externalDeptFilter?: string;
   include2025?: boolean;
@@ -104,6 +106,7 @@ const CumulativeTooltip: React.FC<{
 export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   state,
   comunitateMinDays,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
   departments: propDepartments,
   externalDeptFilter,
   include2025: propInclude2025,
@@ -159,8 +162,8 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   }, [availableYears, selectedYear, defaultPreferredYear, include2025, non2025Years.length]);
 
   const report = useMemo(
-    () => computeAnnualReport(state, selectedYear, comunitateMinDays),
-    [state, selectedYear, comunitateMinDays]
+    () => computeAnnualReport(state, selectedYear, comunitateMinDays, tonnageCoeff),
+    [state, selectedYear, comunitateMinDays, tonnageCoeff]
   );
 
   const minKmCtrl = useChartMinKm(Math.max(1, report.months.length));
@@ -187,7 +190,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     const allDeptsSet = new Set<string>();
     const rows = ascYears
       .map((y) => {
-        const rep = computeAnnualReport(state, y, comunitateMinDays);
+        const rep = computeAnnualReport(state, y, comunitateMinDays, tonnageCoeff);
         const yearPerMonthMin = Math.round(
           (minKmCtrl.value / Math.max(1, minKmCtrl.monthCount)) * Math.max(1, rep.months.length)
         );
@@ -228,6 +231,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     include2025,
     selectedYear,
     comunitateMinDays,
+    tonnageCoeff,
     minKmCtrl.value,
     minKmCtrl.monthCount,
   ]);

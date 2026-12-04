@@ -14,6 +14,7 @@ import {
 } from '../types/fleet';
 import {
   computeMonthlyConsumptionTrend,
+  DEFAULT_SETTINGS,
   fmtRo,
   norm,
   normalizeDeptName,
@@ -50,6 +51,7 @@ interface AnalizaSummaryViewProps {
   onChangeMinKmScor: (val: number) => void;
   comunitateMinDays: number;
   onChangeComunitateMinDays: (val: number) => void;
+  tonnageCoeff?: number;
   hideCharts: boolean;
   onToggleHideCharts: () => void;
   onExportExcel: (filteredRows?: AnalizaDeptRow[]) => void;
@@ -114,6 +116,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   onChangeMinKmScor,
   comunitateMinDays,
   onChangeComunitateMinDays,
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
   hideCharts,
   onToggleHideCharts,
   onExportExcel,
@@ -233,8 +236,21 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     const deptGits = activeGits.filter(
       (g) => resolveGitsTripDept(g, stateForResolve, comunitateMinDays) === deptFilter
     );
-    return computeMonthlyConsumptionTrend(deptGits);
-  }, [deptFilter, activeGits, stateForResolve, monthlyTrend, comunitateMinDays]);
+    return computeMonthlyConsumptionTrend(deptGits, {
+      fleet,
+      tonnageCoeff,
+      normRules: fullState?.normRules,
+    });
+  }, [
+    deptFilter,
+    activeGits,
+    stateForResolve,
+    monthlyTrend,
+    comunitateMinDays,
+    fleet,
+    tonnageCoeff,
+    fullState?.normRules,
+  ]);
 
   const hasAnyData = useMemo(
     () => volvoRows.length > 0 || rows.some((r) => r.kmGits > 0 || r.condusVolvoKm > 0),
