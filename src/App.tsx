@@ -647,7 +647,7 @@ export default function App() {
       } else if (activeTab === 'volvo') {
         const monthlyRows = computeMonthlyTruckBreakdown(
           {
-            gits: calcState.gits,
+            gits: monthFilteredState.gits,
             volvo: [],
             fleet: activeState.fleet,
             dept: activeState.dept,

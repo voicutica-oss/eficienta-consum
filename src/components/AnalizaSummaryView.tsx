@@ -215,6 +215,15 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     });
   }, [volvoRows, deptFilter, pairTripDepts, driverTripDepts]);
 
+  const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
+  const monthLabel = isAllMonths
+    ? include2025
+      ? 'Tot anul (+ 2025)'
+      : 'Tot anul (fără 2025)'
+    : selectedMonths.length === 1
+      ? availableMonths.find((m) => m.key === selectedMonths[0])?.label || selectedMonths[0]
+      : `${selectedMonths.length} luni selectate`;
+
   const effectiveMonthsCount = activeMonthCount ?? Math.max(1, monthlyTrend.length);
   const chartConsMinKm = useChartMinKm(effectiveMonthsCount);
   const chartKmMinKm = useChartMinKm(effectiveMonthsCount);
@@ -338,6 +347,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
             ANALIZA
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
+            {!isAllMonths ? `Perioada: ${monthLabel} · ` : ''}
             Departamente ({deptFilter === 'ALL' ? 'Toate' : deptFilter} · Comunitate &gt; {comunitateMinDays} zile scăzut din Extern)
           </p>
         </div>
@@ -681,6 +691,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               dept={dept}
               deptHistory={fullState?.deptHistory}
               comunitateMinDays={comunitateMinDays}
+              periodLabel={!isAllMonths ? monthLabel : undefined}
             />
           )}
 

@@ -874,17 +874,88 @@ export function filterStateByMonth(
   const monthlyGits = filterGitsRecordsByMonths(state.gits, months, include2025, true);
   if (isAll && monthlyGits.length === state.gits.length) return state;
 
-  // Pair Volvo rows with active trips in the selected period if matches exist
-  const pairSet = new Set<string>();
-  for (const g of monthlyGits) {
-    const pl = plate(g.a);
-    if (g.b) pairSet.add(`${pl}|${norm(g.b)}`);
-    if (g.c) pairSet.add(`${pl}|${norm(g.c)}`);
+  const accumulatePairKm = (list: GitsRecord[]): Map<string, number> => {
+    const map = new Map<string, number>();
+    for (const g of list) {
+      const pl = plate(g.a);
+      if (!pl) continue;
+      const km = g.km > 0 ? g.km : 0;
+      const d1 = norm(g.b);
+      const d2 = norm(g.c);
+      if (d1) {
+        const k1 = `${pl}|${d1}`;
+        map.set(k1, (map.get(k1) || 0) + km);
+      }
+      if (d2 && d2 !== d1) {
+        const k2 = `${pl}|${d2}`;
+        map.set(k2, (map.get(k2) || 0) + km);
+      }
+    }
+    return map;
+  };
+
+  const monthlyPairKm = accumulatePairKm(monthlyGits);
+  const explicit2025 = !isAll && months.some((m) => m.startsWith('2025-'));
+  const baselineGits = filterGitsRecordsByMonths(
+    state.gits,
+    ['ALL'],
+    include2025 || explicit2025,
+    true
+  );
+  const baselinePairKm = accumulatePairKm(baselineGits);
+  const allPairKm = accumulatePairKm(state.gits);
+
+  // Pair Volvo rows with active trips in the selected period
+  const matchedRaw = state.volvo.filter((r) =>
+    monthlyPairKm.has(`${plate(r.c)}|${norm(swap(r.b))}`)
+  );
+
+  // Detect whether state.volvo covers a broader multi-month period than monthlyGits
+  let sumVolvoKm = 0;
+  let sumMonthlyKm = 0;
+  let sumBaselineKm = 0;
+  let sumAllKm = 0;
+  const seenPairs = new Set<string>();
+  for (const r of matchedRaw) {
+    sumVolvoKm += r.d ?? 0;
+    const pk = `${plate(r.c)}|${norm(swap(r.b))}`;
+    if (!seenPairs.has(pk)) {
+      seenPairs.add(pk);
+      sumMonthlyKm += monthlyPairKm.get(pk) || 0;
+      sumBaselineKm += baselinePairKm.get(pk) || 0;
+      sumAllKm += allPairKm.get(pk) || 0;
+    }
   }
 
-  const matchedVolvo = state.volvo.filter((r) =>
-    pairSet.has(`${plate(r.c)}|${norm(swap(r.b))}`)
-  );
+  const useAllAsRef =
+    Math.abs(sumVolvoKm - sumAllKm) < Math.abs(sumVolvoKm - sumBaselineKm);
+  const refPairKm = useAllAsRef ? allPairKm : baselinePairKm;
+  const sumRefKm = useAllAsRef ? sumAllKm : sumBaselineKm;
+
+  const isVolvoBroaderThanSelection =
+    sumRefKm > sumMonthlyKm * 1.05 &&
+    Math.abs(sumVolvoKm - sumRefKm) < Math.abs(sumVolvoKm - sumMonthlyKm);
+
+  const matchedVolvo = isVolvoBroaderThanSelection
+    ? matchedRaw.map((r) => {
+        const pk = `${plate(r.c)}|${norm(swap(r.b))}`;
+        const mKm = monthlyPairKm.get(pk) || 0;
+        const refKm = refPairKm.get(pk) || 0;
+        if (mKm <= 0) {
+          return { ...r, d: 0 };
+        }
+        let scaledD: number;
+        if (r.d != null && r.d > 0 && refKm > 0 && r.d <= refKm * 1.45) {
+          scaledD = Math.round(r.d * Math.min(1, mKm / refKm));
+        } else if (r.d != null && r.d > 0 && sumRefKm > 0) {
+          const globalVolvoFactor = Math.max(0.7, Math.min(1.3, sumVolvoKm / sumRefKm));
+          scaledD = Math.round(Math.min(r.d, mKm * globalVolvoFactor));
+        } else {
+          scaledD = Math.round(mKm);
+        }
+        return { ...r, d: scaledD };
+      })
+    : matchedRaw;
 
   return {
     ...state,

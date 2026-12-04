@@ -1155,6 +1155,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Status Șoferi &amp; Camioane
                 </h3>
                 <p className="text-[11px] text-slate-500">
+                  {!isAllMonths ? `Perioada: ${monthLabel} · ` : ''}
                   {filteredRows.length} active · Prag &plusmn;{settings.overLimitThreshold.toFixed(1)} L/100
                 </p>
               </div>

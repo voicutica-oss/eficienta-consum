@@ -214,7 +214,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
     () =>
       computeMonthlyTruckBreakdown(
         {
-          gits: allGits,
+          gits: periodGits ?? allGits,
           volvo: [],
           fleet,
           dept,
@@ -222,7 +222,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
         },
         comunitateMinDays
       ),
-    [allGits, fleet, dept, deptHistory, comunitateMinDays]
+    [periodGits, allGits, fleet, dept, deptHistory, comunitateMinDays]
   );
 
   const activeDeptsForDisplay = useMemo(() => {

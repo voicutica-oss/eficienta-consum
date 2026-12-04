@@ -375,6 +375,15 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
     </section>
   );
 
+  const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
+  const monthLabel = isAllMonths
+    ? include2025
+      ? 'Tot anul (+ 2025)'
+      : 'Tot anul (fără 2025)'
+    : selectedMonths.length === 1
+      ? availableMonths.find((m) => m.key === selectedMonths[0])?.label || selectedMonths[0]
+      : `${selectedMonths.length} luni selectate`;
+
   return (
     <div className="space-y-6">
       {/* Header & Exports */}
@@ -384,6 +393,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             analiza 2
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
+            {!isAllMonths ? `Perioada: ${monthLabel} · ` : ''}
             Clasamente Top 3 pe grupe de ani · Orice departament · Coloane redimensionabile
           </p>
         </div>

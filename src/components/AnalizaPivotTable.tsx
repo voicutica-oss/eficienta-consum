@@ -41,6 +41,7 @@ interface AnalizaPivotTableProps {
   dept?: DriverDeptMap;
   deptHistory?: DriverDeptHistoryMap;
   comunitateMinDays?: number;
+  periodLabel?: string;
 }
 
 interface PivotMetrics {
@@ -226,6 +227,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   dept = {},
   deptHistory,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  periodLabel,
 }) => {
   // Exclude liquidated drivers from active parameter rows
   const activeRows = useMemo(
@@ -666,6 +668,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
             Parametri Șoferi &amp; Vehicule
           </h3>
           <p className="text-xs text-slate-500">
+            {periodLabel ? `Perioada: ${periodLabel} · ` : ''}
             {filteredAndSortedGroups.length} șoferi activi ·{' '}
             <span className="font-semibold text-emerald-700">Verde</span> = parametru bun ·{' '}
             <span className="font-semibold text-red-700">Roșu</span> = parametru depășit · Coloane redimensionabile
@@ -704,7 +707,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
             onClick={() =>
               exportAnalizaPivotToPdf(
                 filteredAndSortedGroups,
-                `${filteredAndSortedGroups.length} soferi activi`
+                `${periodLabel ? `Perioada: ${periodLabel} · ` : ''}${filteredAndSortedGroups.length} soferi activi`
               )
             }
             disabled={filteredAndSortedGroups.length === 0}
