@@ -651,6 +651,7 @@ export default function App() {
             volvo: [],
             fleet: activeState.fleet,
             dept: activeState.dept,
+            deptHistory: activeState.deptHistory,
           },
           settings.comunitateMinDays
         );
@@ -1797,8 +1798,10 @@ export default function App() {
                   <Volvo49View
                     rows={computedVolvo}
                     allGits={calcState.gits}
+                    periodGits={monthFilteredState.gits}
                     fleet={activeState.fleet}
                     dept={activeState.dept}
+                    deptHistory={activeState.deptHistory}
                     departments={allDepartments}
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     comunitateMinDays={settings.comunitateMinDays}

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, FileText, RotateCcw, Truck, Upload } from 'lucide-react';
 import {
+  AppStorageState,
   ColumnFilterMap,
   ComputedVolvoRow,
+  DriverDeptHistoryMap,
   DriverDeptMap,
   FleetTruckMap,
   GitsRecord,
@@ -14,8 +16,11 @@ import {
   fmtCell,
   getDriverState,
   getTruckState,
+  isNonOperationalDept,
   norm,
+  normalizeDeptName,
   plate,
+  resolveGitsTripDept,
   swap,
   VOLVO_49_HEADERS,
 } from '../utils/fleetEngine';
@@ -31,8 +36,10 @@ import { ColumnFilterHeader, matchColumnFilter } from './ColumnFilterHeader';
 interface Volvo49ViewProps {
   rows: ComputedVolvoRow[];
   allGits: GitsRecord[];
+  periodGits?: GitsRecord[];
   fleet: FleetTruckMap;
   dept: DriverDeptMap;
+  deptHistory?: DriverDeptHistoryMap;
   departments: string[];
   liquidatedDrivers: LiquidatedDriverMap;
   comunitateMinDays: number;
@@ -58,8 +65,10 @@ const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
 export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   rows,
   allGits,
+  periodGits,
   fleet,
   dept,
+  deptHistory,
   departments,
   liquidatedDrivers,
   comunitateMinDays,
@@ -101,6 +110,45 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   );
 
   const volvoTruckStats = useMemo(() => {
+    const gitsForResolution = periodGits ?? allGits;
+    const stateForResolve: AppStorageState = {
+      gits: gitsForResolution,
+      volvo: [],
+      fleet,
+      dept,
+      deptHistory,
+    };
+
+    const pairDeptWeights = new Map<string, Record<string, number>>();
+    const plateGitsDeptWeights = new Map<string, Record<string, number>>();
+
+    const addWeight = (
+      map: Map<string, Record<string, number>>,
+      key: string,
+      d: string,
+      w: number
+    ) => {
+      if (!key) return;
+      let rec = map.get(key);
+      if (!rec) {
+        rec = {};
+        map.set(key, rec);
+      }
+      rec[d] = (rec[d] || 0) + w;
+    };
+
+    for (const g of gitsForResolution) {
+      const pl = plate(g.a);
+      if (!pl) continue;
+      const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+      const w = g.km > 0 ? g.km : 1;
+      addWeight(plateGitsDeptWeights, pl, td, w);
+      const drB = norm(g.b);
+      if (drB) addWeight(pairDeptWeights, `${pl}|${drB}`, td, w);
+      const drC = norm(g.c);
+      if (drC) addWeight(pairDeptWeights, `${pl}|${drC}`, td, w);
+    }
+
     const plateDeptWeights = new Map<string, Record<string, number>>();
     for (const r of rows) {
       const pl = plate(r.r.c);
@@ -111,9 +159,29 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
         plateDeptWeights.set(pl, w);
       }
       const km = r.r.d != null && r.r.d > 0 ? r.r.d : 1;
-      const truckAssigned = (fleet[pl]?.d || '').trim().toUpperCase();
-      const rowDept = (r.c.dep || '').trim().toUpperCase();
-      const d = truckAssigned || rowDept || 'EXTERN';
+      const drKey = norm(swap(r.r.b));
+      const pairW = drKey ? pairDeptWeights.get(`${pl}|${drKey}`) : undefined;
+      const sourceW = pairW || plateGitsDeptWeights.get(pl);
+
+      if (sourceW) {
+        let totalSourceW = 0;
+        for (const val of Object.values(sourceW)) totalSourceW += val;
+        if (totalSourceW > 0) {
+          for (const [d, val] of Object.entries(sourceW)) {
+            if (val > 0) w[d] = (w[d] || 0) + (km * val) / totalSourceW;
+          }
+          continue;
+        }
+      }
+
+      const driverAssigned = normalizeDeptName(r.c.at);
+      const truckAssigned = normalizeDeptName(fleet[pl]?.d);
+      const rowDept = normalizeDeptName(r.c.dep);
+      const d =
+        (!isNonOperationalDept(driverAssigned) ? driverAssigned : '') ||
+        (!isNonOperationalDept(truckAssigned) ? truckAssigned : '') ||
+        (!isNonOperationalDept(rowDept) ? rowDept : '') ||
+        'EXTERN';
       w[d] = (w[d] || 0) + km;
     }
 
@@ -140,7 +208,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       soldCount,
       unsoldInVolvo: plateDeptWeights.size - soldCount,
     };
-  }, [rows, fleet]);
+  }, [rows, periodGits, allGits, fleet, dept, deptHistory, comunitateMinDays]);
 
   const monthlyTruckRows = useMemo(
     () =>
@@ -150,10 +218,11 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
           volvo: [],
           fleet,
           dept,
+          deptHistory,
         },
         comunitateMinDays
       ),
-    [allGits, fleet, dept, comunitateMinDays]
+    [allGits, fleet, dept, deptHistory, comunitateMinDays]
   );
 
   const activeDeptsForDisplay = useMemo(() => {
