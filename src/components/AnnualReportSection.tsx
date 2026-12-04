@@ -31,6 +31,7 @@ interface AnnualReportSectionProps {
   externalDeptFilter?: string;
   include2025?: boolean;
   onToggleInclude2025?: (next: boolean) => void;
+  periodLabel?: string;
 }
 
 const DEPT_COLOR_MAP: Record<string, { stroke: string; text: string }> = {
@@ -107,6 +108,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   externalDeptFilter,
   include2025: propInclude2025,
   onToggleInclude2025,
+  periodLabel,
 }) => {
   const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
   const non2025Years = useMemo(
@@ -274,10 +276,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           </span>
           <div>
             <h3 className="font-display text-sm font-bold text-slate-900">
-              Raport Anual — Cumulat {report.year} &amp; Comparație Flote
+              {periodLabel
+                ? `Raport Perioadă (${periodLabel}) & Comparație Flote`
+                : `Raport Anual — Cumulat ${report.year} & Comparație Flote`}
             </h3>
             <p className="text-[11px] text-slate-500">
-              Agregare pe întreg anul {report.year} ({report.months.length}{' '}
+              {periodLabel ? `Perioada selectată: ${periodLabel}` : `Agregare pe întreg anul ${report.year}`} ({report.months.length}{' '}
               {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse GITS · Comunitate &gt; {comunitateMinDays} zile)
             </p>
           </div>
@@ -389,7 +393,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-100 border-b border-slate-100 bg-slate-50/40">
         <div className="p-4 space-y-1">
           <div className="text-[11px] font-semibold text-slate-500">
-            Total Flotă ({report.year})
+            Total Flotă ({periodLabel || report.year})
           </div>
           <div className="font-mono-num text-lg font-bold text-slate-900">
             {report.totalKm.toLocaleString('ro-RO')}{' '}
@@ -517,6 +521,20 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                 {visibleDepartments.map((d, idx) => {
                   const style = getDeptStyle(d, idx);
+                  if (visibleReportMonths.length === 1) {
+                    return (
+                      <Bar
+                        key={d}
+                        yAxisId="km"
+                        dataKey={`cumKmByDept.${d}`}
+                        name={`KM Cumulat ${d}`}
+                        stackId="km"
+                        fill={style.stroke}
+                        fillOpacity={0.75}
+                        barSize={44}
+                      />
+                    );
+                  }
                   return (
                     <Area
                       key={d}
@@ -546,7 +564,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }
                   stroke="#0f172a"
                   strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#0f172a' }}
+                  dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: '#0f172a' }}
                   connectNulls
                 />
               </ComposedChart>
@@ -628,7 +646,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       stroke={style.stroke}
                       strokeWidth={d === 'COMUNITATE' ? 2 : 2.5}
                       strokeDasharray={d === 'COMUNITATE' ? '5 4' : undefined}
-                      dot={{ r: 3.5, fill: style.stroke }}
+                      dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                       connectNulls
                     />
                   );
@@ -742,7 +760,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         name={`${d} (Gol lunar)`}
                         stroke={style.stroke}
                         strokeWidth={2.5}
-                        dot={{ r: 3.5, fill: style.stroke }}
+                        dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                         connectNulls
                       />
                     );

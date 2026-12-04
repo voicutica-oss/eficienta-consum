@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Area,
+  Bar,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -376,27 +377,48 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     fontWeight: 700,
                   }}
                 />
-                <Area
-                  type="monotone"
-                  dataKey="avgGol"
-                  name="Consum Gol Mediu (L/100)"
-                  stroke="#0284c7"
-                  strokeWidth={2.5}
-                  fill="url(#golAreaGrad)"
-                  dot={{ r: 3.5, fill: '#0284c7', strokeWidth: 1.5, stroke: '#ffffff' }}
-                  activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
-                  connectNulls
-                />
-                <Line
-                  type="monotone"
-                  dataKey="avgPlin"
-                  name="Consum Plin Mediu (L/100)"
-                  stroke="#334155"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: '#334155' }}
-                  activeDot={{ r: 5 }}
-                  connectNulls
-                />
+                {chartData.length === 1 ? (
+                  <>
+                    <Bar
+                      dataKey="avgGol"
+                      name="Consum Gol Mediu (L/100)"
+                      fill="#0284c7"
+                      barSize={44}
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="avgPlin"
+                      name="Consum Plin Mediu (L/100)"
+                      fill="#334155"
+                      barSize={44}
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="avgGol"
+                      name="Consum Gol Mediu (L/100)"
+                      stroke="#0284c7"
+                      strokeWidth={2.5}
+                      fill="url(#golAreaGrad)"
+                      dot={{ r: 3.5, fill: '#0284c7', strokeWidth: 1.5, stroke: '#ffffff' }}
+                      activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
+                      connectNulls
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="avgPlin"
+                      name="Consum Plin Mediu (L/100)"
+                      stroke="#334155"
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: '#334155' }}
+                      activeDot={{ r: 5 }}
+                      connectNulls
+                    />
+                  </>
+                )}
                 <Line
                   type="monotone"
                   dataKey="targetLine"

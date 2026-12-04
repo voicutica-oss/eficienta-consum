@@ -889,7 +889,7 @@ export function filterStateByMonth(
   return {
     ...state,
     gits: monthlyGits,
-    volvo: matchedVolvo.length > 0 ? matchedVolvo : state.volvo,
+    volvo: matchedVolvo,
   };
 }
 

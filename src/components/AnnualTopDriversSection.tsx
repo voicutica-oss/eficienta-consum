@@ -23,6 +23,7 @@ interface AnnualTopDriversSectionProps {
   settings: AnalysisSettings;
   departments: string[];
   externalDeptFilter?: string;
+  periodLabel?: string;
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
   onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
   onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
@@ -134,6 +135,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   settings,
   departments,
   externalDeptFilter,
+  periodLabel,
   unregisteredDrivers = [],
   onQuickSaveDriver,
   onQuickSaveAllDrivers,
@@ -208,9 +210,11 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
     try {
       await exportSingleElementToPdf({
         element: sectionRef.current,
-        title: `Top 3 Soferi Anual (${result.year}) — Clasament Riguros`,
+        title: periodLabel
+          ? `Top 3 Soferi (${periodLabel}) — Clasament Riguros`
+          : `Top 3 Soferi Anual (${result.year}) — Clasament Riguros`,
         subtitle: `Departament: ${deptFilter === 'ALL' ? 'Toti' : deptFilter} · ${result.eligibleCount} eligibili (>= ${result.minKmThreshold.toLocaleString('ro-RO')} km, >= ${result.minMonthsThreshold} luni)`,
-        filename: `Top3_Soferi_Anual_${result.year}_${deptFilter}.pdf`,
+        filename: `Top3_Soferi_${periodLabel ? periodLabel.replace(/\s+/g, '_') : result.year}_${deptFilter}.pdf`,
       });
     } finally {
       setExportingPdf(false);
@@ -231,7 +235,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           </span>
           <div className="min-w-0">
             <h3 className="font-display text-sm font-bold text-slate-900">
-              Top 3 Șoferi Anual ({result.year}) — Clasament Riguros
+              {periodLabel
+                ? `Top 3 Șoferi (${periodLabel}) — Clasament Riguros`
+                : `Top 3 Șoferi Anual (${result.year}) — Clasament Riguros`}
             </h3>
             <p className="text-[11px] text-slate-500 font-mono-num">
               Doar șoferii salvați în ȘOFERI · {result.eligibleCount} eligibili din{' '}
@@ -485,7 +491,9 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                   )}
 
                   <div className="flex items-center justify-between py-1.5">
-                    <span className="text-slate-600">Economie reală an:</span>
+                    <span className="text-slate-600">
+                      {periodLabel ? 'Economie reală perioadă:' : 'Economie reală an:'}
+                    </span>
                     <span
                       className={`font-mono-num font-bold ${
                         driver.litersSaved == null

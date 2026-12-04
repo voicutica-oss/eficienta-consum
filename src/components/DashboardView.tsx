@@ -33,7 +33,7 @@ import {
   computeExcessLiters,
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
-  filterGitsRecordsByMonths,
+  filterStateByMonth,
   fmtRo,
   getAllDepartments,
   getDiffFromNorm,
@@ -64,6 +64,7 @@ import {
 
 interface DashboardViewProps {
   fullState: AppStorageState;
+  periodState?: AppStorageState;
   computedVolvo: ComputedVolvoRow[];
   analizaRows: AnalizaDeptRow[];
   gits: GitsRecord[];
@@ -116,6 +117,7 @@ const DEFAULT_WIDTHS: Record<string, number> = {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   fullState,
+  periodState,
   computedVolvo,
   analizaRows,
   gits,
@@ -241,20 +243,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const deptMonthlyTrend = useMemo(() => {
     if (globalDeptFilter === 'ALL') return monthlyTrend;
-    const explicit2025Selected =
-      !selectedMonths.includes('ALL') &&
-      selectedMonths.some((m) => m.startsWith('2025-'));
-    const baseTrendGits = filterGitsRecordsByMonths(
-      fullState.gits,
-      ['ALL'],
-      Boolean(include2025 || explicit2025Selected),
-      true
-    );
-    const matchingYearGits = baseTrendGits.filter(
-      (g) => resolveGitsTripDept(g, fullState, settings.comunitateMinDays) === globalDeptFilter
-    );
-    return computeMonthlyConsumptionTrend(matchingYearGits);
-  }, [globalDeptFilter, monthlyTrend, fullState, settings.comunitateMinDays, selectedMonths, include2025]);
+    return computeMonthlyConsumptionTrend(deptGits);
+  }, [globalDeptFilter, monthlyTrend, deptGits]);
 
   // Exclude liquidated drivers from active list display, while keeping ALL historical data in totals & analizaRows
   const activeComputedVolvo = useMemo(
@@ -538,6 +528,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     : selectedMonths.length === 1
       ? availableMonths.find((m) => m.key === selectedMonths[0])?.label || selectedMonths[0]
       : `${selectedMonths.length} luni selectate`;
+
+  const effectivePeriodState = useMemo(
+    () => periodState ?? filterStateByMonth(fullState, selectedMonths, include2025),
+    [periodState, fullState, selectedMonths, include2025]
+  );
 
   const handleExportDashboardPdf = async () => {
     if (!captureContainerRef.current || exportingPdf) return;
@@ -840,12 +835,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
             <AnnualReportSection
-              state={fullState}
+              state={effectivePeriodState}
               comunitateMinDays={settings.comunitateMinDays}
               departments={allDeptOptions}
               externalDeptFilter={globalDeptFilter}
               include2025={include2025}
               onToggleInclude2025={onToggleInclude2025}
+              periodLabel={!isAllMonths ? monthLabel : undefined}
             />
           </div>
         ) : (
@@ -1042,22 +1038,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {/* Annual Report Section (Full-Year Fleet Comparison + Recharts Cumulative Trend) */}
+          {/* Annual Report Section (Period-filtered Fleet Comparison + Recharts Cumulative Trend) */}
           <AnnualReportSection
-            state={fullState}
+            state={effectivePeriodState}
             comunitateMinDays={settings.comunitateMinDays}
             departments={allDeptOptions}
             externalDeptFilter={globalDeptFilter}
             include2025={include2025}
             onToggleInclude2025={onToggleInclude2025}
+            periodLabel={!isAllMonths ? monthLabel : undefined}
           />
 
-          {/* Annual Top 3 Drivers Podium (Gold, Silver, Bronze) */}
+          {/* Top 3 Drivers Podium (Gold, Silver, Bronze) */}
           <AnnualTopDriversSection
-            state={fullState}
+            state={effectivePeriodState}
             settings={settings}
             departments={allDeptOptions}
             externalDeptFilter={globalDeptFilter}
+            periodLabel={!isAllMonths ? monthLabel : undefined}
             unregisteredDrivers={unregisteredDrivers}
             onQuickSaveDriver={onQuickSaveDriver}
             onQuickSaveAllDrivers={onQuickSaveAllDrivers}

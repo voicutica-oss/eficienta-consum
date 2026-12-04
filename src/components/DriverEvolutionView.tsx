@@ -716,7 +716,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       stroke="#0284c7"
                       strokeWidth={2.5}
                       fill="url(#driverGolGrad)"
-                      dot={{ r: 4, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 1.5 }}
+                      dot={{ r: months.length === 1 ? 6 : 4, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 1.5 }}
                       activeDot={{ r: 6, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
                       connectNulls
                     />
@@ -726,7 +726,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       name="Consum Plin (L/100)"
                       stroke="#334155"
                       strokeWidth={2}
-                      dot={{ r: 3, fill: '#334155' }}
+                      dot={{ r: months.length === 1 ? 5 : 3, fill: '#334155' }}
                       connectNulls
                     />
                     <Line
@@ -736,7 +736,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       stroke="#059669"
                       strokeWidth={2}
                       strokeDasharray="5 4"
-                      dot={{ r: 3, fill: '#059669' }}
+                      dot={{ r: months.length === 1 ? 5 : 3, fill: '#059669' }}
                       connectNulls
                     />
                   </ComposedChart>
@@ -922,8 +922,8 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       name={drv.displayName}
                       stroke={SERIES_COLORS[idx % SERIES_COLORS.length]}
                       strokeWidth={2.25}
-                      dot={{ r: 3.5 }}
-                      activeDot={{ r: 5.5 }}
+                      dot={{ r: months.length === 1 ? 6 : 3.5 }}
+                      activeDot={{ r: 6 }}
                       connectNulls
                     />
                   ))}

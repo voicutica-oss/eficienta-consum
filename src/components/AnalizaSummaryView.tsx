@@ -14,7 +14,6 @@ import {
 } from '../types/fleet';
 import {
   computeMonthlyConsumptionTrend,
-  filterGitsRecordsByMonths,
   fmtRo,
   norm,
   normalizeDeptName,
@@ -100,7 +99,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   fleet,
   dept,
   departments,
-  gits = [],
+  gits,
   fullState,
   liquidatedDrivers,
   excludedDrivers,
@@ -150,18 +149,20 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   }, [departments, rows]);
 
   const activeGits = useMemo(
-    () => (gits.length > 0 ? gits : fullState?.gits || []),
+    () => (gits !== undefined ? gits : fullState?.gits || []),
     [gits, fullState]
   );
 
   const stateForResolve = useMemo<AppStorageState>(
     () =>
-      fullState || {
-        gits: activeGits,
-        volvo: [],
-        fleet,
-        dept: dept || {},
-      },
+      fullState
+        ? { ...fullState, gits: activeGits }
+        : {
+            gits: activeGits,
+            volvo: [],
+            fleet,
+            dept: dept || {},
+          },
     [fullState, activeGits, fleet, dept]
   );
 
@@ -219,21 +220,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   const chartKmMinKm = useChartMinKm(effectiveMonthsCount);
 
   const filteredMonthlyTrend = useMemo(() => {
-    if (deptFilter === 'ALL' || !fullState) return monthlyTrend;
-    const explicit2025Selected =
-      !selectedMonths.includes('ALL') &&
-      selectedMonths.some((m) => m.startsWith('2025-'));
-    const baseTrendGits = filterGitsRecordsByMonths(
-      fullState.gits,
-      ['ALL'],
-      Boolean(include2025 || explicit2025Selected),
-      true
-    );
-    const deptGits = baseTrendGits.filter(
-      (g) => resolveGitsTripDept(g, fullState, comunitateMinDays) === deptFilter
+    if (deptFilter === 'ALL') return monthlyTrend;
+    const deptGits = activeGits.filter(
+      (g) => resolveGitsTripDept(g, stateForResolve, comunitateMinDays) === deptFilter
     );
     return computeMonthlyConsumptionTrend(deptGits);
-  }, [deptFilter, fullState, monthlyTrend, comunitateMinDays, selectedMonths, include2025]);
+  }, [deptFilter, activeGits, stateForResolve, monthlyTrend, comunitateMinDays]);
 
   const hasAnyData = useMemo(
     () => volvoRows.length > 0 || rows.some((r) => r.kmGits > 0 || r.condusVolvoKm > 0),

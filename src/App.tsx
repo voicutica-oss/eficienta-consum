@@ -497,12 +497,12 @@ export default function App() {
       computeMonthlyConsumptionTrend(
         filterGitsRecordsByMonths(
           calcState.gits,
-          ['ALL'],
+          selectedMonths,
           include2025 || explicit2025Selected,
           true
         )
       ),
-    [calcState.gits, include2025, explicit2025Selected]
+    [calcState.gits, selectedMonths, include2025, explicit2025Selected]
   );
   const monthFilteredState = useMemo(
     () => filterStateByMonth(calcState, selectedMonths, include2025),
@@ -1674,6 +1674,7 @@ export default function App() {
                 {activeTab === 'dashboard' && (
                   <DashboardView
                     fullState={calcState}
+                    periodState={monthFilteredState}
                     computedVolvo={computedVolvo}
                     analizaRows={analizaRows}
                     gits={monthFilteredState.gits}
