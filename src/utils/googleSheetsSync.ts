@@ -201,16 +201,31 @@ export async function inspectGoogleSpreadsheet(
 }
 
 export async function pullGoogleSheetToWorkbookFile(
-  spreadsheetIdOrUrl: string
+  spreadsheetIdOrUrl: string,
+  options?: { roles?: Array<'gits' | 'volvo' | 'camioane' | 'soferi'> }
 ): Promise<{ file: File; inspection: SpreadsheetInspection }> {
   const inspection = await inspectGoogleSpreadsheet(spreadsheetIdOrUrl);
-  const targetTabs = Object.values(inspection.matched).filter(
-    (t): t is SheetTabSummary => Boolean(t)
-  );
-  const tabsToFetch = targetTabs.length > 0 ? targetTabs : inspection.tabs.slice(0, 6);
+  const requestedRoles = options?.roles;
+  const targetTabs = requestedRoles && requestedRoles.length > 0
+    ? requestedRoles
+        .map((r) => inspection.matched[r])
+        .filter((t): t is SheetTabSummary => Boolean(t))
+    : Object.values(inspection.matched).filter(
+        (t): t is SheetTabSummary => Boolean(t)
+      );
+  const tabsToFetch =
+    targetTabs.length > 0
+      ? targetTabs
+      : requestedRoles && requestedRoles.length > 0
+        ? []
+        : inspection.tabs.slice(0, 6);
 
   if (tabsToFetch.length === 0) {
-    throw new Error('Foaia Google Sheet nu conține niciun tab vizibil.');
+    throw new Error(
+      requestedRoles?.includes('camioane')
+        ? 'Nu am găsit foaia CAMIOANE / MASINI în Google Sheet-ul conectat.'
+        : 'Foaia Google Sheet nu conține niciun tab vizibil.'
+    );
   }
 
   const rangesQuery = tabsToFetch
@@ -768,7 +783,15 @@ export async function pushAppStateToGoogleSheet(
     );
     const plates = Object.keys(realState.fleet).sort();
     const camRows: (string | number)[][] = [
-      ['Nr. Înmatriculare', 'An Fabricație', 'Consum Normat', 'Departament', 'Vândută', 'Exclus'],
+      [
+        'Nr. Înmatriculare',
+        'An Fabricație',
+        'Consum Normat',
+        'Departament',
+        'Alt Consum',
+        'Vândută',
+        'Exclus din calcul',
+      ],
       ...plates.map((pl) => {
         const m = realState.fleet[pl] || {};
         return [
@@ -776,6 +799,7 @@ export async function pushAppStateToGoogleSheet(
           m.y ?? '',
           m.n ?? '',
           m.d || 'EXTERN',
+          m.altConsum ? 'Da' : 'Nu',
           m.vanduta ? 'Da' : 'Nu',
           m.exclusDinCalcul ? 'Da' : 'Nu',
         ];
@@ -792,7 +816,7 @@ export async function pushAppStateToGoogleSheet(
     }
     const sheetA1 = escapeA1SheetName(tab.title);
     valueUpdates.push({
-      range: `${sheetA1}!A1:F${camRows.length}`,
+      range: `${sheetA1}!A1:G${camRows.length}`,
       values: camRows,
     });
     const prevLast = getLastNonEmptyRow(rawRows, 7);

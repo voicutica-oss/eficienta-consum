@@ -1,7 +1,48 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { ColumnFilterMap, GitsRecord } from '../types/fleet';
-import { colLetter, fmtCell, GITS_HEADERS, norm, parseNum } from '../utils/fleetEngine';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Fuel,
+  List,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Truck,
+  Upload,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  AppStorageState,
+  ColumnFilterMap,
+  GitsRecord,
+  TripDeptApplyScope,
+} from '../types/fleet';
+import {
+  colLetter,
+  DEFAULT_NORM_RULES,
+  DEFAULT_SETTINGS,
+  fmtCell,
+  fmtRo,
+  GITS_HEADERS,
+  isNonOperationalDept,
+  lookupNormForDeptOnTruck,
+  norm,
+  normalizeDeptName,
+  parseGitsDateYmd,
+  parseNum,
+  plate,
+  resolveDriverDeptAtDate,
+  resolveGitsTripDept,
+  resolveTripNormConsumption,
+} from '../utils/fleetEngine';
 import { exportGitsToPdf } from '../utils/exporters';
 import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
@@ -10,11 +51,35 @@ import { ColumnFilterHeader, matchColumnFilter } from './ColumnFilterHeader';
 
 interface GitsTableViewProps {
   gits: GitsRecord[];
+  resolveState?: AppStorageState;
+  departments?: string[];
+  comunitateMinDays?: number;
+  mismatchCount?: number;
+  onOpenMismatchModal?: () => void;
+  onUpdateTripCalcDept?: (indexOrIndices: number | number[], calcDept: string | undefined) => void;
+  onApplyTripDeptScope?: (
+    indexOrIndices: number | number[],
+    targetDept: string,
+    scope: TripDeptApplyScope,
+    effectiveDate?: string
+  ) => void;
   searchQuery: string;
   onAddTrip: (trip: GitsRecord) => void;
   onDeleteTrip: (index: number) => void;
   onExportExcel: () => void;
   onGoToImport: () => void;
+}
+
+interface PendingTripDeptScope {
+  indices: number[];
+  plates: string[];
+  driverName: string;
+  driverDept: string;
+  truckDepts: string[];
+  tripDateLabel: string;
+  targetDept: string;
+  targetNormL100: number | null;
+  effectiveDate: string;
 }
 
 const GITS_KEYS: (keyof GitsRecord)[] = ['a', 'b', 'c', 'dp', 'ds', 'km', 'l', 'full', 'emp', 't'];
@@ -32,11 +97,19 @@ const DEFAULT_WIDTHS: Record<string, number> = {
   full: 76,
   emp: 76,
   t: 78,
+  calcDept: 148,
   act: 40,
 };
 
 export const GitsTableView: React.FC<GitsTableViewProps> = ({
   gits,
+  resolveState,
+  departments = [],
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  mismatchCount = 0,
+  onOpenMismatchModal,
+  onUpdateTripCalcDept,
+  onApplyTripDeptScope,
   searchQuery,
   onAddTrip,
   onDeleteTrip,
@@ -49,16 +122,26 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   const [showAddForm, setShowAddForm] = useState(false);
   const [page, setPage] = useState(1);
   const [showAll, setShowAll] = useState(false);
+  const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
+  const [expandedDrivers, setExpandedDrivers] = useState<Record<string, boolean>>({});
+  const [pendingScope, setPendingScope] = useState<PendingTripDeptScope | null>(null);
+
+  const showCalcDeptCol = Boolean(resolveState && onUpdateTripCalcDept);
+  const operationalDepartments = useMemo(
+    () => departments.filter((d) => !isNonOperationalDept(d)),
+    [departments]
+  );
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_gits_v2',
+    'cf_cols_gits_v3',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
     28
   );
   const rowNumW = getWidth('_rowNum', 36);
+  const calcDeptW = showCalcDeptCol ? getWidth('calcDept', 148) : 0;
   const actW = getWidth('act', 40);
   const totalTableWidth =
-    rowNumW + actW + GITS_KEYS.reduce((sum, key) => sum + getWidth(key), 0);
+    rowNumW + calcDeptW + actW + GITS_KEYS.reduce((sum, key) => sum + getWidth(key), 0);
 
   const [newTrip, setNewTrip] = useState({
     a: '',
@@ -71,6 +154,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
     full: '',
     emp: '',
     t: '',
+    calcDept: '',
   });
 
   const indexedRows = useMemo(
@@ -128,6 +212,132 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, showAll, safePage]);
 
+  const driverGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        driverKey: string;
+        displayName: string;
+        items: {
+          row: GitsRecord;
+          originalIndex: number;
+          pl: string;
+          tripYmd: string;
+          truckDept: string;
+          driverDept: string;
+          hasMismatch: boolean;
+          resolvedDept: string;
+          resolvedNorm: number | null;
+        }[];
+        totalKm: number;
+        totalLitri: number;
+        unresolvedMismatches: number;
+        plates: Set<string>;
+        truckDepts: Set<string>;
+        explicitDepts: Set<string>;
+      }
+    >();
+
+    for (const { row, originalIndex } of filtered) {
+      const dKey = norm(row.b) || '(Fără șofer)';
+      const pl = plate(row.a);
+      const tripYmd = parseGitsDateYmd(row.dp) || parseGitsDateYmd(row.ds) || '';
+      const fl = resolveState && pl ? resolveState.fleet[pl] : undefined;
+      const truckDept = normalizeDeptName(fl?.d);
+      const driverDept = resolveState
+        ? normalizeDeptName(
+            tripYmd
+              ? resolveDriverDeptAtDate(
+                  row.b,
+                  tripYmd,
+                  resolveState.dept,
+                  resolveState.deptHistory
+                )
+              : resolveState.dept[norm(row.b)]
+          )
+        : '';
+      const hasMismatch =
+        Boolean(driverDept) &&
+        Boolean(truckDept) &&
+        !isNonOperationalDept(driverDept) &&
+        !isNonOperationalDept(truckDept) &&
+        driverDept !== truckDept;
+      const resolvedDept = resolveState
+        ? resolveGitsTripDept(row, resolveState, comunitateMinDays)
+        : '';
+      const resolvedNorm = resolveState
+        ? resolveTripNormConsumption(row, resolveState, resolvedDept)
+        : null;
+
+      let g = map.get(dKey);
+      if (!g) {
+        g = {
+          driverKey: dKey,
+          displayName: row.b.trim() || '(Fără șofer)',
+          items: [],
+          totalKm: 0,
+          totalLitri: 0,
+          unresolvedMismatches: 0,
+          plates: new Set(),
+          truckDepts: new Set(),
+          explicitDepts: new Set(),
+        };
+        map.set(dKey, g);
+      }
+
+      g.items.push({
+        row,
+        originalIndex,
+        pl,
+        tripYmd,
+        truckDept,
+        driverDept,
+        hasMismatch,
+        resolvedDept,
+        resolvedNorm,
+      });
+      g.totalKm += row.km || 0;
+      g.totalLitri += row.l || 0;
+      if (!row.calcDept && hasMismatch) g.unresolvedMismatches += 1;
+      if (pl || row.a) g.plates.add(pl || row.a);
+      if (truckDept) g.truckDepts.add(truckDept);
+      if (row.calcDept) g.explicitDepts.add(row.calcDept);
+    }
+
+    const out = Array.from(map.values()).map((g) => {
+      const plates = Array.from(g.plates);
+      const truckDepts = Array.from(g.truckDepts);
+      const explicitDepts = Array.from(g.explicitDepts);
+      const allExplicitSame =
+        explicitDepts.length === 1 && g.items.every((x) => x.row.calcDept === explicitDepts[0]);
+      const currentDriverDept = resolveState
+        ? normalizeDeptName(resolveState.dept[g.driverKey])
+        : '';
+      const earliestYmd = g.items
+        .map((x) => x.tripYmd)
+        .filter(Boolean)
+        .sort()[0];
+      return {
+        ...g,
+        indices: g.items.map((x) => x.originalIndex),
+        plates,
+        truckDepts,
+        explicitDepts,
+        uniformCalcDept: allExplicitSame ? explicitDepts[0] : '',
+        currentDriverDept,
+        earliestYmd: earliestYmd || new Date().toISOString().slice(0, 10),
+      };
+    });
+
+    out.sort(
+      (a, b) =>
+        b.unresolvedMismatches - a.unresolvedMismatches ||
+        b.totalKm - a.totalKm ||
+        a.displayName.localeCompare(b.displayName)
+    );
+    return out;
+  }, [filtered, resolveState, comunitateMinDays]);
+
   const handleColFilter = (k: string, next: ColumnFilterMap[string] | undefined) => {
     setColFilters((prev) => {
       const copy = { ...prev };
@@ -160,8 +370,21 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       full: parseNum(newTrip.full),
       emp: parseNum(newTrip.emp),
       t: parseNum(newTrip.t) || 0,
+      ...(newTrip.calcDept ? { calcDept: newTrip.calcDept } : {}),
     });
-    setNewTrip({ a: '', b: '', c: '', dp: '', ds: '', km: '', l: '', full: '', emp: '', t: '' });
+    setNewTrip({
+      a: '',
+      b: '',
+      c: '',
+      dp: '',
+      ds: '',
+      km: '',
+      l: '',
+      full: '',
+      emp: '',
+      t: '',
+      calcDept: '',
+    });
     setShowAddForm(false);
   };
 
@@ -180,6 +403,42 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('flat')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                viewMode === 'flat'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              <span>Tabel curse</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grouped')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                viewMode === 'grouped'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Grupat pe șofer ({driverGroups.length})</span>
+            </button>
+          </div>
+          {mismatchCount > 0 && onOpenMismatchModal && (
+            <button
+              type="button"
+              onClick={onOpenMismatchModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+              <span>Șofer ≠ Camion ({mismatchCount})</span>
+            </button>
+          )}
           {activeFilterCount > 0 && (
             <button
               type="button"
@@ -316,6 +575,373 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
             <span>Importă Excel GITS</span>
           </button>
         </div>
+      ) : viewMode === 'grouped' ? (
+        <div className="space-y-3">
+          {driverGroups.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center text-sm text-slate-500">
+              Nicio cursă nu corespunde căutării sau filtrelor curente.
+            </div>
+          ) : (
+            driverGroups.map((group) => {
+              const isExpanded = Boolean(expandedDrivers[group.driverKey]);
+              return (
+                <div
+                  key={group.driverKey}
+                  className={`rounded-2xl border bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden ${
+                    group.unresolvedMismatches > 0
+                      ? 'border-amber-300/90'
+                      : 'border-slate-200/80'
+                  }`}
+                >
+                  <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between bg-slate-50/60">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedDrivers((prev) => ({
+                          ...prev,
+                          [group.driverKey]: !prev[group.driverKey],
+                        }))
+                      }
+                      className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                    >
+                      <span className="mt-0.5 rounded-md border border-slate-200 bg-white p-1 text-slate-600 shrink-0">
+                        {isExpanded ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-bold text-slate-900">
+                            {group.displayName}
+                          </span>
+                          {group.currentDriverDept && (
+                            <span className="rounded-md bg-slate-200/80 px-2 py-0.5 text-[10px] font-bold text-slate-800">
+                              Șofer: {group.currentDriverDept}
+                            </span>
+                          )}
+                          {group.unresolvedMismatches > 0 && (
+                            <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                              ⚠ {group.unresolvedMismatches}{' '}
+                              {group.unresolvedMismatches === 1 ? 'cursă neconfirmată' : 'curse neconfirmate'}
+                            </span>
+                          )}
+                          {group.uniformCalcDept && (
+                            <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                              Calcul: {group.uniformCalcDept}
+                            </span>
+                          )}
+                          {!group.uniformCalcDept && group.explicitDepts.length > 0 && (
+                            <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-900">
+                              Mixt ({group.explicitDepts.join(', ')})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-mono-num">
+                          <span>
+                            <strong>{group.items.length}</strong>{' '}
+                            {group.items.length === 1 ? 'cursă' : 'curse'}
+                          </span>
+                          <span>
+                            <strong>{Math.round(group.totalKm).toLocaleString('ro-RO')}</strong> km
+                          </span>
+                          <span>
+                            <strong>{Math.round(group.totalLitri).toLocaleString('ro-RO')}</strong> L
+                          </span>
+                          <span className="text-slate-500">
+                            Camioane: <strong className="text-slate-700">{group.plates.join(', ')}</strong>
+                            {group.truckDepts.length > 0
+                              ? ` (${group.truckDepts.join(', ')})`
+                              : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    {showCalcDeptCol && resolveState && onUpdateTripCalcDept && (
+                      <div className="flex items-center gap-1.5 shrink-0 pl-8 sm:pl-0">
+                        <select
+                          value={group.uniformCalcDept ? group.uniformCalcDept : '__PROMPT__'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '__PROMPT__') return;
+                            if (val === '__AUTO__') {
+                              onUpdateTripCalcDept(group.indices, undefined);
+                              return;
+                            }
+                            if (onApplyTripDeptScope) {
+                              const firstPl = group.plates[0];
+                              const fl = firstPl ? resolveState.fleet[firstPl] : undefined;
+                              const targetNormL100 =
+                                group.plates.length === 1 && fl
+                                  ? lookupNormForDeptOnTruck(
+                                      fl,
+                                      val,
+                                      resolveState.normRules || DEFAULT_NORM_RULES,
+                                      resolveState.fleet
+                                    )
+                                  : null;
+                              setPendingScope({
+                                indices: group.indices,
+                                plates: group.plates,
+                                driverName: group.displayName,
+                                driverDept: group.currentDriverDept,
+                                truckDepts: group.truckDepts,
+                                tripDateLabel: `${group.items.length} curse · ${Math.round(group.totalKm).toLocaleString('ro-RO')} km`,
+                                targetDept: val,
+                                targetNormL100,
+                                effectiveDate: group.earliestYmd,
+                              });
+                            } else {
+                              onUpdateTripCalcDept(group.indices, val);
+                            }
+                          }}
+                          aria-label={`Setează departament consum pentru toate cursele lui ${group.displayName}`}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-emerald-700 focus:outline-none"
+                        >
+                          <option value="__PROMPT__" disabled>
+                            Aplică la toate ({group.items.length})...
+                          </option>
+                          <option value="__AUTO__">Auto (resetează toate)</option>
+                          {operationalDepartments.map((dep) => (
+                            <option key={dep} value={dep}>
+                              Toate → {dep}
+                            </option>
+                          ))}
+                        </select>
+                        {group.uniformCalcDept && onApplyTripDeptScope && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const val = group.uniformCalcDept;
+                              if (!val) return;
+                              const firstPl = group.plates[0];
+                              const fl = firstPl ? resolveState.fleet[firstPl] : undefined;
+                              const targetNormL100 =
+                                group.plates.length === 1 && fl
+                                  ? lookupNormForDeptOnTruck(
+                                      fl,
+                                      val,
+                                      resolveState.normRules || DEFAULT_NORM_RULES,
+                                      resolveState.fleet
+                                    )
+                                  : null;
+                              setPendingScope({
+                                indices: group.indices,
+                                plates: group.plates,
+                                driverName: group.displayName,
+                                driverDept: group.currentDriverDept,
+                                truckDepts: group.truckDepts,
+                                tripDateLabel: `${group.items.length} curse · ${Math.round(group.totalKm).toLocaleString('ro-RO')} km`,
+                                targetDept: val,
+                                targetNormL100,
+                                effectiveDate: group.earliestYmd,
+                              });
+                            }}
+                            title="Alege: doar pe aceste curse sau mută camionul / șoferul"
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <ArrowRightLeft className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t border-slate-200 overflow-x-auto">
+                      <table className="w-full text-xs font-mono-num border-collapse">
+                        <thead className="bg-slate-100 text-[11px] font-sans text-slate-700">
+                          <tr>
+                            <th className="px-2.5 py-2 text-left font-bold">Camion</th>
+                            <th className="px-2.5 py-2 text-left font-bold">Plecare</th>
+                            <th className="px-2.5 py-2 text-left font-bold">Sosire</th>
+                            <th className="px-2.5 py-2 text-right font-bold">KM</th>
+                            <th className="px-2.5 py-2 text-right font-bold">Litri</th>
+                            <th className="px-2.5 py-2 text-right font-bold">Plin</th>
+                            <th className="px-2.5 py-2 text-right font-bold">Gol</th>
+                            <th className="px-2.5 py-2 text-right font-bold">Tonaj</th>
+                            {showCalcDeptCol && (
+                              <th className="px-2.5 py-2 text-left font-bold">
+                                CONSUM / DEPT. CALCUL
+                              </th>
+                            )}
+                            <th className="px-2 py-2 w-10" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.items.map((item) => {
+                            const { row, originalIndex, pl, tripYmd, truckDept, driverDept, hasMismatch, resolvedDept, resolvedNorm } = item;
+                            const fl = resolveState && pl ? resolveState.fleet[pl] : undefined;
+                            return (
+                              <tr
+                                key={`${originalIndex}-${row.a}`}
+                                className="border-t border-slate-100 hover:bg-slate-50"
+                              >
+                                <td className="px-2.5 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                                  {row.a}
+                                  {truckDept ? (
+                                    <span className="ml-1 text-[10px] font-normal text-slate-500">
+                                      ({truckDept})
+                                    </span>
+                                  ) : null}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-slate-700 whitespace-nowrap">
+                                  {fmtCell(row.dp)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-slate-700 whitespace-nowrap">
+                                  {fmtCell(row.ds)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-800 whitespace-nowrap">
+                                  {fmtCell(row.km)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-800 whitespace-nowrap">
+                                  {fmtCell(row.l)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap">
+                                  {fmtCell(row.full)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap">
+                                  {fmtCell(row.emp)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap">
+                                  {fmtCell(row.t)}
+                                </td>
+                                {showCalcDeptCol && resolveState && onUpdateTripCalcDept && (
+                                  <td
+                                    className={`p-0 font-sans ${
+                                      row.calcDept
+                                        ? 'bg-emerald-50/75 text-emerald-950'
+                                        : hasMismatch
+                                          ? 'bg-amber-50/90 text-amber-950'
+                                          : ''
+                                    }`}
+                                  >
+                                    <div className="flex items-center">
+                                      <select
+                                        value={row.calcDept || ''}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          if (!val) {
+                                            onUpdateTripCalcDept(originalIndex, undefined);
+                                            return;
+                                          }
+                                          if (onApplyTripDeptScope) {
+                                            const targetNormL100 = fl
+                                              ? lookupNormForDeptOnTruck(
+                                                  fl,
+                                                  val,
+                                                  resolveState.normRules || DEFAULT_NORM_RULES,
+                                                  resolveState.fleet
+                                                )
+                                              : null;
+                                            setPendingScope({
+                                              indices: [originalIndex],
+                                              plates: [pl || row.a],
+                                              driverName: row.b,
+                                              driverDept,
+                                              truckDepts: truckDept ? [truckDept] : [],
+                                              tripDateLabel:
+                                                row.dp || row.ds
+                                                  ? `${row.dp || ''}${row.dp && row.ds ? ' → ' : ''}${row.ds || ''}`
+                                                  : '',
+                                              targetDept: val,
+                                              targetNormL100,
+                                              effectiveDate:
+                                                tripYmd || new Date().toISOString().slice(0, 10),
+                                            });
+                                          } else {
+                                            onUpdateTripCalcDept(originalIndex, val);
+                                          }
+                                        }}
+                                        aria-label={`Departament calcul consum pentru cursa ${row.a} ${row.b}`}
+                                        className="min-w-0 flex-1 bg-transparent px-2 py-1 text-[11px] font-semibold"
+                                      >
+                                        <option value="">
+                                          Auto ({resolvedDept}
+                                          {resolvedNorm != null ? ` · ${fmtRo(resolvedNorm, 1)}` : ''}
+                                          {hasMismatch ? ' ⚠' : ''})
+                                        </option>
+                                        {operationalDepartments.map((dep) => {
+                                          const depNorm = fl
+                                            ? lookupNormForDeptOnTruck(
+                                                fl,
+                                                dep,
+                                                resolveState.normRules || DEFAULT_NORM_RULES,
+                                                resolveState.fleet
+                                              )
+                                            : null;
+                                          return (
+                                            <option key={dep} value={dep}>
+                                              {dep}
+                                              {depNorm != null ? ` · ${fmtRo(depNorm, 1)}` : ''}
+                                            </option>
+                                          );
+                                        })}
+                                      </select>
+                                      {row.calcDept && onApplyTripDeptScope && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const val = row.calcDept || '';
+                                            if (!val) return;
+                                            const targetNormL100 = fl
+                                              ? lookupNormForDeptOnTruck(
+                                                  fl,
+                                                  val,
+                                                  resolveState.normRules || DEFAULT_NORM_RULES,
+                                                  resolveState.fleet
+                                                )
+                                              : null;
+                                            setPendingScope({
+                                              indices: [originalIndex],
+                                              plates: [pl || row.a],
+                                              driverName: row.b,
+                                              driverDept,
+                                              truckDepts: truckDept ? [truckDept] : [],
+                                              tripDateLabel:
+                                                row.dp || row.ds
+                                                  ? `${row.dp || ''}${row.dp && row.ds ? ' → ' : ''}${row.ds || ''}`
+                                                  : '',
+                                              targetDept: val,
+                                              targetNormL100,
+                                              effectiveDate:
+                                                tripYmd || new Date().toISOString().slice(0, 10),
+                                            });
+                                          }}
+                                          title="Alege: doar pe această cursă sau mută camionul / șoferul"
+                                          className="mr-1 shrink-0 rounded p-1 text-emerald-700 hover:bg-emerald-100"
+                                        >
+                                          <ArrowRightLeft className="h-3 w-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                )}
+                                <td className="px-2 py-1 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteTrip(originalIndex)}
+                                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                                    title="Șterge cursa"
+                                    aria-label="Șterge cursa"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
       ) : (
         <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
           <DualScrollContainer>
@@ -339,6 +965,11 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                     />
                   );
                 })}
+                {showCalcDeptCol && (
+                  <col
+                    style={{ width: `${calcDeptW}px`, minWidth: `${calcDeptW}px`, maxWidth: `${calcDeptW}px` }}
+                  />
+                )}
                 <col style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }} />
               </colgroup>
               <thead className="sticky top-0 z-30">
@@ -375,6 +1006,18 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                       </th>
                     );
                   })}
+                  {showCalcDeptCol && (
+                    <th
+                      style={{ width: `${calcDeptW}px`, minWidth: `${calcDeptW}px`, maxWidth: `${calcDeptW}px` }}
+                      className="relative border-r border-b border-slate-300 bg-slate-100 px-1.5 py-1 text-center font-normal text-slate-500"
+                    >
+                      <span className="truncate block pr-1.5">{colLetter(GITS_KEYS.length)}</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize('calcDept', x, 148)}
+                        onReset={() => resetWidth('calcDept')}
+                      />
+                    </th>
+                  )}
                   <th
                     style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
                     className="relative border-b border-slate-300 bg-slate-100 px-1 py-1"
@@ -434,6 +1077,18 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                       </th>
                     );
                   })}
+                  {showCalcDeptCol && (
+                    <th
+                      style={{ width: `${calcDeptW}px`, minWidth: `${calcDeptW}px`, maxWidth: `${calcDeptW}px` }}
+                      className="relative border-r border-b border-slate-300 bg-slate-200 px-1.5 py-1.5 align-top text-left font-sans text-[11px] font-bold text-slate-900 whitespace-normal break-words leading-tight"
+                    >
+                      <span className="block pr-2">CONSUM / DEPT. CALCUL</span>
+                      <ColumnResizeHandle
+                        onStartResize={(x) => startResize('calcDept', x, 148)}
+                        onReset={() => resetWidth('calcDept')}
+                      />
+                    </th>
+                  )}
                   <th
                     style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
                     className="relative border-b border-slate-300 bg-slate-200 px-1 py-2"
@@ -448,6 +1103,35 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
               <tbody>
                 {visibleRows.map(({ row, originalIndex }, rIdx) => {
                   const excelRowNum = (showAll ? 0 : (safePage - 1) * PAGE_SIZE) + rIdx + 2;
+                  const tripYmd = parseGitsDateYmd(row.dp) || parseGitsDateYmd(row.ds) || '';
+                  const pl = plate(row.a);
+                  const fl = resolveState ? resolveState.fleet[pl] : undefined;
+                  const truckDept = normalizeDeptName(fl?.d);
+                  const driverDept = resolveState
+                    ? normalizeDeptName(
+                        tripYmd
+                          ? resolveDriverDeptAtDate(
+                              row.b,
+                              tripYmd,
+                              resolveState.dept,
+                              resolveState.deptHistory
+                            )
+                          : resolveState.dept[norm(row.b)]
+                      )
+                    : '';
+                  const hasMismatch =
+                    Boolean(driverDept) &&
+                    Boolean(truckDept) &&
+                    !isNonOperationalDept(driverDept) &&
+                    !isNonOperationalDept(truckDept) &&
+                    driverDept !== truckDept;
+                  const resolvedDept = resolveState
+                    ? resolveGitsTripDept(row, resolveState, comunitateMinDays)
+                    : '';
+                  const resolvedNorm = resolveState
+                    ? resolveTripNormConsumption(row, resolveState, resolvedDept)
+                    : null;
+
                   return (
                     <tr key={`${originalIndex}-${row.a}`} className="hover:bg-slate-50">
                       <th
@@ -479,6 +1163,119 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                           </td>
                         );
                       })}
+                      {showCalcDeptCol && resolveState && onUpdateTripCalcDept && (
+                        <td
+                          style={{ width: `${calcDeptW}px`, minWidth: `${calcDeptW}px`, maxWidth: `${calcDeptW}px` }}
+                          className={`border-r border-b border-slate-200 p-0 align-top font-sans ${
+                            row.calcDept
+                              ? 'bg-emerald-50/75 text-emerald-950'
+                              : hasMismatch
+                                ? 'bg-amber-50/90 text-amber-950'
+                                : 'bg-white text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center">
+                            <select
+                              value={row.calcDept || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) {
+                                  onUpdateTripCalcDept(originalIndex, undefined);
+                                  return;
+                                }
+                                if (onApplyTripDeptScope) {
+                                  const targetNormL100 = fl
+                                    ? lookupNormForDeptOnTruck(
+                                        fl,
+                                        val,
+                                        resolveState.normRules || DEFAULT_NORM_RULES,
+                                        resolveState.fleet
+                                      )
+                                    : null;
+                                  setPendingScope({
+                                    indices: [originalIndex],
+                                    plates: [pl || row.a],
+                                    driverName: row.b,
+                                    driverDept,
+                                    truckDepts: truckDept ? [truckDept] : [],
+                                    tripDateLabel:
+                                      row.dp || row.ds
+                                        ? `${row.dp || ''}${row.dp && row.ds ? ' → ' : ''}${row.ds || ''}`
+                                        : '',
+                                    targetDept: val,
+                                    targetNormL100,
+                                    effectiveDate:
+                                      tripYmd || new Date().toISOString().slice(0, 10),
+                                  });
+                                } else {
+                                  onUpdateTripCalcDept(originalIndex, val);
+                                }
+                              }}
+                              aria-label={`Departament calcul consum pentru cursa ${row.a} ${row.b}`}
+                              className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-[11px] font-semibold focus:outline-2 focus:outline-slate-600"
+                            >
+                              <option value="">
+                                Auto ({resolvedDept}
+                                {resolvedNorm != null ? ` · ${fmtRo(resolvedNorm, 1)}` : ''}
+                                {hasMismatch ? ' ⚠' : ''})
+                              </option>
+                              {operationalDepartments.map((dep) => {
+                                const depNorm = fl
+                                  ? lookupNormForDeptOnTruck(
+                                      fl,
+                                      dep,
+                                      resolveState.normRules || DEFAULT_NORM_RULES,
+                                      resolveState.fleet
+                                    )
+                                  : null;
+                                return (
+                                  <option key={dep} value={dep}>
+                                    {dep}
+                                    {depNorm != null ? ` · ${fmtRo(depNorm, 1)}` : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            {row.calcDept && onApplyTripDeptScope && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const val = row.calcDept || '';
+                                  if (!val) return;
+                                  const targetNormL100 = fl
+                                    ? lookupNormForDeptOnTruck(
+                                        fl,
+                                        val,
+                                        resolveState.normRules || DEFAULT_NORM_RULES,
+                                        resolveState.fleet
+                                      )
+                                    : null;
+                                  setPendingScope({
+                                    indices: [originalIndex],
+                                    plates: [pl || row.a],
+                                    driverName: row.b,
+                                    driverDept,
+                                    truckDepts: truckDept ? [truckDept] : [],
+                                    tripDateLabel:
+                                      row.dp || row.ds
+                                        ? `${row.dp || ''}${row.dp && row.ds ? ' → ' : ''}${row.ds || ''}`
+                                        : '',
+                                    targetDept: val,
+                                    targetNormL100,
+                                    effectiveDate:
+                                      tripYmd || new Date().toISOString().slice(0, 10),
+                                  });
+                                }}
+                                title="Alege: doar pe această cursă sau mută camionul / șoferul"
+                                aria-label={`Opțiuni aplicare departament ${row.calcDept} pentru ${row.a}`}
+                                className="mr-1 shrink-0 rounded p-1 text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <ArrowRightLeft className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                       <td
                         style={{ width: `${actW}px`, minWidth: `${actW}px`, maxWidth: `${actW}px` }}
                         className="border-b border-slate-200 bg-white px-1 py-1 text-center"
@@ -539,6 +1336,179 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {pendingScope && onApplyTripDeptScope && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/75 px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Aplicare departament {pendingScope.targetDept}
+                  {pendingScope.targetNormL100 != null
+                    ? ` (${fmtRo(pendingScope.targetNormL100, 1)} L/100)`
+                    : ''}
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 truncate">
+                  {pendingScope.plates.join(', ')} · {pendingScope.driverName}
+                  {pendingScope.tripDateLabel ? ` · ${pendingScope.tripDateLabel}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingScope(null)}
+                aria-label="Anulează"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-700">
+                  {pendingScope.plates.length > 1 ? 'Camioane actuale' : 'Camion actual'}:{' '}
+                  <strong>{pendingScope.truckDepts.join(', ') || 'Nesetat'}</strong>
+                </span>
+                <span className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-700">
+                  Șofer actual: <strong>{pendingScope.driverDept || 'Nesetat'}</strong>
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyTripDeptScope(
+                      pendingScope.indices,
+                      pendingScope.targetDept,
+                      'trip_only',
+                      pendingScope.effectiveDate
+                    );
+                    setPendingScope(null);
+                  }}
+                  className="w-full rounded-xl border-2 border-emerald-500 bg-emerald-50/65 px-3.5 py-2.5 text-left hover:bg-emerald-50 transition-colors"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
+                    <Fuel className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    <span>
+                      {pendingScope.indices.length === 1
+                        ? 'Doar pe această cursă (foaie GITS)'
+                        : `Doar pe aceste ${pendingScope.indices.length} curse (foaie GITS)`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-emerald-900/80">
+                    Camionul și șoferul rămân pe departamentele lor actuale; se recalculează doar{' '}
+                    {pendingScope.indices.length === 1 ? 'această cursă' : 'aceste curse'} pe{' '}
+                    {pendingScope.targetDept}.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyTripDeptScope(
+                      pendingScope.indices,
+                      pendingScope.targetDept,
+                      'move_truck',
+                      pendingScope.effectiveDate
+                    );
+                    setPendingScope(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left hover:border-slate-300 hover:bg-slate-50 transition-colors"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Truck className="h-3.5 w-3.5 text-slate-700 shrink-0" />
+                    <span>
+                      Mută și {pendingScope.plates.length > 1 ? 'camioanele' : 'camionul'}{' '}
+                      {pendingScope.plates.join(', ')} pe {pendingScope.targetDept}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Actualizează departamentul și norma în CAMIOANE și aplică pe{' '}
+                    {pendingScope.indices.length === 1 ? 'această cursă' : 'aceste curse'}.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyTripDeptScope(
+                      pendingScope.indices,
+                      pendingScope.targetDept,
+                      'move_driver',
+                      pendingScope.effectiveDate
+                    );
+                    setPendingScope(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left hover:border-sky-300 hover:bg-sky-50/40 transition-colors"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <UserCheck className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+                    <span>Mută și șoferul {pendingScope.driverName} pe {pendingScope.targetDept}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Salvează schimbarea șoferului în SOFERI cu istoric din data de mai jos și aplică pe{' '}
+                    {pendingScope.indices.length === 1 ? 'această cursă' : 'aceste curse'}.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyTripDeptScope(
+                      pendingScope.indices,
+                      pendingScope.targetDept,
+                      'move_both',
+                      pendingScope.effectiveDate
+                    );
+                    setPendingScope(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left hover:border-amber-300 hover:bg-amber-50/40 transition-colors"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Users className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                    <span>
+                      Mută și {pendingScope.plates.length > 1 ? 'camioanele' : 'camionul'} și șoferul pe{' '}
+                      {pendingScope.targetDept}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Actualizează ambele departamente (camion + șofer cu istoric) și aplică pe{' '}
+                    {pendingScope.indices.length === 1 ? 'această cursă' : 'aceste curse'}.
+                  </p>
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Dată istoric șofer (dacă muți șoferul):</span>
+                </label>
+                <input
+                  type="date"
+                  value={pendingScope.effectiveDate}
+                  onChange={(e) =>
+                    setPendingScope((prev) =>
+                      prev ? { ...prev, effectiveDate: e.target.value } : null
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-mono-num font-semibold text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 bg-slate-50/70 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingScope(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Anulează
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

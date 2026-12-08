@@ -145,6 +145,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [globalDeptFilter, setGlobalDeptFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | RowStatus>('ALL');
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [truckDeptFilter, setTruckDeptFilter] = useState<string>('ALL');
   const [exportingPdf, setExportingPdf] = useState<'dashboard' | 'dept' | null>(null);
   const captureContainerRef = useRef<HTMLDivElement>(null);
   const deptPerfRef = useRef<HTMLElement>(null);
@@ -176,51 +177,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return Array.from(set);
   }, [fullState, departments, analizaRows]);
 
-  const { pairTripDepts, driverTripDepts } = useMemo(() => {
-    const pMap = new Map<string, Set<string>>();
-    const dMap = new Map<string, Set<string>>();
-    for (const g of gits) {
-      const td = resolveGitsTripDept(g, fullState, settings.comunitateMinDays);
-      const pl = plate(g.a);
-      const add = (rawName: string | undefined) => {
-        const dk = norm(rawName);
-        if (!dk) return;
-        let ds = dMap.get(dk);
-        if (!ds) {
-          ds = new Set<string>();
-          dMap.set(dk, ds);
-        }
-        ds.add(td);
-        if (pl) {
-          const pk = `${pl}|${dk}`;
-          let ps = pMap.get(pk);
-          if (!ps) {
-            ps = new Set<string>();
-            pMap.set(pk, ps);
-          }
-          ps.add(td);
-        }
-      };
-      add(g.b);
-      if (g.c) add(g.c);
-    }
-    return { pairTripDepts: pMap, driverTripDepts: dMap };
-  }, [gits, fullState, settings.comunitateMinDays]);
-
   const rowMatchesDept = (row: ComputedVolvoRow, targetDept: string): boolean => {
     if (!targetDept || targetDept === 'ALL') return true;
     const cleanTarget = normalizeDeptName(targetDept);
     const dk = norm(row.c.name);
-    const pk = `${row.c.pl}|${dk}`;
-    const pDepts = pairTripDepts.get(pk);
-    if (pDepts) return pDepts.has(cleanTarget);
-    const dDepts = driverTripDepts.get(dk);
-    if (dDepts) return dDepts.has(cleanTarget);
-    return (
-      normalizeDeptName(row.c.dep) === cleanTarget ||
-      normalizeDeptName(row.c.at) === cleanTarget ||
-      normalizeDeptName(row.c.z) === cleanTarget
-    );
+    const registered = normalizeDeptName((dk ? fullState.dept?.[dk] : '') || row.c.at);
+    const effectiveDriverDept = registered || normalizeDeptName(row.c.dep || row.c.z);
+    return effectiveDriverDept === cleanTarget;
   };
 
   const deptGits = useMemo(() => {
@@ -233,7 +196,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const deptComputedVolvo = useMemo(() => {
     if (globalDeptFilter === 'ALL') return computedVolvo;
     return computedVolvo.filter((row) => rowMatchesDept(row, globalDeptFilter));
-  }, [computedVolvo, globalDeptFilter, pairTripDepts, driverTripDepts]);
+  }, [computedVolvo, globalDeptFilter, fullState.dept]);
 
   const deptAnalizaRows = useMemo(() => {
     if (globalDeptFilter === 'ALL') return analizaRows;
@@ -283,11 +246,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         gitsPlinDen += g.km;
       }
       if (g.km > 0) {
+        const tripDept = resolveGitsTripDept(g, fullState, settings.comunitateMinDays);
         const resolvedEmp = resolveGitsEmptyConsumption(
           g,
           fleet,
           settings.tonnageCoeff,
-          fullState.normRules
+          fullState.normRules,
+          tripDept,
+          fullState.dept,
+          fullState.deptHistory
         );
         if (resolvedEmp != null && resolvedEmp > 0) {
           gitsGolNum += resolvedEmp * g.km;
@@ -327,6 +294,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         totalLitriVolvoEst += (kmV * (row.r.l as number)) / 100;
         volvoPlinNum += (row.r.l as number) * kmV;
         volvoPlinDen += kmV;
+      } else if (row.r.litriVolvoAbs != null && row.r.litriVolvoAbs > 0) {
+        totalLitriVolvoEst += row.r.litriVolvoAbs;
       }
       if (kmV > 0 && row.c.W != null && row.c.W > 0) {
         volvoGolNum += row.c.W * kmV;
@@ -500,7 +469,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     });
 
-    const byDept = withMeta.filter((x) => rowMatchesDept(x.row, deptFilter));
+    const cleanTruckDept =
+      truckDeptFilter === 'ALL' ? 'ALL' : normalizeDeptName(truckDeptFilter);
+    const byDept = withMeta.filter(
+      (x) =>
+        rowMatchesDept(x.row, deptFilter) &&
+        (cleanTruckDept === 'ALL' || normalizeDeptName(x.row.c.z) === cleanTruckDept)
+    );
 
     const counts = {
       ALL: byDept.length,
@@ -524,8 +499,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     settings.overLimitThreshold,
     statusFilter,
     deptFilter,
-    pairTripDepts,
-    driverTripDepts,
+    truckDeptFilter,
+    fullState.dept,
   ]);
 
   const isDefaultSettings =
@@ -533,7 +508,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     Math.abs(settings.overLimitThreshold - DEFAULT_SETTINGS.overLimitThreshold) < 0.001 &&
     settings.minKmScor === DEFAULT_SETTINGS.minKmScor &&
     settings.minKmAnaliza2 === DEFAULT_SETTINGS.minKmAnaliza2 &&
-    settings.comunitateMinDays === DEFAULT_SETTINGS.comunitateMinDays;
+    settings.comunitateMinDays === DEFAULT_SETTINGS.comunitateMinDays &&
+    (!settings.chartDepts || Object.keys(settings.chartDepts).length === 0);
 
   const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
   const monthLabel = isAllMonths
@@ -1064,6 +1040,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             include2025={include2025}
             onToggleInclude2025={onToggleInclude2025}
             periodLabel={!isAllMonths ? monthLabel : undefined}
+            chartDepts={settings.chartDepts}
+            onToggleDeptInCharts={(deptName, included) => {
+              const clean = normalizeDeptName(deptName);
+              if (!clean) return;
+              onUpdateSettings({
+                ...settings,
+                chartDepts: { ...(settings.chartDepts || {}), [clean]: included },
+              });
+            }}
           />
 
           {/* Top 3 Drivers Podium (Gold, Silver, Bronze) */}
@@ -1181,13 +1166,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <select
                   value={deptFilter}
                   onChange={(e) => setDeptFilter(e.target.value)}
-                  aria-label="Filtru departament status șoferi și camioane"
+                  aria-label="Filtru departament șofer status șoferi și camioane"
                   className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
                 >
-                  <option value="ALL">Toate departamentele</option>
+                  <option value="ALL">Șofer: Toate</option>
                   {allDeptOptions.map((d) => (
                     <option key={d} value={d}>
-                      Dept: {d}
+                      Șofer: {d}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={truckDeptFilter}
+                  onChange={(e) => setTruckDeptFilter(e.target.value)}
+                  aria-label="Filtru departament camion status șoferi și camioane"
+                  className="rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:bg-white focus:outline-none"
+                >
+                  <option value="ALL">Camion: Toate</option>
+                  {allDeptOptions.map((d) => (
+                    <option key={d} value={d}>
+                      Camion: {d}
                     </option>
                   ))}
                 </select>

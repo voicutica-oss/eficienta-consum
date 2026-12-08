@@ -5,7 +5,7 @@ import {
   QuickSaveDriverInput,
   UnregisteredDriverSuggestion,
 } from '../types/fleet';
-import { norm } from '../utils/fleetEngine';
+import { EXCLUSION_DEPARTMENT, isAutoExclusionDept, norm } from '../utils/fleetEngine';
 
 interface UnregisteredDriversSuggestionCardProps {
   drivers: UnregisteredDriverSuggestion[];
@@ -82,12 +82,13 @@ export const UnregisteredDriversSuggestionCard: React.FC<
   const buildPayload = (d: UnregisteredDriverSuggestion): QuickSaveDriverInput => {
     const edited = getEditedName(d);
     const normalizedEdited = norm(edited);
+    const chosenDept = getChosenDept(d);
     return {
       driverKey: d.driverKey,
-      department: getChosenDept(d),
+      department: chosenDept,
       newName: normalizedEdited && normalizedEdited !== d.driverKey ? edited : undefined,
       liquidated: Boolean(liquidatedOverrides[d.driverKey]),
-      excluded: Boolean(excludedOverrides[d.driverKey]),
+      excluded: Boolean(excludedOverrides[d.driverKey]) || isAutoExclusionDept(chosenDept),
     };
   };
 
@@ -182,7 +183,7 @@ export const UnregisteredDriversSuggestionCard: React.FC<
             isRenamed && Boolean(registeredDeptMap[normalizedEdited]);
           const chosen = getChosenDept(d);
           const isLiquidated = Boolean(liquidatedOverrides[d.driverKey]);
-          const isExcluded = Boolean(excludedOverrides[d.driverKey]);
+          const isExcluded = Boolean(excludedOverrides[d.driverKey]) || isAutoExclusionDept(chosen);
           const totalKm = d.kmVolvo > 0 ? d.kmVolvo : d.kmGits;
 
           return (
@@ -252,6 +253,11 @@ export const UnregisteredDriversSuggestionCard: React.FC<
                         {dep}
                       </option>
                     ))}
+                    {!departments.includes(EXCLUSION_DEPARTMENT) && (
+                      <option value={EXCLUSION_DEPARTMENT}>
+                        EXCLUS (Exclus din calcul)
+                      </option>
+                    )}
                   </select>
 
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100">

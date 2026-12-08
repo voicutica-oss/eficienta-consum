@@ -7,7 +7,7 @@ export function useChartMinKm(monthCount: number, stepPerMonth = 10000) {
 
   useEffect(() => {
     setCustomValue(null);
-  }, [safeMonths]);
+  }, [safeMonths, stepPerMonth]);
 
   const value = customValue ?? autoValue;
   const isCustom = customValue !== null && customValue !== autoValue;

@@ -20,6 +20,9 @@ import {
   DEFAULT_SETTINGS,
   fmtRo,
   getAvailableGitsYears,
+  isDeptIncludedInCharts,
+  isNonOperationalDept,
+  normalizeDeptName,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { useChartMinKm } from '../hooks/useChartMinKm';
@@ -34,6 +37,8 @@ interface AnnualReportSectionProps {
   include2025?: boolean;
   onToggleInclude2025?: (next: boolean) => void;
   periodLabel?: string;
+  chartDepts?: Record<string, boolean>;
+  onToggleDeptInCharts?: (dept: string, included: boolean) => void;
 }
 
 const DEPT_COLOR_MAP: Record<string, { stroke: string; text: string }> = {
@@ -112,6 +117,8 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   include2025: propInclude2025,
   onToggleInclude2025,
   periodLabel,
+  chartDepts,
+  onToggleDeptInCharts,
 }) => {
   const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
   const non2025Years = useMemo(
@@ -174,12 +181,29 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     [report.months, perMonthMinKm]
   );
 
+  const allToggleableDepts = useMemo(() => {
+    const set = new Set<string>(['EXTERN', 'INTERN', 'COMUNITATE']);
+    if (propDepartments) {
+      for (const d of propDepartments) {
+        const clean = normalizeDeptName(d);
+        if (clean && !isNonOperationalDept(clean)) set.add(clean);
+      }
+    }
+    for (const d of report.departments) {
+      const clean = normalizeDeptName(d);
+      if (clean && !isNonOperationalDept(clean)) set.add(clean);
+    }
+    return Array.from(set);
+  }, [propDepartments, report.departments]);
+
   const visibleDepartments = useMemo(() => {
     const base = propDepartments && propDepartments.length > 0 ? propDepartments : report.departments;
-    if (deptFilter === 'ALL') return report.departments;
-    if (report.departments.includes(deptFilter)) return [deptFilter];
-    return base.includes(deptFilter) ? [deptFilter] : report.departments;
-  }, [propDepartments, report.departments, deptFilter]);
+    if (deptFilter !== 'ALL') {
+      if (report.departments.includes(deptFilter)) return [deptFilter];
+      return base.includes(deptFilter) ? [deptFilter] : report.departments;
+    }
+    return report.departments.filter((d) => isDeptIncludedInCharts(d, chartDepts));
+  }, [propDepartments, report.departments, deptFilter, chartDepts]);
 
   const yearlyComparison = useMemo(() => {
     const yearsToCompare =
@@ -392,6 +416,39 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           </button>
         </div>
       </div>
+
+      {onToggleDeptInCharts && allToggleableDepts.length > 0 && (
+        <div
+          data-pdf-hide="true"
+          className="border-b border-slate-100 bg-slate-50/50 px-4 py-2 flex flex-wrap items-center gap-1.5 text-[11px]"
+        >
+          <span className="font-semibold text-slate-600 mr-1">Grupuri pe grafice:</span>
+          {allToggleableDepts.map((d) => {
+            const included = isDeptIncludedInCharts(d, chartDepts);
+            return (
+              <label
+                key={d}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors ${
+                  included
+                    ? 'border-emerald-200 bg-white text-slate-900 font-semibold shadow-2xs'
+                    : 'border-slate-200 bg-slate-100/70 text-slate-500'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={included}
+                  onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                  className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                />
+                <span>{d}</span>
+                <span className={`text-[10px] ${included ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  {included ? 'Inclus' : 'Exclus'}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
 
       {/* Annual Fleet Comparison Strip */}
       <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-100 border-b border-slate-100 bg-slate-50/40">
@@ -924,7 +981,9 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                 />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                 {(deptFilter === 'ALL'
-                  ? yearlyComparison.departments
+                  ? yearlyComparison.departments.filter((d) =>
+                      isDeptIncludedInCharts(d, chartDepts)
+                    )
                   : yearlyComparison.departments.includes(deptFilter)
                     ? [deptFilter]
                     : visibleDepartments

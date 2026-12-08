@@ -17,6 +17,7 @@ export interface AnalysisSettings {
   minKmScor: number;
   minKmAnaliza2: number;
   comunitateMinDays: number;
+  chartDepts?: Record<string, boolean>;
 }
 
 export interface SecuritySettings {
@@ -171,9 +172,38 @@ export interface AnnualTopDriverTruckRef {
   normat: number | null;
 }
 
+export interface DriverDeptChangePrompt {
+  id: string;
+  kind?: 'truck_switch' | 'trip_mismatch';
+  driverKey: string;
+  prevPlate: string;
+  newPlate: string;
+  fromDept: string;
+  toDept: string;
+  effectiveDate: string; // YYYY-MM-DD
+  tripKey?: string;
+  tripDateLabel?: string;
+  tripKm?: number;
+  driverNormL100?: number | null;
+  truckNormL100?: number | null;
+}
+
+export interface DriverDeptChangeResolution {
+  promptId: string;
+  driverKey: string;
+  newPlate: string;
+  tripKey?: string;
+  targetTripCalcDept?: string;
+  targetDriverDept?: string;
+  targetTruckDept?: string;
+  effectiveDate: string;
+}
+
+export type TripDeptApplyScope = 'trip_only' | 'move_truck' | 'move_driver' | 'move_both';
+
 export interface AnnualTopDriverItem {
-  rank: 1 | 2 | 3;
-  medal: 'AUR' | 'ARGINT' | 'BRONZ';
+  rank: number;
+  medal: 'AUR' | 'ARGINT' | 'BRONZ' | null;
   driverKey: string;
   displayName: string;
   dept: string;
@@ -217,6 +247,7 @@ export interface AnnualTopDriversResult {
   minMonthsThreshold: number;
   hasVolvoTelemetry: boolean;
   top3: AnnualTopDriverItem[];
+  runnersUp: AnnualTopDriverItem[];
 }
 
 export interface GitsRecord {
@@ -230,12 +261,14 @@ export interface GitsRecord {
   full: number | null; // Consum plin
   emp: number | null; // Consum gol
   t: number; // Tonaj mediu / km
+  calcDept?: string; // Departament consum ales explicit pentru aceasta cursa (ex. INTERN / EXTERN)
 }
 
 export interface VolvoRawRow {
   b: string; // Raw Şoferi (First Last)
   c: string; // Vehicule (plate)
   z: number; // Batch import timestamp ID
+  monthKey?: string; // Optional YYYY-MM parsed from sheet name
   d: number | null; // Condus (km)
   e: number | null; // Control viteză de croazieră (%)
   f: number | null; // Sarcină motor (%)
@@ -249,6 +282,7 @@ export interface VolvoRawRow {
   n: number | null; // Anticipare și frânare
   o: number | null; // Total opriri (cantitate)
   p: number | null; // Total utilizare frâne (cantitate)
+  litriVolvoAbs?: number | null; // Litri consumati Volvo from Column Q
 }
 
 export interface FleetTruckMeta {
@@ -389,6 +423,10 @@ export interface DriverDiffItem {
   kind: 'new' | 'modified';
   incomingDept: string;
   existingDept?: string;
+  incomingLiquidated?: boolean;
+  existingLiquidated?: boolean;
+  incomingExcluded?: boolean;
+  existingExcluded?: boolean;
 }
 
 export interface ImportDiffPreview {
@@ -412,8 +450,12 @@ export interface PendingImportState {
   diffPreview?: ImportDiffPreview;
   selectedTruckDiffs: string[];
   selectedDriverDiffs: string[];
+  selectedDriverDiffsToLiquidate: string[];
+  selectedDriverDiffsToExclude: string[];
   selectedAbsentTrucksToSell: string[];
   selectedAbsentDriversToLiquidate: string[];
+  selectedAbsentDriversToExclude: string[];
+  overrideMonthKey?: string;
 }
 
 export type ColumnFilterValue =

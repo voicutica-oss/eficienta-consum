@@ -13,6 +13,7 @@ import {
   GitsRecord,
   LiquidatedDriverMap,
   MonthlyTruckCountRow,
+  NormRulesConfig,
 } from '../types/fleet';
 import {
   computeExcessLiters,
@@ -1119,7 +1120,11 @@ export function exportAnalizaPivotToPdf(
   void saveJsPdf(doc, `ANALIZA_Parametri_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
-export function buildCamioaneWorkbook(fleet: FleetTruckMap, plates: string[]): XLSX.WorkBook {
+export function buildCamioaneWorkbook(
+  fleet: FleetTruckMap,
+  plates: string[],
+  normRules?: NormRulesConfig
+): XLSX.WorkBook {
   const aoa: (string | number)[][] = [
     ['LISTĂ CAMIOANE FLOTĂ', '', '', '', '', '', ''],
     [
@@ -1157,11 +1162,51 @@ export function buildCamioaneWorkbook(fleet: FleetTruckMap, plates: string[]): X
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Camioane');
+
+  if (normRules && Object.keys(normRules.rules || {}).length > 0) {
+    const deptSet = new Set<string>(['EXTERN', 'INTERN', 'ALT_CONSUM']);
+    for (const key of Object.keys(normRules.rules)) {
+      const idx = key.indexOf('|');
+      if (idx > 0) {
+        const d = key.slice(idx + 1).trim();
+        if (d && d !== 'COMUNITATE') deptSet.add(d);
+      }
+    }
+    const depts = Array.from(deptSet);
+    const years = Array.from(
+      new Set([
+        ...(normRules.years || []),
+        ...Object.keys(normRules.rules)
+          .map((k) => Number(k.split('|')[0]))
+          .filter((y) => Number.isFinite(y)),
+      ])
+    ).sort((a, b) => b - a);
+    const rulesAoa: (string | number)[][] = [
+      ['An Fabricație', ...depts.map((d) => (d === 'ALT_CONSUM' ? 'ALT CONSUM' : d))],
+      ...years.map((y) => [
+        y,
+        ...depts.map((d) => {
+          const val =
+            normRules.rules[`${y}|${d}`] ??
+            (d === 'ALT_CONSUM' ? normRules.rules[`${y}|COMUNITATE`] : undefined);
+          return typeof val === 'number' && val > 0 ? val : '';
+        }),
+      ]),
+    ];
+    const wsRules = XLSX.utils.aoa_to_sheet(rulesAoa);
+    wsRules['!cols'] = [{ wch: 15 }, ...depts.map(() => ({ wch: 14 }))];
+    XLSX.utils.book_append_sheet(wb, wsRules, 'Norme Automate');
+  }
+
   return wb;
 }
 
-export function exportCamioaneToExcel(fleet: FleetTruckMap, plates: string[]): void {
-  const wb = buildCamioaneWorkbook(fleet, plates);
+export function exportCamioaneToExcel(
+  fleet: FleetTruckMap,
+  plates: string[],
+  normRules?: NormRulesConfig
+): void {
+  const wb = buildCamioaneWorkbook(fleet, plates, normRules);
   void saveExcelWorkbook(wb, `Lista_Camioane_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 

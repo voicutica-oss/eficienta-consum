@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Download, FileText, History, Plus, Search, Upload, Users, X } from 'lucide-react';
 import {
+  DriverDeptHistoryMap,
   DriverDeptMap,
   ExcludedDriverMap,
+  FleetTruckMap,
   GitsRecord,
   LiquidatedDriverMap,
   QuickSaveDriverInput,
@@ -12,9 +14,14 @@ import {
 import {
   colLetter,
   DEFAULT_DEPARTMENTS,
+  EXCLUSION_DEPARTMENT,
+  isAutoExclusionDept,
+  isDeptIncludedInCharts,
   norm,
   normalizeDeptName,
+  parseGitsDateMs,
   parseGitsDateYmd,
+  plate,
   swap,
 } from '../utils/fleetEngine';
 import { exportSoferiToExcel, exportSoferiToPdf } from '../utils/exporters';
@@ -25,6 +32,8 @@ import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggesti
 
 interface SoferiViewProps {
   dept: DriverDeptMap;
+  deptHistory?: DriverDeptHistoryMap;
+  fleet?: FleetTruckMap;
   liquidatedDrivers: LiquidatedDriverMap;
   excludedDrivers: ExcludedDriverMap;
   volvo: VolvoRawRow[];
@@ -34,7 +43,13 @@ interface SoferiViewProps {
   onAddDepartment: (name: string) => void;
   onDeleteDepartment: (name: string) => void;
   onGoToImport: () => void;
-  onUpdateDriverDept: (driverKey: string, department: string, effectiveDate?: string) => void;
+  onUpdateDriverDept: (
+    driverKey: string,
+    department: string,
+    effectiveDate?: string,
+    truckUpdate?: { plateKey: string; department: string }
+  ) => void;
+  onDeleteDriverDeptHistory?: (driverKey: string, effectiveDate: string) => void;
   onToggleDriverLiquidated: (driverKey: string, liquidated: boolean) => void;
   onToggleDriverExcluded: (driverKey: string, excluded: boolean) => void;
   onBatchExcludeLiquidatedDrivers: (excluded: boolean) => void;
@@ -43,6 +58,8 @@ interface SoferiViewProps {
   unregisteredDrivers?: UnregisteredDriverSuggestion[];
   onQuickSaveDriver?: (item: QuickSaveDriverInput) => void;
   onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
+  chartDepts?: Record<string, boolean>;
+  onToggleDeptInCharts?: (dept: string, included: boolean) => void;
 }
 
 const COLS = [
@@ -63,6 +80,8 @@ const DEFAULT_WIDTHS: Record<string, number> = {
 
 export const SoferiView: React.FC<SoferiViewProps> = ({
   dept,
+  deptHistory = {},
+  fleet = {},
   liquidatedDrivers,
   excludedDrivers,
   volvo,
@@ -73,6 +92,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   onDeleteDepartment,
   onGoToImport,
   onUpdateDriverDept,
+  onDeleteDriverDeptHistory,
   onToggleDriverLiquidated,
   onToggleDriverExcluded,
   onBatchExcludeLiquidatedDrivers,
@@ -81,6 +101,8 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   unregisteredDrivers = [],
   onQuickSaveDriver,
   onQuickSaveAllDrivers,
+  chartDepts,
+  onToggleDeptInCharts,
 }) => {
   const [newDriver, setNewDriver] = useState('');
   const [newDeptName, setNewDeptName] = useState('');
@@ -93,6 +115,10 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     oldDept: string;
     newDept: string;
     effectiveDate: string;
+    lastPlate?: string;
+    lastTruckDept?: string;
+    truckMode: 'keep_separate' | 'sync_same' | 'custom';
+    targetTruckDept: string;
   } | null>(null);
 
   const defaultDeptSet = useMemo(() => new Set<string>(DEFAULT_DEPARTMENTS), []);
@@ -126,29 +152,52 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   }, [dept, liquidatedDrivers, excludedDrivers]);
 
   const driverLastTripMap = useMemo(() => {
-    const map = new Map<string, { lastDate: string; lastDateYmd?: string; tripCount: number }>();
-    if (!gits) return map;
-    for (const g of gits) {
-      const dr1 = norm(g.b);
-      const dr2 = norm(g.c);
-      const dateStr = g.ds || g.dp || '';
-      if (!dateStr) continue;
-      const ymd = parseGitsDateYmd(dateStr) || undefined;
+    const map = new Map<
+      string,
+      { lastDate: string; lastDateYmd?: string; lastDateMs: number; lastPlate?: string; tripCount: number }
+    >();
+    if (gits) {
+      for (const g of gits) {
+        const dr1 = norm(g.b);
+        const dr2 = norm(g.c);
+        const dateStr = g.ds || g.dp || '';
+        if (!dateStr) continue;
+        const ymd = parseGitsDateYmd(dateStr) || undefined;
+        const ms = parseGitsDateMs(g.ds || g.dp) ?? 0;
+        const pl = plate(g.a);
 
-      const record = (dKey: string) => {
-        if (!dKey) return;
-        const cur = map.get(dKey);
-        if (!cur || dateStr > cur.lastDate) {
-          map.set(dKey, { lastDate: dateStr, lastDateYmd: ymd, tripCount: (cur?.tripCount || 0) + 1 });
-        } else {
-          map.set(dKey, { lastDate: cur.lastDate, lastDateYmd: cur.lastDateYmd, tripCount: cur.tripCount + 1 });
-        }
-      };
-      if (dr1) record(dr1);
-      if (dr2) record(dr2);
+        const record = (dKey: string) => {
+          if (!dKey) return;
+          const cur = map.get(dKey);
+          if (!cur || ms >= cur.lastDateMs) {
+            map.set(dKey, {
+              lastDate: dateStr,
+              lastDateYmd: ymd,
+              lastDateMs: ms,
+              lastPlate: pl || cur?.lastPlate,
+              tripCount: (cur?.tripCount || 0) + 1,
+            });
+          } else {
+            map.set(dKey, { ...cur, tripCount: cur.tripCount + 1 });
+          }
+        };
+        if (dr1) record(dr1);
+        if (dr2) record(dr2);
+      }
+    }
+    for (const v of volvo) {
+      const dKey = norm(swap(v.b));
+      const pl = plate(v.c);
+      if (!dKey || !pl || map.has(dKey)) continue;
+      map.set(dKey, {
+        lastDate: '',
+        lastDateMs: 0,
+        lastPlate: pl,
+        tripCount: 0,
+      });
     }
     return map;
-  }, [gits]);
+  }, [gits, volvo]);
 
   const { activeDrivers, liquidatedList, excludedCount } = useMemo(() => {
     const set = new Set<string>([
@@ -163,7 +212,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     const history: string[] = [];
     let excl = 0;
     for (const k of all) {
-      if (excludedDrivers[k]) excl++;
+      if (excludedDrivers[k] || isAutoExclusionDept(dept[k])) excl++;
       if (liquidatedDrivers[k]) history.push(k);
       else active.push(k);
     }
@@ -179,11 +228,15 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     const q = search.trim().toLowerCase();
     return base.filter((k) => {
       const d = dept[k] || 'EXTERN';
-      if (deptFilter !== 'ALL' && d !== deptFilter) return false;
+      if (deptFilter === 'EXCLUS') {
+        if (!excludedDrivers[k] && !isAutoExclusionDept(d)) return false;
+      } else if (deptFilter !== 'ALL' && d !== deptFilter) {
+        return false;
+      }
       if (q && !k.toLowerCase().includes(q) && !d.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [viewMode, activeDrivers, liquidatedList, search, dept, deptFilter]);
+  }, [viewMode, activeDrivers, liquidatedList, search, dept, deptFilter, excludedDrivers]);
 
   const handleAddNew = () => {
     const nk = norm(newDriver);
@@ -237,6 +290,11 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                 Dept: {d === 'EXTERN' ? 'EXTERN (Implicit)' : d}
               </option>
             ))}
+            {!departments.includes(EXCLUSION_DEPARTMENT) && (
+              <option value={EXCLUSION_DEPARTMENT}>
+                Dept: EXCLUS (Excluși din calcul)
+              </option>
+            )}
             <option value="ALL">Toate departamentele</option>
           </select>
           <button
@@ -262,32 +320,85 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
       {/* Departments Management Strip */}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-slate-700 mr-1">Departamente:</span>
-          {DEFAULT_DEPARTMENTS.map((d) => (
-            <span
-              key={d}
-              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700"
-            >
-              {d}
-            </span>
-          ))}
-          {customDepartments.map((d) => (
-            <span
-              key={d}
-              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-900"
-            >
-              <span>{d}</span>
-              <button
-                type="button"
-                onClick={() => onDeleteDepartment(d)}
-                title={`Șterge departamentul ${d}`}
-                aria-label={`Șterge departamentul ${d}`}
-                className="rounded p-0.5 text-sky-700 hover:bg-sky-200/70 hover:text-red-700"
+          <span className="font-semibold text-slate-700 mr-1">Departamente (bifa = inclus în grafic):</span>
+          {DEFAULT_DEPARTMENTS.map((d) => {
+            const inChart = isDeptIncludedInCharts(d, chartDepts);
+            return (
+              <label
+                key={d}
+                title={inChart ? `${d}: inclus în grafice` : `${d}: exclus din grafice`}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium transition-colors ${
+                  inChart
+                    ? 'border-emerald-200 bg-emerald-50/70 text-slate-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-500'
+                }`}
               >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
+                {onToggleDeptInCharts && (
+                  <input
+                    type="checkbox"
+                    checked={inChart}
+                    onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                    aria-label={`${d} inclus în grafic`}
+                    className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                  />
+                )}
+                <span className="font-semibold text-slate-800">{d}</span>
+                {onToggleDeptInCharts && (
+                  <span className={`text-[10px] ${inChart ? 'text-emerald-700' : 'text-slate-400'}`}>
+                    {inChart ? 'în grafic' : 'exclus'}
+                  </span>
+                )}
+              </label>
+            );
+          })}
+          <span
+            title="Orice șofer trecut pe EXCLUS este exclus automat din calcule"
+            className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 font-semibold text-red-800"
+          >
+            {EXCLUSION_DEPARTMENT} (Exclus din calcul)
+          </span>
+          {customDepartments.map((d) => {
+            const inChart = isDeptIncludedInCharts(d, chartDepts);
+            return (
+              <span
+                key={d}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold transition-colors ${
+                  inChart
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    : 'border-sky-200 bg-sky-50 text-sky-900'
+                }`}
+              >
+                {onToggleDeptInCharts && (
+                  <label
+                    title={inChart ? `${d}: inclus în grafice` : `${d}: exclus din grafice`}
+                    className="inline-flex cursor-pointer items-center gap-1"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={inChart}
+                      onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                      aria-label={`${d} inclus în grafic`}
+                      className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                    />
+                    <span>{d}</span>
+                    <span className={`text-[10px] font-medium ${inChart ? 'text-emerald-700' : 'text-slate-500'}`}>
+                      {inChart ? 'în grafic' : 'exclus'}
+                    </span>
+                  </label>
+                )}
+                {!onToggleDeptInCharts && <span>{d}</span>}
+                <button
+                  type="button"
+                  onClick={() => onDeleteDepartment(d)}
+                  title={`Șterge departamentul ${d}`}
+                  aria-label={`Șterge departamentul ${d}`}
+                  className="rounded p-0.5 text-sky-700 hover:bg-sky-200/70 hover:text-red-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -522,7 +633,8 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                   const hasEntry = dept[dKey] != null;
                   const dVal = dept[dKey] || '';
                   const isLiq = Boolean(liquidatedDrivers[dKey]);
-                  const isExcluded = Boolean(excludedDrivers[dKey]);
+                  const isExcluded = Boolean(excludedDrivers[dKey]) || isAutoExclusionDept(dVal);
+                  const driverTransitions = deptHistory[dKey] || [];
                   const isEditingName = editingDriverKey === dKey;
                   const numeW = getWidth('nume');
                   const deptW = getWidth('dept');
@@ -594,11 +706,17 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                             if (!newDept || newDept === dVal) return;
                             const lastTrip = driverLastTripMap.get(dKey);
                             const defaultDate = lastTrip?.lastDateYmd || new Date().toISOString().slice(0, 10);
+                            const lastPlate = lastTrip?.lastPlate;
+                            const lastTruckDept = lastPlate ? normalizeDeptName(fleet[lastPlate]?.d) : '';
                             setPendingDeptChange({
                               driverKey: dKey,
                               oldDept: dVal,
                               newDept,
                               effectiveDate: defaultDate,
+                              lastPlate,
+                              lastTruckDept,
+                              truckMode: 'keep_separate',
+                              targetTruckDept: lastTruckDept || newDept,
                             });
                           }}
                           className="w-full bg-transparent px-2 py-1.5 font-medium focus:outline-2 focus:outline-slate-600"
@@ -609,10 +727,44 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                               {d}
                             </option>
                           ))}
+                          {!departments.includes(EXCLUSION_DEPARTMENT) && (
+                            <option value={EXCLUSION_DEPARTMENT}>
+                              EXCLUS (Exclus din calcul)
+                            </option>
+                          )}
                         </select>
-                        {driverLastTripMap.get(dKey) && (
+                        {driverLastTripMap.get(dKey)?.lastDate && (
                           <div className="px-2 pb-1 text-[10px] text-slate-500 font-mono-num whitespace-normal break-words leading-tight">
                             Ultima cursă: <strong className="text-slate-700">{driverLastTripMap.get(dKey)?.lastDate}</strong>
+                          </div>
+                        )}
+                        {driverTransitions.length > 0 && (
+                          <div className="px-2 pb-1.5 space-y-0.5">
+                            {driverTransitions.map((tr) => {
+                              const [yy, mm, dd] = tr.effectiveDate.split('-');
+                              const dateRo = yy && mm && dd ? `${dd}.${mm}.${yy}` : tr.effectiveDate;
+                              return (
+                                <div
+                                  key={`${tr.effectiveDate}-${tr.toDept}`}
+                                  className="inline-flex items-center gap-1 mr-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-mono-num text-slate-600"
+                                >
+                                  <span>
+                                    {dateRo}: {tr.fromDept} → <strong className="text-slate-800">{tr.toDept}</strong>
+                                  </span>
+                                  {onDeleteDriverDeptHistory && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteDriverDeptHistory(dKey, tr.effectiveDate)}
+                                      title="Șterge intrarea din istoric"
+                                      aria-label={`Șterge istoricul din ${tr.effectiveDate}`}
+                                      className="text-slate-400 hover:text-red-600"
+                                    >
+                                      <X className="h-2.5 w-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </td>
@@ -741,6 +893,86 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                 Această dată va fi utilizată în istoric pentru calculul corect al curselor și rapoartelor.
               </p>
             </div>
+
+            {pendingDeptChange.lastPlate && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs">
+                <div className="font-semibold text-slate-800">
+                  Mașina asociată ({pendingDeptChange.lastPlate}
+                  {pendingDeptChange.lastTruckDept ? ` · acum ${pendingDeptChange.lastTruckDept}` : ''}):
+                </div>
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="radio"
+                      name="soferi-truck-sync"
+                      checked={pendingDeptChange.truckMode === 'keep_separate'}
+                      onChange={() =>
+                        setPendingDeptChange({ ...pendingDeptChange, truckMode: 'keep_separate' })
+                      }
+                      className="accent-slate-700"
+                    />
+                    <span>
+                      Doar șoferul (mașina rămâne{' '}
+                      <strong>{pendingDeptChange.lastTruckDept || 'neschimbată'}</strong>)
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="radio"
+                      name="soferi-truck-sync"
+                      checked={pendingDeptChange.truckMode === 'sync_same'}
+                      onChange={() =>
+                        setPendingDeptChange({
+                          ...pendingDeptChange,
+                          truckMode: 'sync_same',
+                          targetTruckDept: pendingDeptChange.newDept,
+                        })
+                      }
+                      className="accent-emerald-700"
+                    />
+                    <span>
+                      Mută amândoi pe <strong>{pendingDeptChange.newDept}</strong>
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="radio"
+                      name="soferi-truck-sync"
+                      checked={pendingDeptChange.truckMode === 'custom'}
+                      onChange={() =>
+                        setPendingDeptChange({ ...pendingDeptChange, truckMode: 'custom' })
+                      }
+                      className="accent-sky-700"
+                    />
+                    <span>Alege separat departamentul mașinii</span>
+                  </label>
+                  {pendingDeptChange.truckMode === 'custom' && (
+                    <select
+                      value={pendingDeptChange.targetTruckDept}
+                      onChange={(e) =>
+                        setPendingDeptChange({
+                          ...pendingDeptChange,
+                          targetTruckDept: e.target.value,
+                        })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-700 focus:outline-none"
+                    >
+                      {departments.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                      {!departments.includes(EXCLUSION_DEPARTMENT) && (
+                        <option value={EXCLUSION_DEPARTMENT}>
+                          EXCLUS (Exclus din calcul)
+                        </option>
+                      )}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
@@ -752,10 +984,22 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const truckUpdate =
+                    pendingDeptChange.lastPlate &&
+                    pendingDeptChange.truckMode !== 'keep_separate'
+                      ? {
+                          plateKey: pendingDeptChange.lastPlate,
+                          department:
+                            pendingDeptChange.truckMode === 'sync_same'
+                              ? pendingDeptChange.newDept
+                              : pendingDeptChange.targetTruckDept,
+                        }
+                      : undefined;
                   onUpdateDriverDept(
                     pendingDeptChange.driverKey,
                     pendingDeptChange.newDept,
-                    pendingDeptChange.effectiveDate
+                    pendingDeptChange.effectiveDate,
+                    truckUpdate
                   );
                   setPendingDeptChange(null);
                 }}

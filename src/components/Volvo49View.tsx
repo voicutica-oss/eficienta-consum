@@ -48,7 +48,7 @@ interface Volvo49ViewProps {
   onGoToImport: () => void;
 }
 
-const STRING_COL_INDICES = new Set([0, 1, 2, 25, 45]);
+const STRING_COL_INDICES = new Set([0, 1, 2, 16, 25, 45]);
 const PAGE_SIZE = 80;
 
 const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(

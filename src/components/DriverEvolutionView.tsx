@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { DriverEvolutionSummary } from '../types/fleet';
-import { fmtRo } from '../utils/fleetEngine';
+import { fmtRo, normalizeDeptName } from '../utils/fleetEngine';
 import {
   appendDriverEvolutionTableToDoc,
   exportDriverEvolutionTableToPdf,
@@ -44,6 +44,8 @@ interface DriverEvolutionViewProps {
   months: { monthKey: string; label: string; shortLabel: string }[];
   drivers: DriverEvolutionSummary[];
   departments: string[];
+  truckDeptFilter?: string;
+  onChangeTruckDeptFilter?: (dept: string) => void;
   availableMonths?: { key: string; label: string }[];
   selectedMonths?: string[];
   onChangeMonths?: (months: string[]) => void;
@@ -157,6 +159,8 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   months,
   drivers,
   departments,
+  truckDeptFilter = 'ALL',
+  onChangeTruckDeptFilter,
   availableMonths = [],
   selectedMonths = ['ALL'],
   onChangeMonths,
@@ -176,7 +180,8 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   const multiCardRef = useRef<HTMLElement>(null);
 
   const effectiveMonthsCount = activeMonthCount ?? Math.max(1, months.length);
-  const minKmCtrl = useChartMinKm(effectiveMonthsCount);
+  const isInternDept = normalizeDeptName(deptFilter) === 'INTERN';
+  const minKmCtrl = useChartMinKm(effectiveMonthsCount, isInternDept ? 500 : 10000);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
     'cf_cols_driver_evo_v2',
@@ -218,8 +223,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       if (d.totalKm < minKmCtrl.value) return false;
       if (
         deptFilter !== 'ALL' &&
-        d.dept !== deptFilter &&
-        !d.deptsInvolved?.includes(deptFilter)
+        normalizeDeptName(d.dept) !== normalizeDeptName(deptFilter)
       ) {
         return false;
       }
@@ -430,6 +434,23 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
               </button>
             ))}
           </div>
+
+          {onChangeTruckDeptFilter && (
+            <select
+              value={truckDeptFilter}
+              onChange={(e) => onChangeTruckDeptFilter(e.target.value)}
+              aria-label="Filtru departament camion"
+              title="Filtrează consumurile doar pe camioanele din departamentul selectat"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+            >
+              <option value="ALL">Camion: Toate</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  Camion: {d}
+                </option>
+              ))}
+            </select>
+          )}
 
           <ChartMinKmControl
             value={minKmCtrl.value}

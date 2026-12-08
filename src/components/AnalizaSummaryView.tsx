@@ -16,9 +16,10 @@ import {
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
   fmtRo,
+  isDeptIncludedInCharts,
+  isNonOperationalDept,
   norm,
   normalizeDeptName,
-  plate,
   resolveGitsTripDept,
   toggleMonthSelection,
 } from '../utils/fleetEngine';
@@ -61,6 +62,8 @@ interface AnalizaSummaryViewProps {
     filteredVolvo?: ComputedVolvoRow[]
   ) => Promise<void> | void;
   onGoToImport: () => void;
+  chartDepts?: Record<string, boolean>;
+  onToggleDeptInCharts?: (dept: string, included: boolean) => void;
 }
 
 const SUMMARY_COLS = [
@@ -122,6 +125,8 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   onExportExcel,
   onExportPdf,
   onGoToImport,
+  chartDepts,
+  onToggleDeptInCharts,
 }) => {
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [exportingKey, setExportingKey] = useState<'all' | 'cons' | 'km' | null>(null);
@@ -169,37 +174,6 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     [fullState, activeGits, fleet, dept]
   );
 
-  const { pairTripDepts, driverTripDepts } = useMemo(() => {
-    const pMap = new Map<string, Set<string>>();
-    const dMap = new Map<string, Set<string>>();
-    for (const g of activeGits) {
-      const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
-      const pl = plate(g.a);
-      const add = (rawName: string | undefined) => {
-        const dk = norm(rawName);
-        if (!dk) return;
-        let ds = dMap.get(dk);
-        if (!ds) {
-          ds = new Set<string>();
-          dMap.set(dk, ds);
-        }
-        ds.add(td);
-        if (pl) {
-          const pk = `${pl}|${dk}`;
-          let ps = pMap.get(pk);
-          if (!ps) {
-            ps = new Set<string>();
-            pMap.set(pk, ps);
-          }
-          ps.add(td);
-        }
-      };
-      add(g.b);
-      if (g.c) add(g.c);
-    }
-    return { pairTripDepts: pMap, driverTripDepts: dMap };
-  }, [activeGits, stateForResolve, comunitateMinDays]);
-
   const filteredRows = useMemo(() => {
     if (deptFilter === 'ALL') return rows;
     return rows.filter((r) => normalizeDeptName(r.departament) === deptFilter);
@@ -207,16 +181,14 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
 
   const filteredVolvoRows = useMemo(() => {
     if (deptFilter === 'ALL') return volvoRows;
+    const cleanTarget = normalizeDeptName(deptFilter);
     return volvoRows.filter((row) => {
       const dk = norm(row.c.name);
-      const pk = `${row.c.pl}|${dk}`;
-      const pDepts = pairTripDepts.get(pk);
-      if (pDepts) return pDepts.has(deptFilter);
-      const dDepts = driverTripDepts.get(dk);
-      if (dDepts) return dDepts.has(deptFilter);
-      return normalizeDeptName(row.c.at || row.c.dep || row.c.z) === deptFilter;
+      const registered = normalizeDeptName((dk ? dept?.[dk] : '') || row.c.at);
+      const effectiveDept = registered || normalizeDeptName(row.c.dep || row.c.z);
+      return effectiveDept === cleanTarget;
     });
-  }, [volvoRows, deptFilter, pairTripDepts, driverTripDepts]);
+  }, [volvoRows, deptFilter, dept]);
 
   const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
   const monthLabel = isAllMonths
@@ -303,20 +275,25 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     };
   }, [filteredRows]);
 
+  const chartEligibleRows = useMemo(() => {
+    if (deptFilter !== 'ALL') return filteredRows;
+    return filteredRows.filter((r) => isDeptIncludedInCharts(r.departament, chartDepts));
+  }, [filteredRows, deptFilter, chartDepts]);
+
   const chartConsRows = useMemo(
     () =>
-      filteredRows.filter(
+      chartEligibleRows.filter(
         (r) => Math.max(r.condusVolvoKm, r.kmGits) >= chartConsMinKm.value
       ),
-    [filteredRows, chartConsMinKm.value]
+    [chartEligibleRows, chartConsMinKm.value]
   );
 
   const chartKmRows = useMemo(
     () =>
-      filteredRows.filter(
+      chartEligibleRows.filter(
         (r) => Math.max(r.condusVolvoKm, r.kmGits) >= chartKmMinKm.value
       ),
-    [filteredRows, chartKmMinKm.value]
+    [chartEligibleRows, chartKmMinKm.value]
   );
 
   const maxCons = useMemo(
@@ -720,6 +697,47 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                 activeMonthCount={activeMonthCount}
                 onSelectMonth={(m) => onChangeMonths(toggleMonthSelection(selectedMonths, m))}
               />
+
+              {onToggleDeptInCharts && (
+                <div
+                  data-pdf-hide="true"
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+                >
+                  <span className="font-semibold text-slate-700 mr-1">
+                    Grupuri pe grafice:
+                  </span>
+                  {deptOptions
+                    .filter((d) => !isNonOperationalDept(d))
+                    .map((d) => {
+                      const included = isDeptIncludedInCharts(d, chartDepts);
+                      return (
+                        <label
+                          key={d}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors ${
+                            included
+                              ? 'border-emerald-200 bg-emerald-50/70 text-slate-900 font-semibold'
+                              : 'border-slate-200 bg-slate-50 text-slate-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={included}
+                            onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                            className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                          />
+                          <span>{d}</span>
+                          <span
+                            className={`text-[10px] ${
+                              included ? 'text-emerald-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {included ? 'Inclus' : 'Exclus'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {/* Chart 1: Consum Plin vs Gol pe Departament */}

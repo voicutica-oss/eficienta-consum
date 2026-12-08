@@ -10,12 +10,16 @@ interface PendingImportCardProps {
   onToggleTarget: (target: SheetTargetKey) => void;
   onToggleTruckDiff?: (plateKey: string) => void;
   onToggleDriverDiff?: (driverKey: string) => void;
+  onToggleDriverDiffLiquidate?: (driverKey: string) => void;
+  onToggleDriverDiffExclude?: (driverKey: string) => void;
   onToggleAbsentTruck?: (plateKey: string) => void;
   onToggleAbsentDriver?: (driverKey: string) => void;
+  onToggleAbsentDriverExclude?: (driverKey: string) => void;
   onBatchDiffSelect?: (
     kind: 'camioane' | 'soferi',
     action: 'all' | 'none' | 'new_only'
   ) => void;
+  onUpdateOverrideMonthKey?: (monthKey: string) => void;
   onConfirm: (mode: 'add' | 'rep') => void;
   onCancel: () => void;
 }
@@ -33,9 +37,13 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
   onToggleTarget,
   onToggleTruckDiff,
   onToggleDriverDiff,
+  onToggleDriverDiffLiquidate,
+  onToggleDriverDiffExclude,
   onToggleAbsentTruck,
   onToggleAbsentDriver,
+  onToggleAbsentDriverExclude,
   onBatchDiffSelect,
+  onUpdateOverrideMonthKey,
   onConfirm,
   onCancel,
 }) => {
@@ -64,8 +72,8 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
   const driverItems = pending.diffPreview?.soferi?.items ?? [];
   const driverUnchanged = pending.diffPreview?.soferi?.unchangedCount ?? 0;
 
-  const absentTrucks = pending.diffPreview?.absentTrucks ?? [];
-  const absentDrivers = pending.diffPreview?.absentDrivers ?? [];
+  const absentTrucks = showCamioaneDiff ? (pending.diffPreview?.absentTrucks ?? []) : [];
+  const absentDrivers = showSoferiDiff ? (pending.diffPreview?.absentDrivers ?? []) : [];
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-4 shadow-xs">
@@ -135,6 +143,48 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                 {fallbackTarget ? counts[fallbackTarget] : 0}
               </span>{' '}
               rânduri · Se va citi prima foaie ({pending.detected.allSheetNames[0] || 'CSV'}).
+            </div>
+          )}
+
+          {pending.selectedTargets.includes('volvo') && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-slate-900">Luna atribuită pentru datele Volvo:</div>
+                <div className="text-[11px] text-slate-500">
+                  Rapoartele Volvo nu conțin date calendaristice. Alege luna pentru care încarci acest fișier:
+                </div>
+              </div>
+              <select
+                value={pending.overrideMonthKey ?? ''}
+                onChange={(e) => onUpdateOverrideMonthKey?.(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-slate-500 focus:outline-none"
+              >
+                <option value="">Detectează automat (coloana Q / foi / nume fișier)</option>
+                <option value="2026-01">Ianuarie 2026</option>
+                <option value="2026-02">Februarie 2026</option>
+                <option value="2026-03">Martie 2026</option>
+                <option value="2026-04">Aprilie 2026</option>
+                <option value="2026-05">Mai 2026</option>
+                <option value="2026-06">Iunie 2026</option>
+                <option value="2026-07">Iulie 2026</option>
+                <option value="2026-08">August 2026</option>
+                <option value="2026-09">Septembrie 2026</option>
+                <option value="2026-10">Octombrie 2026</option>
+                <option value="2026-11">Noiembrie 2026</option>
+                <option value="2026-12">Decembrie 2026</option>
+                <option value="2025-01">Ianuarie 2025</option>
+                <option value="2025-02">Februarie 2025</option>
+                <option value="2025-03">Martie 2025</option>
+                <option value="2025-04">Aprilie 2025</option>
+                <option value="2025-05">Mai 2025</option>
+                <option value="2025-06">Iunie 2025</option>
+                <option value="2025-07">Iulie 2025</option>
+                <option value="2025-08">August 2025</option>
+                <option value="2025-09">Septembrie 2025</option>
+                <option value="2025-10">Octombrie 2025</option>
+                <option value="2025-11">Noiembrie 2025</option>
+                <option value="2025-12">Decembrie 2025</option>
+              </select>
             </div>
           )}
 
@@ -279,15 +329,17 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                       Toți șoferii din fișier există deja cu același departament — nu sunt modificări de salvat.
                     </div>
                   ) : (
-                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded">
+                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded">
                       {driverItems.map((item) => {
                         const checked = pending.selectedDriverDiffs.includes(item.key);
+                        const isLiq = pending.selectedDriverDiffsToLiquidate.includes(item.key);
+                        const isExcl = pending.selectedDriverDiffsToExclude.includes(item.key);
                         return (
-                          <label
+                          <div
                             key={item.key}
-                            className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50"
+                            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50"
                           >
-                            <span className="flex items-center gap-2 min-w-0">
+                            <label className="flex cursor-pointer items-center gap-2 min-w-0">
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -306,14 +358,39 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                               <span className="font-medium text-slate-900 truncate">
                                 {item.key}
                               </span>
-                            </span>
-                            <span className="font-mono-num text-[11px] text-slate-600 shrink-0">
-                              {item.existingDept ? `${item.existingDept} → ` : ''}
-                              <span className="font-semibold text-slate-900">
-                                {item.incomingDept}
+                              <span className="font-mono-num text-[11px] text-slate-500 shrink-0">
+                                {item.existingDept ? `${item.existingDept} → ` : ''}
+                                <span className="font-semibold text-slate-800">
+                                  {item.incomingDept}
+                                </span>
                               </span>
-                            </span>
-                          </label>
+                            </label>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100">
+                                <input
+                                  type="checkbox"
+                                  checked={isLiq}
+                                  onChange={() => onToggleDriverDiffLiquidate?.(item.key)}
+                                  className="h-3 w-3 rounded border-slate-300 accent-amber-600"
+                                />
+                                <span className={isLiq ? 'font-semibold text-amber-800' : ''}>
+                                  Lichidat
+                                </span>
+                              </label>
+                              <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100">
+                                <input
+                                  type="checkbox"
+                                  checked={isExcl}
+                                  onChange={() => onToggleDriverDiffExclude?.(item.key)}
+                                  className="h-3 w-3 rounded border-slate-300 accent-red-700"
+                                />
+                                <span className={isExcl ? 'font-semibold text-red-700' : ''}>
+                                  Exclus din calcul
+                                </span>
+                              </label>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -330,7 +407,7 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                         Camioane sau șoferi fără activitate / absenți în noul import
                       </div>
                       <p className="text-[11px] text-red-900/90 mt-0.5">
-                        Următorii șoferi sau camioane există în sistem dar nu apar în datele importate. Bifează-le dacă s-au vândut sau s-au lichidat:
+                        Următorii șoferi sau camioane există în sistem dar nu apar în datele importate. Bifează-le dacă s-au vândut, s-au lichidat sau trebuie excluse din calcul:
                       </p>
                     </div>
                   </div>
@@ -372,27 +449,41 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
                       <div className="font-semibold text-slate-900">
                         Șoferi absenți în import ({absentDrivers.length}):
                       </div>
-                      <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded">
+                      <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded">
                         {absentDrivers.map((dr) => {
-                          const checked = pending.selectedAbsentDriversToLiquidate.includes(dr);
+                          const liqChecked = pending.selectedAbsentDriversToLiquidate.includes(dr);
+                          const exclChecked = pending.selectedAbsentDriversToExclude.includes(dr);
                           return (
-                            <label
+                            <div
                               key={dr}
-                              className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50"
+                              className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50"
                             >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => onToggleAbsentDriver?.(dr)}
-                                  className="h-3.5 w-3.5 rounded border-slate-300 accent-red-700"
-                                />
-                                <span className="font-medium text-slate-900">{dr}</span>
-                              </span>
-                              <span className="text-[11px] font-medium text-red-700">
-                                Marchează ca lichidat
-                              </span>
-                            </label>
+                              <span className="font-medium text-slate-900">{dr}</span>
+                              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100">
+                                  <input
+                                    type="checkbox"
+                                    checked={liqChecked}
+                                    onChange={() => onToggleAbsentDriver?.(dr)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 accent-amber-600"
+                                  />
+                                  <span className={liqChecked ? 'font-semibold text-amber-800' : ''}>
+                                    Lichidat
+                                  </span>
+                                </label>
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100">
+                                  <input
+                                    type="checkbox"
+                                    checked={exclChecked}
+                                    onChange={() => onToggleAbsentDriverExclude?.(dr)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 accent-red-700"
+                                  />
+                                  <span className={exclChecked ? 'font-semibold text-red-700' : ''}>
+                                    Exclus din calcul
+                                  </span>
+                                </label>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>

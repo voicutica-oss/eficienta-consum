@@ -326,7 +326,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {(Math.abs(settings.tonnageCoeff - DEFAULT_SETTINGS.tonnageCoeff) >= 0.001 ||
                 Math.abs(settings.overLimitThreshold - DEFAULT_SETTINGS.overLimitThreshold) >= 0.001 ||
                 settings.minKmScor !== DEFAULT_SETTINGS.minKmScor ||
-                settings.minKmAnaliza2 !== DEFAULT_SETTINGS.minKmAnaliza2) && (
+                settings.minKmAnaliza2 !== DEFAULT_SETTINGS.minKmAnaliza2 ||
+                (settings.chartDepts && Object.keys(settings.chartDepts).length > 0)) && (
                 <button
                   type="button"
                   onClick={() => onUpdateSettings(DEFAULT_SETTINGS)}

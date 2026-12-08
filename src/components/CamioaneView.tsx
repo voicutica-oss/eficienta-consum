@@ -5,9 +5,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudDownload,
   Download,
+  FileSpreadsheet,
   FileText,
   Plus,
+  RefreshCw,
+  Save,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -20,14 +24,18 @@ import {
   FleetTruckMeta,
   GitsRecord,
   NormRulesConfig,
+  PendingImportState,
   VolvoRawRow,
 } from '../types/fleet';
 import {
   colLetter,
   DEFAULT_DEPARTMENTS,
+  EXCLUSION_DEPARTMENT,
   getNormRuleDeptLabel,
   getNormRuleKey,
   getTruckState,
+  isAutoExclusionDept,
+  isDeptIncludedInCharts,
   NORM_RULE_DEPTS,
   normalizeDeptName,
   parseNum,
@@ -38,6 +46,9 @@ import { exportCamioaneToExcel, exportCamioaneToPdf } from '../utils/exporters';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { DualScrollContainer } from './DualScrollContainer';
+import { PendingImportCard } from './PendingImportCard';
+
+type SheetTargetKey = 'gits' | 'volvo' | 'camioane' | 'soferi';
 
 interface CamioaneViewProps {
   fleet: FleetTruckMap;
@@ -49,8 +60,26 @@ interface CamioaneViewProps {
   onDeleteDepartment: (name: string) => void;
   normRules: NormRulesConfig;
   onUpdateNormRules: (next: NormRulesConfig) => void;
+  onSaveNormRules?: () => void;
+  onSyncNormRulesFromFleet?: (mode: 'missing_only' | 'overwrite_from_fleet') => void;
   onApplyNormRules: (mode: 'missing_only' | 'overwrite_matching') => void;
   onGoToImport: () => void;
+  onImportCamioaneFile?: (file: File) => void;
+  onPullCamioaneGoogleSheet?: () => Promise<void> | void;
+  syncingGoogleSheet?: boolean;
+  pendingImport?: PendingImportState | null;
+  pendingCounts?: Record<SheetTargetKey, number>;
+  onTogglePendingTarget?: (target: SheetTargetKey) => void;
+  onToggleTruckDiff?: (plateKey: string) => void;
+  onToggleDriverDiff?: (driverKey: string) => void;
+  onToggleDriverDiffLiquidate?: (driverKey: string) => void;
+  onToggleDriverDiffExclude?: (driverKey: string) => void;
+  onToggleAbsentTruck?: (plateKey: string) => void;
+  onToggleAbsentDriver?: (driverKey: string) => void;
+  onToggleAbsentDriverExclude?: (driverKey: string) => void;
+  onBatchDiffSelect?: (kind: 'camioane' | 'soferi', action: 'all' | 'none' | 'new_only') => void;
+  onConfirmImport?: (mode: 'add' | 'rep') => void;
+  onCancelImport?: () => void;
   onUpdateTruck: (plateKey: string, field: keyof FleetTruckMeta, value: string) => void;
   onToggleTruckAltConsum: (plateKey: string, altConsum: boolean) => void;
   onToggleTruckSold: (plateKey: string, sold: boolean) => void;
@@ -58,6 +87,8 @@ interface CamioaneViewProps {
   onBatchExcludeSold: (excluded: boolean) => void;
   onRenameTruck: (oldPlate: string, newPlate: string) => void;
   onDeleteTruck: (plateKey: string) => void;
+  chartDepts?: Record<string, boolean>;
+  onToggleDeptInCharts?: (dept: string, included: boolean) => void;
 }
 
 type TruckFilter = string;
@@ -102,10 +133,30 @@ const EditableCellInput: React.FC<EditableCellInputProps> = ({
   onCommit,
 }) => {
   const [draft, setDraft] = useState(value);
+  const draftRef = useRef(value);
+  const lastCommittedRef = useRef(value);
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
 
   useEffect(() => {
     setDraft(value);
+    draftRef.current = value;
+    lastCommittedRef.current = value;
   }, [value]);
+
+  const flushCommit = () => {
+    if (draftRef.current !== lastCommittedRef.current) {
+      const next = draftRef.current;
+      lastCommittedRef.current = next;
+      onCommitRef.current(next);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      flushCommit();
+    };
+  }, []);
 
   return (
     <input
@@ -113,12 +164,12 @@ const EditableCellInput: React.FC<EditableCellInputProps> = ({
       inputMode={inputMode}
       value={draft}
       placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        if (draft !== value) {
-          onCommit(draft);
-        }
+      onChange={(e) => {
+        const next = e.target.value;
+        draftRef.current = next;
+        setDraft(next);
       }}
+      onBlur={flushCommit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.currentTarget.blur();
@@ -139,8 +190,26 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   onDeleteDepartment,
   normRules,
   onUpdateNormRules,
+  onSaveNormRules,
+  onSyncNormRulesFromFleet,
   onApplyNormRules,
   onGoToImport,
+  onImportCamioaneFile,
+  onPullCamioaneGoogleSheet,
+  syncingGoogleSheet = false,
+  pendingImport = null,
+  pendingCounts,
+  onTogglePendingTarget,
+  onToggleTruckDiff,
+  onToggleDriverDiff,
+  onToggleDriverDiffLiquidate,
+  onToggleDriverDiffExclude,
+  onToggleAbsentTruck,
+  onToggleAbsentDriver,
+  onToggleAbsentDriverExclude,
+  onBatchDiffSelect,
+  onConfirmImport,
+  onCancelImport,
   onUpdateTruck,
   onToggleTruckAltConsum,
   onToggleTruckSold,
@@ -148,6 +217,8 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   onBatchExcludeSold,
   onRenameTruck,
   onDeleteTruck,
+  chartDepts,
+  onToggleDeptInCharts,
 }) => {
   const [newPlate, setNewPlate] = useState('');
   const [newDeptName, setNewDeptName] = useState('');
@@ -213,7 +284,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     let altConsumCount = 0;
     for (const p of allPlates) {
       const meta = fleet[p];
-      if (meta?.exclusDinCalcul) excludedCount++;
+      if (meta?.exclusDinCalcul || isAutoExclusionDept(meta?.d)) excludedCount++;
       if (meta?.altConsum) altConsumCount++;
       if (meta?.vanduta) {
         sold++;
@@ -238,15 +309,18 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     return allPlates.filter((p) => {
       const meta = fleet[p] || {};
       const isSold = Boolean(meta.vanduta);
+      const isExcl = Boolean(meta.exclusDinCalcul) || isAutoExclusionDept(meta.d);
       const ts = getTruckState(p, fleet);
 
-      if (filter === 'INCOMPLETE' && (isSold || ts === '')) return false;
+      if (filter === 'INCOMPLETE' && (isSold || isExcl || ts === '')) return false;
       if (filter === 'SOLD' && !isSold) return false;
+      if (filter === 'EXCLUS' && !isExcl) return false;
       if (filter === 'ALT_CONSUM' && !meta.altConsum) return false;
       if (
         filter !== 'ALL' &&
         filter !== 'INCOMPLETE' &&
         filter !== 'SOLD' &&
+        filter !== 'EXCLUS' &&
         filter !== 'ALT_CONSUM' &&
         (isSold || normalizeDeptName(meta.d) !== filter)
       ) {
@@ -329,7 +403,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     const base: string[] = [...NORM_RULE_DEPTS];
     const seen = new Set<string>(base);
     for (const d of departments) {
-      if (d === 'COMUNITATE' || seen.has(d)) continue;
+      if (d === 'COMUNITATE' || isAutoExclusionDept(d) || seen.has(d)) continue;
       seen.add(d);
       base.push(d);
     }
@@ -403,20 +477,22 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     <div className="space-y-4">
 
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            CAMIOANE — Date Tehnice &amp; Norme Automate
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Configurează consumul normat automat pe an fabricație și departament (EXTERN, INTERN, ALT CONSUM) sau editează individual
-          </p>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+              CAMIOANE — Date Tehnice &amp; Norme Automate
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Configurează consumul normat automat pe an fabricație și departament (EXTERN, INTERN, ALT CONSUM) sau editează individual.
+            </p>
+          </div>
+          {statusMessage && (
+            <span className="text-xs font-medium text-emerald-700 shrink-0">{statusMessage}</span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {statusMessage && (
-            <span className="text-xs font-medium text-slate-700">{statusMessage}</span>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setRulesOpen((v) => !v)}
@@ -437,13 +513,41 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => exportCamioaneToExcel(fleet, filteredPlates)}
+            onClick={() => exportCamioaneToExcel(fleet, filteredPlates, normRules)}
             disabled={filteredPlates.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-emerald-700" />
             <span>Export Excel</span>
           </button>
+          {onImportCamioaneFile && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors whitespace-nowrap">
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-100" />
+              <span>Importă Sheet CAMIOANE</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onImportCamioaneFile(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
+          {onPullCamioaneGoogleSheet && (
+            <button
+              type="button"
+              disabled={syncingGoogleSheet}
+              onClick={() => void onPullCamioaneGoogleSheet()}
+              title="Descarcă direct foaia CAMIOANE din Google Sheet (cu norme și departamente)"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            >
+              <CloudDownload className={`h-3.5 w-3.5 text-emerald-700 ${syncingGoogleSheet ? 'animate-pulse' : ''}`} />
+              <span>{syncingGoogleSheet ? 'Se descarcă...' : 'Din Google Sheet'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onGoToImport}
@@ -454,6 +558,24 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
           </button>
         </div>
       </div>
+
+      {pendingImport && pendingCounts && onTogglePendingTarget && onConfirmImport && onCancelImport && (
+        <PendingImportCard
+          pending={pendingImport}
+          counts={pendingCounts}
+          onToggleTarget={onTogglePendingTarget}
+          onToggleTruckDiff={onToggleTruckDiff}
+          onToggleDriverDiff={onToggleDriverDiff}
+          onToggleDriverDiffLiquidate={onToggleDriverDiffLiquidate}
+          onToggleDriverDiffExclude={onToggleDriverDiffExclude}
+          onToggleAbsentTruck={onToggleAbsentTruck}
+          onToggleAbsentDriver={onToggleAbsentDriver}
+          onToggleAbsentDriverExclude={onToggleAbsentDriverExclude}
+          onBatchDiffSelect={onBatchDiffSelect}
+          onConfirm={onConfirmImport}
+          onCancel={onCancelImport}
+        />
+      )}
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] lg:grid-cols-4">
@@ -495,35 +617,88 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
       {/* Departments Management Strip */}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-semibold text-slate-700 mr-1">Departamente:</span>
-          {DEFAULT_DEPARTMENTS.map((d) => (
-            <span
-              key={d}
-              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700"
-            >
-              {d}
-            </span>
-          ))}
-          {customDepartments.map((d) => (
-            <span
-              key={d}
-              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-900"
-            >
-              <span>{d}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (filter === d) setFilter('ALL');
-                  onDeleteDepartment(d);
-                }}
-                title={`Șterge departamentul ${d}`}
-                aria-label={`Șterge departamentul ${d}`}
-                className="rounded p-0.5 text-sky-700 hover:bg-sky-200/70 hover:text-red-700"
+          <span className="font-semibold text-slate-700 mr-1">Departamente (bifa = inclus în grafic):</span>
+          {DEFAULT_DEPARTMENTS.map((d) => {
+            const inChart = isDeptIncludedInCharts(d, chartDepts);
+            return (
+              <label
+                key={d}
+                title={inChart ? `${d}: inclus în grafice` : `${d}: exclus din grafice`}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium transition-colors ${
+                  inChart
+                    ? 'border-emerald-200 bg-emerald-50/70 text-slate-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-500'
+                }`}
               >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
+                {onToggleDeptInCharts && (
+                  <input
+                    type="checkbox"
+                    checked={inChart}
+                    onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                    aria-label={`${d} inclus în grafic`}
+                    className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                  />
+                )}
+                <span className="font-semibold text-slate-800">{d}</span>
+                {onToggleDeptInCharts && (
+                  <span className={`text-[10px] ${inChart ? 'text-emerald-700' : 'text-slate-400'}`}>
+                    {inChart ? 'în grafic' : 'exclus'}
+                  </span>
+                )}
+              </label>
+            );
+          })}
+          <span
+            title="Orice mașină sau șofer trecut pe EXCLUS este exclus automat din calcule"
+            className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 font-semibold text-red-800"
+          >
+            {EXCLUSION_DEPARTMENT} (Exclus din calcul)
+          </span>
+          {customDepartments.map((d) => {
+            const inChart = isDeptIncludedInCharts(d, chartDepts);
+            return (
+              <span
+                key={d}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold transition-colors ${
+                  inChart
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    : 'border-sky-200 bg-sky-50 text-sky-900'
+                }`}
+              >
+                {onToggleDeptInCharts && (
+                  <label
+                    title={inChart ? `${d}: inclus în grafice` : `${d}: exclus din grafice`}
+                    className="inline-flex cursor-pointer items-center gap-1"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={inChart}
+                      onChange={(e) => onToggleDeptInCharts(d, e.target.checked)}
+                      aria-label={`${d} inclus în grafic`}
+                      className="h-3 w-3 rounded border-slate-300 accent-emerald-700"
+                    />
+                    <span>{d}</span>
+                    <span className={`text-[10px] font-medium ${inChart ? 'text-emerald-700' : 'text-slate-500'}`}>
+                      {inChart ? 'în grafic' : 'exclus'}
+                    </span>
+                  </label>
+                )}
+                {!onToggleDeptInCharts && <span>{d}</span>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filter === d) setFilter('ALL');
+                    onDeleteDepartment(d);
+                  }}
+                  title={`Șterge departamentul ${d}`}
+                  aria-label={`Șterge departamentul ${d}`}
+                  className="rounded p-0.5 text-sky-700 hover:bg-sky-200/70 hover:text-red-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -786,6 +961,32 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
               camioane se potrivesc regulilor configurate ({totalAffectedByRules.missingCount} fără normat completat)
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {onSyncNormRulesFromFleet && (
+                <button
+                  type="button"
+                  onClick={() => onSyncNormRulesFromFleet('overwrite_from_fleet')}
+                  title="Preia automat normele (An × Departament) din camioanele importate în sheet-ul CAMIOANE"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100 whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 text-sky-700" />
+                  <span>Preia norme din CAMIOANE</span>
+                </button>
+              )}
+              {onSaveNormRules && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (document.activeElement instanceof HTMLElement) {
+                      document.activeElement.blur();
+                    }
+                    setTimeout(() => onSaveNormRules(), 20);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Salvează normele</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={totalAffectedByRules.missingCount === 0}
@@ -818,6 +1019,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
               { key: 'INCOMPLETE', label: `Incomplete (${stats.incomplete})` },
               ...departments.map((d) => ({ key: d, label: d })),
               { key: 'ALT_CONSUM', label: `Alt consum (${stats.altConsumCount})` },
+              { key: 'EXCLUS', label: `Excluse (${stats.excludedCount})` },
               { key: 'SOLD', label: `Vândute (${stats.sold})` },
             ].map((item) => (
               <button
@@ -980,10 +1182,11 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                 const meta = fleet[p] || {};
                 const isSold = Boolean(meta.vanduta);
                 const isAltConsum = Boolean(meta.altConsum);
-                const isExcluded = Boolean(meta.exclusDinCalcul);
+                const isAutoExclDept = isAutoExclusionDept(meta.d);
+                const isExcluded = Boolean(meta.exclusDinCalcul) || isAutoExclDept;
                 const ts = getTruckState(p, fleet);
                 const incField = (val: unknown) => {
-                  if (isSold) return 'bg-slate-50 text-slate-400';
+                  if (isSold || isAutoExclDept) return 'bg-slate-50 text-slate-400';
                   return val == null || val === ''
                     ? 'bg-amber-50/90 text-amber-950'
                     : 'bg-white text-slate-900';
@@ -1063,6 +1266,11 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                             {d}
                           </option>
                         ))}
+                        {!departments.includes(EXCLUSION_DEPARTMENT) && (
+                          <option value={EXCLUSION_DEPARTMENT}>
+                            EXCLUS (Exclus din calcul)
+                          </option>
+                        )}
                         <option value="ALT_CONSUM">ALT CONSUM</option>
                       </select>
                     </td>

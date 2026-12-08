@@ -8,7 +8,6 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
-  AppStorageState,
   ColumnFilterMap,
   ComputedVolvoRow,
   DriverDeptHistoryMap,
@@ -18,12 +17,10 @@ import {
   LiquidatedDriverMap,
 } from '../types/fleet';
 import {
-  DEFAULT_SETTINGS,
   fmtRo,
+  isNonOperationalDept,
   norm,
   normalizeDeptName,
-  plate,
-  resolveGitsTripDept,
 } from '../utils/fleetEngine';
 import { exportAnalizaPivotToPdf } from '../utils/exporters';
 import { useResizableColumns } from '../hooks/useResizableColumns';
@@ -223,10 +220,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   liquidatedDrivers,
   departments = [],
   externalDeptFilter,
-  gits = [],
   dept = {},
-  deptHistory,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
   periodLabel,
 }) => {
   // Exclude liquidated drivers from active parameter rows
@@ -259,47 +253,12 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   );
   const totalPivotTableWidth = PIVOT_COLUMNS.reduce((sum, c) => sum + getWidth(c.key), 0);
 
-  const { pairTripDepts, driverTripDepts } = useMemo(() => {
-    const pMap = new Map<string, Set<string>>();
-    const dMap = new Map<string, Set<string>>();
-    if (gits.length === 0) return { pairTripDepts: pMap, driverTripDepts: dMap };
-
-    const fullLike: AppStorageState = {
-      gits,
-      volvo: [],
-      fleet,
-      dept,
-      deptHistory,
-    };
-
-    for (const g of gits) {
-      const td = resolveGitsTripDept(g, fullLike, comunitateMinDays);
-      const pl = plate(g.a);
-      const addDriver = (rawName: string | undefined) => {
-        const dk = norm(rawName);
-        if (!dk) return;
-        let ds = dMap.get(dk);
-        if (!ds) {
-          ds = new Set<string>();
-          dMap.set(dk, ds);
-        }
-        ds.add(td);
-        if (pl) {
-          const pk = `${pl}|${dk}`;
-          let ps = pMap.get(pk);
-          if (!ps) {
-            ps = new Set<string>();
-            pMap.set(pk, ps);
-          }
-          ps.add(td);
-        }
-      };
-      addDriver(g.b);
-      if (g.c) addDriver(g.c);
-    }
-
-    return { pairTripDepts: pMap, driverTripDepts: dMap };
-  }, [gits, fleet, dept, deptHistory, comunitateMinDays]);
+  const getDriverDeptForRow = (row: ComputedVolvoRow): string => {
+    const dk = norm(row.c.name);
+    const registered = normalizeDeptName((dk ? dept[dk] : '') || row.c.at);
+    if (registered) return registered;
+    return normalizeDeptName(row.c.dep || row.c.z);
+  };
 
   const slicerOptions = useMemo(() => {
     const years = new Set<number>();
@@ -309,12 +268,10 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
     for (const r of activeRows) {
       if (r.c.an != null) years.add(r.c.an);
       const z = normalizeDeptName(r.c.z);
-      const at = normalizeDeptName(r.c.at);
       if (z) deptCam.add(z);
-      if (at) deptSof.add(at);
-    }
-    for (const ds of driverTripDepts.values()) {
-      for (const td of ds) deptSof.add(td);
+      const dk = norm(r.c.name);
+      const drvDept = normalizeDeptName((dk ? dept[dk] : '') || r.c.at);
+      if (drvDept && !isNonOperationalDept(drvDept)) deptSof.add(drvDept);
     }
 
     return {
@@ -322,7 +279,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
       deptCam: Array.from(deptCam).sort(),
       deptSof: Array.from(deptSof).sort(),
     };
-  }, [activeRows, departments, driverTripDepts]);
+  }, [activeRows, departments, dept]);
 
   const slicerFilteredRows = useMemo(() => {
     const vehFilter = colFilters['vehicule'];
@@ -334,22 +291,14 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
       if (targetCam !== 'ALL' && normalizeDeptName(row.c.z) !== targetCam) return false;
       if (targetSof !== 'ALL') {
         const dk = norm(row.c.name);
-        const pk = `${row.c.pl}|${dk}`;
-        const pDepts = pairTripDepts.get(pk);
-        const dDepts = driverTripDepts.get(dk);
-        if (pDepts) {
-          if (!pDepts.has(targetSof)) return false;
-        } else if (dDepts) {
-          if (!dDepts.has(targetSof)) return false;
-        } else {
-          const fallbackDept = normalizeDeptName(row.c.at || row.c.dep || row.c.z);
-          if (fallbackDept !== targetSof) return false;
-        }
+        const registered = normalizeDeptName((dk ? dept[dk] : '') || row.c.at);
+        const effectiveDriverDept = registered || normalizeDeptName(row.c.dep || row.c.z);
+        if (effectiveDriverDept !== targetSof) return false;
       }
       if (vehFilter && !matchColumnFilter(row.c.pl, vehFilter)) return false;
       return true;
     });
-  }, [activeRows, filterAn, filterDeptCamion, filterDeptSofer, colFilters, pairTripDepts, driverTripDepts]);
+  }, [activeRows, filterAn, filterDeptCamion, filterDeptSofer, colFilters, dept]);
 
   const driverGroups = useMemo<DriverPivotGroup[]>(() => {
     const byDriver = new Map<string, ComputedVolvoRow[]>();
@@ -375,7 +324,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
           plate: plateKey,
           an: vRows[0]?.c.an,
           deptCamion: vRows[0]?.c.z || '',
-          deptSofer: vRows[0]?.c.at || '',
+          deptSofer: getDriverDeptForRow(vRows[0]),
           isSold: Boolean(fleet[plateKey]?.vanduta),
           metrics: computePivotMetrics(vRows),
         }))
@@ -391,7 +340,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
     }
 
     return groups;
-  }, [slicerFilteredRows, fleet]);
+  }, [slicerFilteredRows, fleet, dept]);
 
   const uniqueSets = useMemo(() => {
     const drivers = new Set<string>();

@@ -11,10 +11,11 @@ import {
   computeAnnualTop3Drivers,
   fmtRo,
   getAvailableGitsYears,
+  normalizeDeptName,
+  parseTripMonthKey,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
-import { parseTripMonthKey } from '../utils/fleetEngine';
 import { useChartMinKm } from '../hooks/useChartMinKm';
 import { ChartMinKmControl } from './ChartMinKmControl';
 
@@ -29,8 +30,10 @@ interface AnnualTopDriversSectionProps {
   onQuickSaveAllDrivers?: (items: QuickSaveDriverInput[]) => void;
 }
 
+type MedalType = 'AUR' | 'ARGINT' | 'BRONZ';
+
 const MEDAL_CONFIG: Record<
-  AnnualTopDriverItem['medal'],
+  MedalType,
   {
     label: string;
     rimStroke: string;
@@ -83,8 +86,8 @@ const MEDAL_CONFIG: Record<
 };
 
 const MedalBadgeSvg: React.FC<{
-  rank: 1 | 2 | 3;
-  medal: AnnualTopDriverItem['medal'];
+  rank: number;
+  medal: MedalType;
 }> = ({ rank, medal }) => {
   const cfg = MEDAL_CONFIG[medal];
   return (
@@ -158,6 +161,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
 
   const [selectedYear, setSelectedYear] = useState<number>(preferredYear);
   const [deptFilter, setDeptFilter] = useState<string>(externalDeptFilter || 'EXTERN');
+  const [truckDeptFilter, setTruckDeptFilter] = useState<string>('ALL');
   const [showCriteria, setShowCriteria] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
@@ -185,19 +189,21 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
     return Math.max(1, set.size);
   }, [state.gits, selectedYear]);
 
-  const minKmCtrl = useChartMinKm(yearMonthsCount);
+  const isInternDept = normalizeDeptName(deptFilter) === 'INTERN';
+  const minKmCtrl = useChartMinKm(yearMonthsCount, isInternDept ? 500 : 10000);
 
   const result = useMemo(
     () =>
       computeAnnualTop3Drivers(state, selectedYear, {
         deptFilter,
+        truckDeptFilter,
         tonnageCoeff: settings.tonnageCoeff,
         minKmScor: settings.minKmScor,
         comunitateMinDays: settings.comunitateMinDays,
         overLimitThreshold: settings.overLimitThreshold,
         minKmOverride: minKmCtrl.value,
       }),
-    [state, selectedYear, deptFilter, settings, minKmCtrl.value]
+    [state, selectedYear, deptFilter, truckDeptFilter, settings, minKmCtrl.value]
   );
 
   if (availableYears.length === 0) {
@@ -211,10 +217,10 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
       await exportSingleElementToPdf({
         element: sectionRef.current,
         title: periodLabel
-          ? `Top 3 Soferi (${periodLabel}) — Clasament Riguros`
-          : `Top 3 Soferi Anual (${result.year}) — Clasament Riguros`,
-        subtitle: `Departament: ${deptFilter === 'ALL' ? 'Toti' : deptFilter} · ${result.eligibleCount} eligibili (>= ${result.minKmThreshold.toLocaleString('ro-RO')} km, >= ${result.minMonthsThreshold} luni)`,
-        filename: `Top3_Soferi_${periodLabel ? periodLabel.replace(/\s+/g, '_') : result.year}_${deptFilter}.pdf`,
+          ? `Top 3 Medalii + Locurile 4–5 (${periodLabel})`
+          : `Top 3 Medalii + Locurile 4–5 (${result.year})`,
+        subtitle: `Departament: ${deptFilter === 'ALL' ? 'Toți (fără INTERN)' : deptFilter} · ${result.eligibleCount} eligibili (>= ${result.minKmThreshold.toLocaleString('ro-RO')} km, >= ${result.minMonthsThreshold} luni)`,
+        filename: `Top_Soferi_${periodLabel ? periodLabel.replace(/\s+/g, '_') : result.year}_${deptFilter}.pdf`,
       });
     } finally {
       setExportingPdf(false);
@@ -236,11 +242,11 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           <div className="min-w-0">
             <h3 className="font-display text-sm font-bold text-slate-900">
               {periodLabel
-                ? `Top 3 Șoferi (${periodLabel}) — Clasament Riguros`
-                : `Top 3 Șoferi Anual (${result.year}) — Clasament Riguros`}
+                ? `Top 3 Medalii & Locurile 4–5 (${periodLabel})`
+                : `Top 3 Medalii & Locurile 4–5 (${result.year})`}
             </h3>
             <p className="text-[11px] text-slate-500 font-mono-num">
-              Doar șoferii salvați în ȘOFERI · {result.eligibleCount} eligibili din{' '}
+              Doar șoferii salvați în ȘOFERI{deptFilter === 'ALL' ? ' (fără INTERN)' : ''} · {result.eligibleCount} eligibili din{' '}
               {result.totalActiveDriversInYear} șoferi activi (≥{' '}
               {result.minKmThreshold.toLocaleString('ro-RO')} km · ≥{' '}
               {result.minMonthsThreshold}{' '}
@@ -274,6 +280,22 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
               );
             })}
           </div>
+
+          <select
+            data-pdf-hide="true"
+            value={truckDeptFilter}
+            onChange={(e) => setTruckDeptFilter(e.target.value)}
+            aria-label="Filtru departament camion Top 3"
+            title="Filtrează consumurile doar pe camioanele din departamentul selectat"
+            className="rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-800 transition-colors focus:border-emerald-600 focus:outline-none"
+          >
+            <option value="ALL">Camion: Toate</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                Camion: {d}
+              </option>
+            ))}
+          </select>
 
           <div data-pdf-hide="true">
             <ChartMinKmControl
@@ -377,32 +399,34 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           {deptFilter !== 'ALL' ? ` pentru departamentul ${deptFilter}` : ''}.
         </div>
       ) : (
-        <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-100">
-          {result.top3.map((driver) => {
-            const cfg = MEDAL_CONFIG[driver.medal];
-            const pillars = [
-              { label: 'Normat', val: driver.breakdown.normScore },
-              { label: 'KM & Economie', val: driver.breakdown.volumeScore },
-              { label: 'Constanță', val: driver.breakdown.consistencyScore },
-              ...(driver.breakdown.telemetryScore != null
-                ? [{ label: 'Volvo', val: driver.breakdown.telemetryScore }]
-                : []),
-              { label: 'Tendință', val: driver.breakdown.trendScore },
-            ];
+        <div>
+          <div className="grid grid-cols-1 divide-y md:grid-cols-3 md:divide-y-0 md:divide-x divide-slate-100">
+            {result.top3.map((driver) => {
+              const medalKey: MedalType = driver.medal || 'BRONZ';
+              const cfg = MEDAL_CONFIG[medalKey];
+              const pillars = [
+                { label: 'Normat', val: driver.breakdown.normScore },
+                { label: 'KM & Economie', val: driver.breakdown.volumeScore },
+                { label: 'Constanță', val: driver.breakdown.consistencyScore },
+                ...(driver.breakdown.telemetryScore != null
+                  ? [{ label: 'Volvo', val: driver.breakdown.telemetryScore }]
+                  : []),
+                { label: 'Tendință', val: driver.breakdown.trendScore },
+              ];
 
-            return (
-              <article
-                key={driver.driverKey}
-                className={`p-4 flex flex-col justify-between gap-3.5 ${cfg.surfaceBg}`}
-              >
-                {/* Top Medal + Score Row */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <MedalBadgeSvg rank={driver.rank} medal={driver.medal} />
-                    <div className="min-w-0">
-                      <div className={`text-[11px] font-bold uppercase tracking-wide ${cfg.accentText}`}>
-                        Locul {driver.rank} · {cfg.label}
-                      </div>
+              return (
+                <article
+                  key={driver.driverKey}
+                  className={`p-4 flex flex-col justify-between gap-3.5 ${cfg.surfaceBg}`}
+                >
+                  {/* Top Medal + Score Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <MedalBadgeSvg rank={driver.rank} medal={medalKey} />
+                      <div className="min-w-0">
+                        <div className={`text-[11px] font-bold uppercase tracking-wide ${cfg.accentText}`}>
+                          Locul {driver.rank} · {cfg.label}
+                        </div>
                       <h4 className="font-display text-sm sm:text-base font-bold text-slate-900 break-words leading-snug">
                         {driver.displayName}
                       </h4>
@@ -560,6 +584,109 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
               </article>
             );
           })}
+          </div>
+
+          {result.runnersUp.length > 0 && (
+            <div className="border-t border-slate-200 bg-slate-50/45">
+              <div className="border-b border-slate-200/80 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                Următorii clasați (Locul 4 &amp; Locul 5)
+              </div>
+              <div className="grid grid-cols-1 divide-y md:grid-cols-2 md:divide-y-0 md:divide-x divide-slate-200/80">
+                {result.runnersUp.map((driver: AnnualTopDriverItem) => (
+                  <article
+                    key={driver.driverKey}
+                    className="p-3.5 sm:px-4 flex flex-col gap-2.5 bg-white/70"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-300 bg-slate-100 font-mono-num text-xs font-extrabold text-slate-800 shrink-0">
+                          #{driver.rank}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            Locul {driver.rank}
+                          </div>
+                          <h4 className="font-display text-sm font-bold text-slate-900 break-words leading-snug">
+                            {driver.displayName}
+                          </h4>
+                          <div className="text-[11px] text-slate-500 font-mono-num">
+                            {driver.dept} ·{' '}
+                            {driver.trucks.length > 1
+                              ? `${driver.trucks.length} mașini`
+                              : `${driver.primaryTruck}${driver.primaryTruckYear ? ` (${driver.primaryTruckYear})` : ''}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-num text-base font-extrabold text-slate-900 leading-none">
+                          {fmtRo(driver.rigorousIndex, 1)}
+                        </div>
+                        <div className="font-mono-num text-[10px] text-slate-400">
+                          / 100 p
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono-num border-t border-slate-100 pt-2">
+                      <span className="text-slate-600">
+                        Gol / Normat:{' '}
+                        <strong className="text-slate-900">
+                          {fmtRo(driver.avgGolGits, 2)} /{' '}
+                          {driver.avgNormat != null ? fmtRo(driver.avgNormat, 2) : '—'}
+                        </strong>{' '}
+                        <span
+                          className={
+                            driver.diffFromNorm == null
+                              ? 'text-slate-500'
+                              : driver.diffFromNorm <= 0
+                                ? 'text-emerald-700 font-bold'
+                                : 'text-red-700 font-bold'
+                          }
+                        >
+                          (
+                          {driver.diffFromNorm != null
+                            ? `${driver.diffFromNorm > 0 ? '+' : ''}${fmtRo(driver.diffFromNorm, 2)}`
+                            : 'fără normat'}
+                          )
+                        </span>
+                      </span>
+
+                      <span
+                        className={`font-bold ${
+                          driver.litersSaved == null
+                            ? 'text-slate-400'
+                            : driver.litersSaved >= 0
+                              ? 'text-emerald-700'
+                              : 'text-red-700'
+                        }`}
+                      >
+                        Economie:{' '}
+                        {driver.litersSaved != null
+                          ? `${driver.litersSaved > 0 ? '+' : ''}${driver.litersSaved.toLocaleString('ro-RO')} L`
+                          : '—'}
+                      </span>
+
+                      <span className="text-slate-600">
+                        {driver.totalKm.toLocaleString('ro-RO')} km · {driver.activeMonths}/
+                        {driver.totalYearMonths} luni
+                        {driver.volvoScore != null
+                          ? ` · Volvo ${fmtRo(driver.volvoScore, 1)}`
+                          : ''}
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-600"
+                        style={{ width: `${Math.max(4, Math.min(100, driver.rigorousIndex))}%` }}
+                      />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

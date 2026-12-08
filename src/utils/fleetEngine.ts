@@ -14,6 +14,7 @@ import {
   CompResult,
   ComputedVolvoRow,
   DetectedWorkbookSheets,
+  DriverDeptChangePrompt,
   DriverDeptHistoryMap,
   DriverDeptMap,
   DriverDiffItem,
@@ -21,6 +22,7 @@ import {
   DriverMonthlyPoint,
   ExcludedDriverMap,
   FleetTruckMap,
+  FleetTruckMeta,
   GitsRecord,
   ImportDiffPreview,
   LiquidatedDriverMap,
@@ -38,6 +40,7 @@ import {
 
 export const STORAGE_KEY = 'consumflota';
 export const LEGACY_STORAGE_KEY = 'cons';
+export const NORM_RULES_STORAGE_KEY = 'consumflota_norm_rules_v1';
 export const SETTINGS_STORAGE_KEY = 'consumflota_settings_v2';
 export const SECURITY_SETTINGS_KEY = 'consumflota_security_v1';
 export const DEFAULT_SETTINGS: AnalysisSettings = {
@@ -58,26 +61,31 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
 };
 
 export const DEFAULT_DEPARTMENTS = ['EXTERN', 'INTERN', 'COMUNITATE'] as const;
+export const EXCLUSION_DEPARTMENT = 'EXCLUS';
 
 export function normalizeDeptName(raw: unknown): string {
   if (raw == null) return '';
   return String(raw).trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
-export function isNonOperationalDept(raw: unknown): boolean {
+function cleanDeptTokenForMatch(raw: unknown): string {
   const d = normalizeDeptName(raw);
-  if (!d) return true;
-  const clean = d
+  if (!d) return '';
+  return d
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\./g, '')
     .trim();
+}
+
+export function isAutoExclusionDept(raw: unknown): boolean {
+  const clean = cleanDeptTokenForMatch(raw);
+  if (!clean) return false;
   return (
-    clean === 'N/A' ||
-    clean === 'NA' ||
-    clean === 'N A' ||
-    clean === '-' ||
-    clean === '—' ||
+    clean === 'EXCLUS' ||
+    clean === 'EXCLUS DIN CALCUL' ||
+    clean === 'EXCLUSI' ||
+    clean === 'EXCLUSE' ||
     clean === 'PARCARE' ||
     clean === 'IN PARCARE' ||
     clean === 'PE PARCARE' ||
@@ -85,6 +93,23 @@ export function isNonOperationalDept(raw: unknown): boolean {
     clean === 'VANDUTA' ||
     clean === 'VANDUTE' ||
     clean === 'VANDUTI' ||
+    clean === 'INACTIV' ||
+    clean === 'INACTIVA' ||
+    clean === 'INACTIVI' ||
+    clean === 'CONCEDIU'
+  );
+}
+
+export function isNonOperationalDept(raw: unknown): boolean {
+  const clean = cleanDeptTokenForMatch(raw);
+  if (!clean) return true;
+  if (isAutoExclusionDept(clean)) return true;
+  return (
+    clean === 'N/A' ||
+    clean === 'NA' ||
+    clean === 'N A' ||
+    clean === '-' ||
+    clean === '—' ||
     clean === 'ALT_CONSUM' ||
     clean === 'ALT CONSUM'
   );
@@ -113,6 +138,18 @@ export function getAllDepartments(
   }
 
   return [...DEFAULT_DEPARTMENTS, ...Array.from(customSet).sort((a, b) => a.localeCompare(b))];
+}
+
+export function isDeptIncludedInCharts(
+  dept: string,
+  chartDepts?: Record<string, boolean>
+): boolean {
+  const clean = normalizeDeptName(dept);
+  if (!clean || isNonOperationalDept(clean)) return false;
+  if (chartDepts && Object.prototype.hasOwnProperty.call(chartDepts, clean)) {
+    return Boolean(chartDepts[clean]);
+  }
+  return (DEFAULT_DEPARTMENTS as readonly string[]).includes(clean);
 }
 
 export const NORM_RULE_DEPTS = ['EXTERN', 'INTERN', 'ALT_CONSUM'] as const;
@@ -175,7 +212,7 @@ export function applyNormRulesToFleet(
   const next: FleetTruckMap = { ...fleet };
   let updatedCount = 0;
   for (const [pl, meta] of Object.entries(next)) {
-    if (!meta || meta.vanduta) continue;
+    if (!meta || meta.vanduta || meta.exclusDinCalcul || isAutoExclusionDept(meta.d)) continue;
     const ruleVal = resolveAutoNormForTruck(meta.y, meta.d, config, meta.altConsum);
     if (ruleVal == null) continue;
     if (mode === 'missing_only' && meta.n != null && meta.n > 0) continue;
@@ -187,14 +224,113 @@ export function applyNormRulesToFleet(
   return { fleet: next, updatedCount };
 }
 
+export function syncCustomDepartmentsFromFleet(
+  fleet: FleetTruckMap,
+  existingCustom: string[] = []
+): string[] {
+  const defaultSet = new Set<string>(DEFAULT_DEPARTMENTS);
+  const customSet = new Set<string>();
+  for (const d of existingCustom) {
+    const clean = normalizeDeptName(d);
+    if (clean && !defaultSet.has(clean) && !isNonOperationalDept(clean)) {
+      customSet.add(clean);
+    }
+  }
+  for (const meta of Object.values(fleet || {})) {
+    const clean = normalizeDeptName(meta?.d);
+    if (clean && !defaultSet.has(clean) && !isNonOperationalDept(clean)) {
+      customSet.add(clean);
+    }
+  }
+  return Array.from(customSet).sort((a, b) => a.localeCompare(b));
+}
+
+export function deriveNormRulesFromFleet(
+  fleet: FleetTruckMap,
+  existingConfig?: NormRulesConfig,
+  mode: 'missing_only' | 'overwrite_from_fleet' = 'missing_only'
+): {
+  normRules: NormRulesConfig;
+  updatedRulesCount: number;
+  addedYearsCount: number;
+} {
+  const baseYears = existingConfig?.years || DEFAULT_NORM_RULES.years;
+  const baseRules = { ...(existingConfig?.rules || DEFAULT_NORM_RULES.rules) };
+  const autoApply = existingConfig?.autoApply ?? true;
+
+  const yearSet = new Set<number>(
+    baseYears.filter((y) => typeof y === 'number' && Number.isFinite(y))
+  );
+  const countsByKey = new Map<string, Map<number, number>>();
+
+  for (const meta of Object.values(fleet || {})) {
+    if (!meta || meta.vanduta || meta.exclusDinCalcul || isAutoExclusionDept(meta.d)) {
+      continue;
+    }
+    if (meta.y != null && Number.isFinite(meta.y)) {
+      yearSet.add(Math.round(meta.y));
+    }
+    if (meta.n == null || !Number.isFinite(meta.n) || meta.n <= 0) continue;
+    const key = getNormRuleKey(meta.y, meta.d, meta.altConsum);
+    if (!key) continue;
+
+    const roundedN = Math.round(meta.n * 100) / 100;
+    let freqMap = countsByKey.get(key);
+    if (!freqMap) {
+      freqMap = new Map<number, number>();
+      countsByKey.set(key, freqMap);
+    }
+    freqMap.set(roundedN, (freqMap.get(roundedN) || 0) + 1);
+  }
+
+  let updatedRulesCount = 0;
+  for (const [key, freqMap] of countsByKey.entries()) {
+    let bestVal: number | null = null;
+    let bestCount = -1;
+    for (const [val, count] of freqMap.entries()) {
+      if (count > bestCount || (count === bestCount && bestVal !== null && val < bestVal)) {
+        bestVal = val;
+        bestCount = count;
+      }
+    }
+    if (bestVal == null || bestVal <= 0) continue;
+
+    const existingVal = baseRules[key];
+    const hasExisting = typeof existingVal === 'number' && Number.isFinite(existingVal) && existingVal > 0;
+    if (mode === 'missing_only' && hasExisting) continue;
+    if (baseRules[key] !== bestVal) {
+      baseRules[key] = bestVal;
+      updatedRulesCount++;
+    }
+  }
+
+  const nextYears = Array.from(yearSet).sort((a, b) => b - a);
+  const addedYearsCount = Math.max(0, nextYears.length - baseYears.length);
+
+  return {
+    normRules: {
+      years: nextYears,
+      rules: baseRules,
+      autoApply,
+    },
+    updatedRulesCount,
+    addedYearsCount,
+  };
+}
+
 export function filterExcludedSoldTrucks(state: AppStorageState): AppStorageState {
   const excludedPlates = new Set<string>();
   for (const [pl, meta] of Object.entries(state.fleet)) {
-    if (meta?.exclusDinCalcul) {
+    if (meta?.exclusDinCalcul || isAutoExclusionDept(meta?.d)) {
       excludedPlates.add(pl);
     }
   }
-  const excludedDrivers = state.excludedDrivers || {};
+  const excludedDrivers: ExcludedDriverMap = { ...(state.excludedDrivers || {}) };
+  for (const [dr, dep] of Object.entries(state.dept || {})) {
+    if (isAutoExclusionDept(dep)) {
+      excludedDrivers[dr] = true;
+    }
+  }
   let hasExcludedDrivers = false;
   for (const k in excludedDrivers) {
     if (excludedDrivers[k]) {
@@ -301,7 +437,7 @@ export const VOLVO_49_HEADERS: readonly string[] = [
   'Anticipare și frânare',
   'Total opriri (cantitate)',
   'Total utilizare frâne (cantitate)',
-  'SARCINA MOTOR PONDERATA',
+  'LUNA',
   'FRANARI 100/KM',
   'DIFERENTA CONDUS PEDALA SI PILOT',
   'TONAJ MEDIU VOLVO',
@@ -454,12 +590,182 @@ function buildGitsPlateIndex(gits: GitsRecord[]): Map<string, IndexedGitsRecord[
   return map;
 }
 
+export function getGitsTripSignature(g: GitsRecord): string {
+  return `${plate(g.a)}|${norm(g.b)}|${g.dp}|${g.ds}|${Math.round((g.km || 0) * 100)}|${Math.round((g.l || 0) * 100)}`;
+}
+
+function medianNumber(values: number[]): number | null {
+  const clean = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  const mid = Math.floor(clean.length / 2);
+  const res = clean.length % 2 === 1 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
+  return Math.round(res * 100) / 100;
+}
+
+export function lookupNormForDeptOnTruck(
+  fl: FleetTruckMeta | undefined,
+  targetDept: string,
+  normRules?: NormRulesConfig,
+  fleet?: FleetTruckMap
+): number | null {
+  if (!fl || !targetDept) return null;
+  const targetClean = normalizeDeptName(targetDept);
+  if (!targetClean || isNonOperationalDept(targetClean)) return null;
+  const truckDeptClean = normalizeDeptName(fl.d);
+  const cfg = normRules || DEFAULT_NORM_RULES;
+
+  // 1. Exact year rule match in NormRules
+  if (targetClean === truckDeptClean) {
+    const ruleVal = resolveAutoNormForTruck(fl.y, targetClean, cfg, fl.altConsum);
+    if (ruleVal != null && ruleVal > 0) return ruleVal;
+  } else {
+    // When evaluating a different department than the truck's own, don't let fl.altConsum mask targetClean
+    const ruleVal = resolveAutoNormForTruck(fl.y, targetClean, cfg, false);
+    if (ruleVal != null && ruleVal > 0) return ruleVal;
+    if (fl.altConsum && (targetClean === 'ALT_CONSUM' || targetClean === 'COMUNITATE')) {
+      const altVal = resolveAutoNormForTruck(fl.y, targetClean, cfg, true);
+      if (altVal != null && altVal > 0) return altVal;
+    }
+  }
+
+  // 2. Truck's own saved norm if targeting its own department
+  if (truckDeptClean === targetClean && fl.n != null && Number.isFinite(fl.n) && fl.n > 0) {
+    return fl.n;
+  }
+
+  // 3. Peer trucks in fleet for targetClean (exact year first, then nearest year)
+  if (fleet) {
+    const peers: { y: number | null; n: number }[] = [];
+    for (const meta of Object.values(fleet)) {
+      if (!meta || meta.vanduta || meta.exclusDinCalcul || isAutoExclusionDept(meta.d)) continue;
+      if (normalizeDeptName(meta.d) !== targetClean) continue;
+      if (meta.n != null && Number.isFinite(meta.n) && meta.n > 0) {
+        peers.push({ y: meta.y ?? null, n: meta.n });
+      }
+    }
+    if (peers.length > 0) {
+      if (fl.y != null && Number.isFinite(fl.y)) {
+        const sameYearVals = peers.filter((p) => p.y === fl.y).map((p) => p.n);
+        const exactMedian = medianNumber(sameYearVals);
+        if (exactMedian != null) return exactMedian;
+
+        let bestDiff = Infinity;
+        let nearestVals: number[] = [];
+        for (const p of peers) {
+          if (p.y == null || !Number.isFinite(p.y)) continue;
+          const diff = Math.abs(p.y - fl.y);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            nearestVals = [p.n];
+          } else if (diff === bestDiff) {
+            nearestVals.push(p.n);
+          }
+        }
+        const nearestMedian = medianNumber(nearestVals);
+        if (nearestMedian != null) return nearestMedian;
+      }
+      const allPeerMedian = medianNumber(peers.map((p) => p.n));
+      if (allPeerMedian != null) return allPeerMedian;
+    }
+  }
+
+  // 4. Nearest-year rule in NormRules for targetClean
+  if (cfg?.rules) {
+    const matchingRules: { year: number; val: number }[] = [];
+    for (const [k, rawVal] of Object.entries(cfg.rules)) {
+      if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal <= 0) continue;
+      const parts = k.split('|');
+      if (parts.length !== 2) continue;
+      const yr = Number(parts[0]);
+      if (!Number.isFinite(yr)) continue;
+      const ruleDept = normalizeDeptName(parts[1]);
+      if (
+        ruleDept === targetClean ||
+        ((targetClean === 'COMUNITATE' || targetClean === 'ALT_CONSUM') &&
+          ruleDept === 'ALT_CONSUM')
+      ) {
+        matchingRules.push({ year: yr, val: rawVal });
+      }
+    }
+    if (matchingRules.length > 0) {
+      if (fl.y != null && Number.isFinite(fl.y)) {
+        matchingRules.sort(
+          (a, b) => Math.abs(a.year - (fl.y as number)) - Math.abs(b.year - (fl.y as number)) || b.year - a.year
+        );
+      } else {
+        matchingRules.sort((a, b) => b.year - a.year);
+      }
+      return matchingRules[0].val;
+    }
+  }
+
+  return null;
+}
+
+export function resolveTripNormConsumption(
+  g: GitsRecord,
+  state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory' | 'normRules'>,
+  tripDept?: string
+): number | null {
+  const pl = plate(g.a);
+  const fl = pl ? state.fleet[pl] : undefined;
+  if (!fl) return null;
+
+  const cfg = state.normRules || DEFAULT_NORM_RULES;
+  const truckDeptClean = normalizeDeptName(fl.d);
+  const explicitCalcDept = !isNonOperationalDept(g.calcDept)
+    ? normalizeDeptName(g.calcDept)
+    : '';
+  if (explicitCalcDept) {
+    const resolvedExplicit = lookupNormForDeptOnTruck(fl, explicitCalcDept, cfg, state.fleet);
+    if (resolvedExplicit != null) {
+      return resolvedExplicit;
+    }
+    if (truckDeptClean === explicitCalcDept && fl.n != null && fl.n > 0) {
+      return fl.n;
+    }
+    // Never fall back to another department's truck norm when trip calcDept is explicitly selected
+    return null;
+  }
+
+  const tripDate = g.dp || g.ds;
+  const driverDeptAtDate = normalizeDeptName(
+    resolveDriverDeptAtDate(g.b, tripDate, state.dept, state.deptHistory)
+  );
+  const effectiveDriverDept =
+    driverDeptAtDate && !isNonOperationalDept(driverDeptAtDate)
+      ? driverDeptAtDate
+      : '';
+  const targetDept =
+    effectiveDriverDept ||
+    (tripDept && !isNonOperationalDept(tripDept) ? normalizeDeptName(tripDept) : '') ||
+    truckDeptClean;
+
+  const ruleForTargetDept = targetDept
+    ? lookupNormForDeptOnTruck(fl, targetDept, cfg, state.fleet)
+    : null;
+
+  if (
+    effectiveDriverDept &&
+    truckDeptClean &&
+    truckDeptClean !== effectiveDriverDept &&
+    ruleForTargetDept != null
+  ) {
+    return ruleForTargetDept;
+  }
+
+  if (fl.n != null && fl.n > 0) return fl.n;
+  return ruleForTargetDept;
+}
+
 export function resolveGitsEmptyConsumption(
   g: GitsRecord,
   fleet?: FleetTruckMap,
   tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
   normRules?: NormRulesConfig,
-  tripDept?: string
+  tripDept?: string,
+  deptMap?: DriverDeptMap,
+  deptHistory?: DriverDeptHistoryMap
 ): number | null {
   if (g.emp != null && Number.isFinite(g.emp) && g.emp > 0) {
     return g.emp;
@@ -470,20 +776,35 @@ export function resolveGitsEmptyConsumption(
       return est;
     }
   }
-  const pl = plate(g.a);
-  const fl = pl && fleet ? fleet[pl] : undefined;
-  if (fl) {
-    if (fl.n != null && Number.isFinite(fl.n) && fl.n > 0) {
-      return fl.n;
+  if (fleet) {
+    if (deptMap || g.calcDept || tripDept) {
+      const nVal = resolveTripNormConsumption(
+        g,
+        { fleet, dept: deptMap || {}, deptHistory, normRules },
+        tripDept
+      );
+      if (nVal != null && Number.isFinite(nVal) && nVal > 0) {
+        return nVal;
+      }
+      if (g.calcDept && !isNonOperationalDept(g.calcDept)) {
+        return null;
+      }
     }
-    const autoN = resolveAutoNormForTruck(
-      fl.y,
-      tripDept || fl.d || '',
-      normRules || DEFAULT_NORM_RULES,
-      fl.altConsum
-    );
-    if (autoN != null && Number.isFinite(autoN) && autoN > 0) {
-      return autoN;
+    const pl = plate(g.a);
+    const fl = pl ? fleet[pl] : undefined;
+    if (fl) {
+      if (fl.n != null && Number.isFinite(fl.n) && fl.n > 0) {
+        return fl.n;
+      }
+      const autoN = resolveAutoNormForTruck(
+        fl.y,
+        tripDept || fl.d || '',
+        normRules || DEFAULT_NORM_RULES,
+        fl.altConsum
+      );
+      if (autoN != null && Number.isFinite(autoN) && autoN > 0) {
+        return autoN;
+      }
     }
   }
   return null;
@@ -545,11 +866,15 @@ function compWithIndex(
     let sum = 0;
     let cnt = 0;
     for (const g of list) {
+      const tripDept = resolveGitsTripDept(g, state);
       const val = resolveGitsEmptyConsumption(
         g,
         state.fleet,
         tonnageCoeff,
-        state.normRules
+        state.normRules,
+        tripDept,
+        state.dept,
+        state.deptHistory
       );
       if (val != null && val > 0) {
         if (g.km > 0) {
@@ -575,7 +900,27 @@ function compWithIndex(
   const ton = tk > 0 ? tw.reduce((s, g) => s + g.t * g.km, 0) / tk : null;
 
   const fl = state.fleet[pl] || {};
-  const V = fl.n == null ? null : fl.n;
+  let V: number | null = fl.n == null ? null : fl.n;
+  if (all.length > 0) {
+    let nNum = 0;
+    let nDen = 0;
+    let nSum = 0;
+    let nCnt = 0;
+    for (const g of all) {
+      const tripDept = resolveGitsTripDept(g, state);
+      const tNorm = resolveTripNormConsumption(g, state, tripDept);
+      if (tNorm != null && tNorm > 0) {
+        if (g.km > 0) {
+          nNum += tNorm * g.km;
+          nDen += g.km;
+        }
+        nSum += tNorm;
+        nCnt += 1;
+      }
+    }
+    if (nDen > 0) V = nNum / nDen;
+    else if (nCnt > 0) V = nSum / nCnt;
+  }
   const fallbackNormV =
     V != null && V > 0
       ? V
@@ -587,6 +932,9 @@ function compWithIndex(
             fl.altConsum
           )
         : null;
+  if (V == null && fallbackNormV != null) {
+    V = fallbackNormV;
+  }
 
   const Rr = r.o ? (r.p ?? 0) / r.o : null;
   const Sx = r.i != null && r.i > 0 && r.j != null && r.j > 0 ? r.i - r.j : null;
@@ -837,6 +1185,22 @@ export function resolveGitsTripDept(
   state: AppStorageState,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
 ): string {
+  const explicitCalc = !isNonOperationalDept(g.calcDept)
+    ? normalizeDeptName(g.calcDept)
+    : '';
+  if (explicitCalc) {
+    if (explicitCalc === 'INTERN') return 'INTERN';
+    if (explicitCalc === 'COMUNITATE') return 'COMUNITATE';
+    if (explicitCalc !== 'EXTERN') {
+      return explicitCalc;
+    }
+    const days = getTripDurationDays(g.dp, g.ds);
+    if (days != null && days > comunitateMinDays) {
+      return 'COMUNITATE';
+    }
+    return 'EXTERN';
+  }
+
   const tripDate = g.dp || g.ds;
   const driverDept = resolveDriverDeptAtDate(
     g.b,
@@ -883,12 +1247,18 @@ export function formatMonthRo(monthKey: string, short = false): string {
 }
 
 export function getAvailableGitsMonths(
-  gits: GitsRecord[]
+  gits: GitsRecord[],
+  volvo?: VolvoRawRow[]
 ): { key: string; label: string }[] {
   const set = new Set<string>();
   for (const g of gits) {
     const mk = parseTripMonthKey(g.dp, g.ds);
     if (mk) set.add(mk);
+  }
+  if (volvo) {
+    for (const v of volvo) {
+      if (v.monthKey) set.add(v.monthKey);
+    }
   }
   return Array.from(set)
     .sort()
@@ -966,117 +1336,24 @@ export function filterStateByMonth(
   const months = Array.isArray(selectedMonths) ? selectedMonths : [selectedMonths];
   const isAll = !months.length || months.includes('ALL');
 
-  if (isAll && include2025) return state;
-
   const monthlyGits = filterGitsRecordsByMonths(state.gits, months, include2025, true);
-  if (isAll && monthlyGits.length === state.gits.length) return state;
 
-  const accumulateKm = (list: GitsRecord[]) => {
-    const pairMap = new Map<string, number>();
-    const plateMap = new Map<string, number>();
-    for (const g of list) {
-      const pl = plate(g.a);
-      if (!pl) continue;
-      const km = g.km > 0 ? g.km : 0;
-      plateMap.set(pl, (plateMap.get(pl) || 0) + km);
-      const d1 = norm(g.b);
-      const d2 = norm(g.c);
-      if (d1) {
-        const k1 = `${pl}|${d1}`;
-        pairMap.set(k1, (pairMap.get(k1) || 0) + km);
-      }
-      if (d2 && d2 !== d1) {
-        const k2 = `${pl}|${d2}`;
-        pairMap.set(k2, (pairMap.get(k2) || 0) + km);
-      }
-    }
-    return { pairMap, plateMap };
-  };
+  const monthSet = new Set(months);
+  const volvoHasMonthKeys = state.volvo.some((v) => Boolean(v.monthKey));
 
-  const { pairMap: monthlyPairKm, plateMap: monthlyPlateKm } = accumulateKm(monthlyGits);
-  const explicit2025 = !isAll && months.some((m) => m.startsWith('2025-'));
-  const baselineGits = filterGitsRecordsByMonths(
-    state.gits,
-    ['ALL'],
-    include2025 || explicit2025,
-    true
-  );
-  const { pairMap: baselinePairKm, plateMap: baselinePlateKm } = accumulateKm(baselineGits);
-  const { pairMap: allPairKm, plateMap: allPlateKm } = accumulateKm(state.gits);
-
-  // Pair Volvo rows with active trips in the selected period without dropping trucks that lack GITS pairings on 'ALL'
-  const matchedRaw = state.volvo.filter((r) => {
-    const pl = plate(r.c);
-    const pk = `${pl}|${norm(swap(r.b))}`;
-    if (allPairKm.has(pk)) {
-      return monthlyPairKm.has(pk);
-    }
-    if (allPlateKm.has(pl)) {
-      return monthlyPlateKm.has(pl);
-    }
-    return isAll;
-  });
-
-  // Detect whether state.volvo covers a broader multi-month period than monthlyGits
-  let sumVolvoKm = 0;
-  let sumMonthlyKm = 0;
-  let sumBaselineKm = 0;
-  let sumAllKm = 0;
-  const seenPairs = new Set<string>();
-  for (const r of matchedRaw) {
-    const pl = plate(r.c);
-    const pk = `${pl}|${norm(swap(r.b))}`;
-    if (!allPairKm.has(pk)) continue;
-    sumVolvoKm += r.d ?? 0;
-    if (!seenPairs.has(pk)) {
-      seenPairs.add(pk);
-      sumMonthlyKm += monthlyPairKm.get(pk) || 0;
-      sumBaselineKm += baselinePairKm.get(pk) || 0;
-      sumAllKm += allPairKm.get(pk) || 0;
-    }
-  }
-
-  const useAllAsRef =
-    Math.abs(sumVolvoKm - sumAllKm) < Math.abs(sumVolvoKm - sumBaselineKm);
-  const refPairKm = useAllAsRef ? allPairKm : baselinePairKm;
-  const refPlateKm = useAllAsRef ? allPlateKm : baselinePlateKm;
-  const sumRefKm = useAllAsRef ? sumAllKm : sumBaselineKm;
-
-  const isVolvoBroaderThanSelection =
-    sumRefKm > sumMonthlyKm * 1.05 &&
-    Math.abs(sumVolvoKm - sumRefKm) < Math.abs(sumVolvoKm - sumMonthlyKm);
-
-  const matchedVolvo = isVolvoBroaderThanSelection
-    ? matchedRaw.map((r) => {
-        const pl = plate(r.c);
-        const pk = `${pl}|${norm(swap(r.b))}`;
-        const hasPair = allPairKm.has(pk);
-        const hasPlate = allPlateKm.has(pl);
-        if (!hasPair && !hasPlate) {
-          return r;
-        }
-        const mKm = hasPair ? monthlyPairKm.get(pk) || 0 : monthlyPlateKm.get(pl) || 0;
-        const refKm = hasPair ? refPairKm.get(pk) || 0 : refPlateKm.get(pl) || 0;
-        if (mKm <= 0) {
-          return { ...r, d: 0 };
-        }
-        let scaledD: number;
-        if (r.d != null && r.d > 0 && refKm > 0 && r.d <= refKm * 1.45) {
-          scaledD = Math.round(r.d * Math.min(1, mKm / refKm));
-        } else if (r.d != null && r.d > 0 && sumRefKm > 0) {
-          const globalVolvoFactor = Math.max(0.7, Math.min(1.3, sumVolvoKm / sumRefKm));
-          scaledD = Math.round(Math.min(r.d, mKm * globalVolvoFactor));
-        } else {
-          scaledD = Math.round(mKm);
-        }
-        return { ...r, d: scaledD };
-      })
-    : matchedRaw;
+  const monthlyVolvo = isAll
+    ? (include2025
+        ? state.volvo
+        : state.volvo.filter((v) => !v.monthKey || !v.monthKey.startsWith('2025-')))
+    : state.volvo.filter((v) => {
+        if (!v.monthKey) return !volvoHasMonthKeys;
+        return monthSet.has(v.monthKey);
+      });
 
   return {
     ...state,
     gits: monthlyGits,
-    volvo: matchedVolvo,
+    volvo: monthlyVolvo,
   };
 }
 
@@ -1086,6 +1363,8 @@ export function computeMonthlyConsumptionTrend(
     fleet?: FleetTruckMap;
     tonnageCoeff?: number;
     normRules?: NormRulesConfig;
+    dept?: DriverDeptMap;
+    deptHistory?: DriverDeptHistoryMap;
   }
 ): MonthlyTrendPoint[] {
   const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
@@ -1122,7 +1401,10 @@ export function computeMonthlyConsumptionTrend(
         g,
         options?.fleet,
         tonnageCoeff,
-        options?.normRules
+        options?.normRules,
+        g.calcDept,
+        options?.dept,
+        options?.deptHistory
       );
       if (empVal != null && empVal > 0) {
         empNum += empVal * g.km;
@@ -1164,12 +1446,16 @@ export function computeMonthlyConsumptionTrend(
 export function computeDriverMonthlyEvolution(
   state: AppStorageState,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
-  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
+  truckDeptFilter: string = 'ALL'
 ): {
   months: { monthKey: string; label: string; shortLabel: string }[];
   drivers: DriverEvolutionSummary[];
 } {
   const monthKeySet = new Set<string>();
+  const normalizedTruckFilter = truckDeptFilter
+    ? normalizeDeptName(truckDeptFilter) || 'ALL'
+    : 'ALL';
 
   interface Bucket {
     tripsCount: number;
@@ -1211,6 +1497,11 @@ export function computeDriverMonthlyEvolution(
     const rawDriver = (g.b || '').trim();
     const dKey = norm(rawDriver);
     if (!dKey) continue;
+    if (normalizedTruckFilter !== 'ALL') {
+      const pl = plate(g.a);
+      const tDept = normalizeDeptName(pl ? state.fleet[pl]?.d : '');
+      if (tDept !== normalizedTruckFilter) continue;
+    }
 
     monthKeySet.add(mk);
     if (!displayNames.has(dKey)) {
@@ -1242,7 +1533,9 @@ export function computeDriverMonthlyEvolution(
             state.fleet,
             tonnageCoeff,
             state.normRules,
-            tripDept
+            tripDept,
+            state.dept,
+            state.deptHistory
           )
         : null;
     if (empVal != null && empVal > 0 && km > 0) {
@@ -1253,7 +1546,7 @@ export function computeDriverMonthlyEvolution(
       b.plinNum += g.full * km;
       b.plinDen += km;
     }
-    const truckNorm = state.fleet[plate(g.a)]?.n;
+    const truckNorm = resolveTripNormConsumption(g, state, tripDept);
     if (truckNorm != null && truckNorm > 0 && km > 0) {
       b.normNum += truckNorm * km;
       b.normDen += km;
@@ -1355,11 +1648,11 @@ export function computeDriverMonthlyEvolution(
         ? latestGol - firstGol
         : null;
 
-    // Resolve driver department: prefer explicit state.dept, else dominant trip dept
+    // Resolve driver department: prefer explicit state.dept, only fallback when empty/non-operational
     const explicitDept = normalizeDeptName(state.dept[driverKey]);
     let resolvedDept = explicitDept || '';
     const dw = driverDeptWeights.get(driverKey) || {};
-    if (!resolvedDept || resolvedDept === 'EXTERN' || isNonOperationalDept(resolvedDept)) {
+    if (!resolvedDept || isNonOperationalDept(resolvedDept)) {
       const dom = Object.entries(dw).sort((a, b) => b[1] - a[1])[0]?.[0];
       if (dom) resolvedDept = dom;
     }
@@ -1498,7 +1791,7 @@ export function computeAnnualReport(
     const litri = g.l > 0 ? g.l : 0;
     const pl = plate(g.a);
     const dr = norm(g.b);
-    const normVal = state.fleet[pl]?.n;
+    const normVal = resolveTripNormConsumption(g, state, d);
 
     totalTrips++;
     totalKm += km;
@@ -1549,7 +1842,9 @@ export function computeAnnualReport(
             state.fleet,
             tonnageCoeff,
             state.normRules,
-            d
+            d,
+            state.dept,
+            state.deptHistory
           )
         : null;
     if (empVal != null && empVal > 0 && km > 0) {
@@ -1697,6 +1992,7 @@ export function computeAnnualTop3Drivers(
   year: number,
   options?: {
     deptFilter?: string;
+    truckDeptFilter?: string;
     tonnageCoeff?: number;
     minKmScor?: number;
     comunitateMinDays?: number;
@@ -1706,6 +2002,9 @@ export function computeAnnualTop3Drivers(
 ): AnnualTopDriversResult {
   const deptFilter = options?.deptFilter
     ? normalizeDeptName(options.deptFilter) || 'ALL'
+    : 'ALL';
+  const truckDeptFilter = options?.truckDeptFilter
+    ? normalizeDeptName(options.truckDeptFilter) || 'ALL'
     : 'ALL';
   const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
   const minKmScor = options?.minKmScor ?? DEFAULT_SETTINGS.minKmScor;
@@ -1772,16 +2071,36 @@ export function computeAnnualTop3Drivers(
     if (!mk || !mk.startsWith(prefix)) continue;
 
     const pl = plate(g.a);
-    if (pl && state.fleet[pl]?.exclusDinCalcul) continue;
+    if (
+      pl &&
+      (state.fleet[pl]?.exclusDinCalcul || isAutoExclusionDept(state.fleet[pl]?.d))
+    ) {
+      continue;
+    }
 
     const rawName = (g.b || '').trim() || (g.c || '').trim();
     const dKey = norm(rawName);
     if (!dKey) continue;
-    if (!state.dept[dKey]) continue;
-    if (state.liquidatedDrivers?.[dKey] || state.excludedDrivers?.[dKey]) continue;
+    const driverRegDept = normalizeDeptName(state.dept[dKey]);
+    if (!driverRegDept) continue;
+    if (
+      state.liquidatedDrivers?.[dKey] ||
+      state.excludedDrivers?.[dKey] ||
+      isAutoExclusionDept(driverRegDept) ||
+      isNonOperationalDept(driverRegDept)
+    ) {
+      continue;
+    }
+
+    if (deptFilter === 'ALL' && driverRegDept === 'INTERN') continue;
+    if (deptFilter !== 'ALL' && driverRegDept !== deptFilter) continue;
+
+    if (truckDeptFilter !== 'ALL') {
+      const truckDeptClean = pl ? normalizeDeptName(state.fleet[pl]?.d) : '';
+      if (truckDeptClean !== truckDeptFilter) continue;
+    }
 
     const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
-    if (deptFilter !== 'ALL' && tripDept !== deptFilter) continue;
 
     yearMonthsSet.add(mk);
 
@@ -1865,7 +2184,9 @@ export function computeAnnualTop3Drivers(
             state.fleet,
             tonnageCoeff,
             state.normRules,
-            tripDept
+            tripDept,
+            state.dept,
+            state.deptHistory
           )
         : null;
     const hasEmp = resolvedEmp != null && resolvedEmp > 0 && km > 0;
@@ -1886,21 +2207,7 @@ export function computeAnnualTop3Drivers(
     }
 
     const fl = pl ? state.fleet[pl] : undefined;
-    const ruleForTripDept = fl
-      ? resolveAutoNormForTruck(
-          fl.y,
-          tripDept,
-          state.normRules || DEFAULT_NORM_RULES,
-          fl.altConsum
-        )
-      : null;
-    const truckDeptClean = normalizeDeptName(fl?.d);
-    const truckNorm =
-      truckDeptClean && truckDeptClean !== tripDept && ruleForTripDept != null
-        ? ruleForTripDept
-        : fl?.n != null && fl.n > 0
-          ? fl.n
-          : ruleForTripDept;
+    const truckNorm = resolveTripNormConsumption(g, state, tripDept);
 
     const hasNorm = truckNorm != null && truckNorm > 0 && km > 0;
     if (hasNorm) {
@@ -1964,8 +2271,9 @@ export function computeAnnualTop3Drivers(
       }
       const driverAcc = accMap.get(dKey);
       if (!driverAcc) continue;
-      if (deptFilter !== 'ALL' && pl && !driverAcc.truckKm[pl]) {
-        continue;
+      if (truckDeptFilter !== 'ALL') {
+        const tDept = pl ? normalizeDeptName(state.fleet[pl]?.d) : '';
+        if (tDept !== truckDeptFilter) continue;
       }
       const dKm = row.r.d ?? 0;
       if (dKm <= 0) continue;
@@ -2041,15 +2349,12 @@ export function computeAnnualTop3Drivers(
   const candidatesAllDept: Candidate[] = [];
 
   for (const acc of accMap.values()) {
-    const explicit = state.dept[acc.driverKey];
+    const explicit = normalizeDeptName(state.dept[acc.driverKey]);
     const domTripDept =
       Object.entries(acc.deptWeights).sort((a, b) => b[1] - a[1])[0]?.[0] || 'EXTERN';
     const resolvedDept =
-      deptFilter !== 'ALL'
-        ? deptFilter
-        : explicit && !isNonOperationalDept(explicit) && normalizeDeptName(explicit) !== 'EXTERN'
-          ? normalizeDeptName(explicit)
-          : domTripDept;
+      explicit && !isNonOperationalDept(explicit) ? explicit : domTripDept;
+    if (deptFilter === 'ALL' && resolvedDept === 'INTERN') continue;
 
     const vt = volvoByDriver.get(acc.driverKey);
     const volvoScore = vt && vt.scoreDen > 0 ? vt.scoreNum / vt.scoreDen : null;
@@ -2184,6 +2489,7 @@ export function computeAnnualTop3Drivers(
       minMonthsThreshold,
       hasVolvoTelemetry: false,
       top3: [],
+      runnersUp: [],
     };
   }
 
@@ -2251,17 +2557,17 @@ export function computeAnnualTop3Drivers(
         c.volvoGol != null && c.avgNormat != null
           ? 0.8 * c.diffFromNorm + 0.2 * (c.volvoGol - c.avgNormat)
           : c.diffFromNorm;
-      if (effectiveDiff <= -3.0) normScore = 100;
-      else if (effectiveDiff <= 0) normScore = 64 + (-effectiveDiff / 3.0) * 36;
-      else if (effectiveDiff <= 3.0) normScore = 64 - (effectiveDiff / 3.0) * 58;
-      else normScore = 5;
+      if (effectiveDiff <= -2.5) normScore = 100;
+      else if (effectiveDiff <= 0) normScore = 74 + (-effectiveDiff / 2.5) * 26;
+      else if (effectiveDiff <= 3.0) normScore = 74 - (effectiveDiff / 3.0) * 60;
+      else normScore = 10;
     } else {
       const cons = c.avgGolGits ?? c.volvoGol ?? medianPoolGol;
       const relDiff = cons - medianPoolGol;
-      if (relDiff <= -3.0) normScore = 96;
-      else if (relDiff <= 0) normScore = 68 + (-relDiff / 3.0) * 28;
-      else if (relDiff <= 4.0) normScore = 68 - (relDiff / 4.0) * 55;
-      else normScore = 10;
+      if (relDiff <= -2.5) normScore = 98;
+      else if (relDiff <= 0) normScore = 75 + (-relDiff / 2.5) * 23;
+      else if (relDiff <= 4.0) normScore = 75 - (relDiff / 4.0) * 58;
+      else normScore = 14;
     }
     normScore = clamp(normScore);
 
@@ -2269,38 +2575,38 @@ export function computeAnnualTop3Drivers(
     let volumeScore: number;
     const tonAdj =
       medianTon != null && c.avgTon != null && (c.diffFromNorm ?? 0) <= 0
-        ? clamp((c.avgTon - medianTon) * 2.5, -3, 5)
+        ? clamp((c.avgTon - medianTon) * 2.5, -2, 6)
         : 0;
     if (c.litersSaved != null) {
-      const kmPart = (c.acc.totalKm / maxKm) * 45;
+      const kmPart = Math.pow(clamp(c.acc.totalKm / maxKm, 0, 1), 0.85) * 48;
       const savedPart =
         c.litersSaved >= 0
-          ? (c.litersSaved / maxSaved) * 50
-          : clamp(10 + (c.litersSaved / maxSaved) * 20, 0, 10);
+          ? Math.pow(clamp(c.litersSaved / maxSaved, 0, 1), 0.85) * 52
+          : clamp(14 + (c.litersSaved / maxSaved) * 18, 0, 14);
       volumeScore = clamp(kmPart + savedPart + tonAdj);
     } else {
-      const kmPart = (c.acc.totalKm / maxKm) * 85;
-      volumeScore = clamp(kmPart + 5 + tonAdj);
+      const kmPart = Math.pow(clamp(c.acc.totalKm / maxKm, 0, 1), 0.85) * 86;
+      volumeScore = clamp(kmPart + 8 + tonAdj);
     }
 
     // Pillar 3: Month-to-month consistency & active month coverage
     const coverage = c.activeMonths / Math.max(1, totalYearMonths);
     const withinRatio =
-      c.evalMonthsCount > 0 ? c.monthsWithinNorm / c.evalMonthsCount : 0.65;
+      c.evalMonthsCount > 0 ? c.monthsWithinNorm / c.evalMonthsCount : 0.72;
     const stability =
-      c.consistencyStdDev != null ? clamp(100 - c.consistencyStdDev * 24) : 65;
+      c.consistencyStdDev != null ? clamp(100 - c.consistencyStdDev * 18) : 72;
     const consistencyScore = clamp(
-      coverage * 30 + withinRatio * 42 + stability * 0.28
+      coverage * 30 + withinRatio * 42 + stability * 0.28 + 3
     );
 
     // Pillar 4: Volvo Connect telemetry (when matched)
     let telemetryScore: number | null = null;
     if (c.volvoScore != null || c.ecoPct != null || c.cruisePct != null) {
-      const scNorm = c.volvoScore != null ? clamp((c.volvoScore / 145) * 100) : 60;
-      const ecoNorm = c.ecoPct != null ? clamp(c.ecoPct) : 60;
-      const cruiseNorm = c.cruisePct != null ? clamp(c.cruisePct) : 60;
+      const scNorm = c.volvoScore != null ? clamp((c.volvoScore / 128) * 100) : 68;
+      const ecoNorm = c.ecoPct != null ? clamp(c.ecoPct) : 65;
+      const cruiseNorm = c.cruisePct != null ? clamp(c.cruisePct) : 65;
       const idleNorm =
-        c.idleRate != null ? clamp(100 - Math.max(0, c.idleRate - 6) * 3.5) : 70;
+        c.idleRate != null ? clamp(100 - Math.max(0, c.idleRate - 7) * 3.0) : 74;
       telemetryScore = clamp(
         scNorm * 0.5 + ecoNorm * 0.2 + cruiseNorm * 0.15 + idleNorm * 0.15
       );
@@ -2308,24 +2614,25 @@ export function computeAnnualTop3Drivers(
 
     // Pillar 5: Annual trend (improvement over the year + staying below normat)
     const slopePart =
-      c.trendSlope != null ? clamp(68 - c.trendSlope * 14) : 65;
+      c.trendSlope != null ? clamp(74 - c.trendSlope * 12) : 72;
     const trendScore = clamp(
       c.diffFromNorm != null && c.diffFromNorm < 0
-        ? slopePart * 0.75 + 25
-        : slopePart * 0.85
+        ? slopePart * 0.78 + 22
+        : slopePart * 0.88
     );
 
-    const rigorousIndex =
+    const rigorousIndex = clamp(
       telemetryScore != null
         ? normScore * 0.4 +
-          volumeScore * 0.2 +
-          consistencyScore * 0.15 +
-          telemetryScore * 0.15 +
-          trendScore * 0.1
+            volumeScore * 0.2 +
+            consistencyScore * 0.15 +
+            telemetryScore * 0.15 +
+            trendScore * 0.1
         : normScore * 0.46 +
-          volumeScore * 0.24 +
-          consistencyScore * 0.18 +
-          trendScore * 0.12;
+            volumeScore * 0.24 +
+            consistencyScore * 0.18 +
+            trendScore * 0.12
+    );
 
     return {
       candidate: c,
@@ -2349,9 +2656,12 @@ export function computeAnnualTop3Drivers(
   );
 
   const medals: ('AUR' | 'ARGINT' | 'BRONZ')[] = ['AUR', 'ARGINT', 'BRONZ'];
-  const top3: AnnualTopDriverItem[] = scored.slice(0, 3).map((item, idx) => ({
-    rank: (idx + 1) as 1 | 2 | 3,
-    medal: medals[idx],
+  const mapItem = (
+    item: (typeof scored)[number],
+    idx: number
+  ): AnnualTopDriverItem => ({
+    rank: idx + 1,
+    medal: idx < 3 ? medals[idx] : null,
     driverKey: item.candidate.acc.driverKey,
     displayName: item.candidate.acc.displayName,
     dept: item.candidate.dept,
@@ -2382,7 +2692,10 @@ export function computeAnnualTop3Drivers(
     trendSlope: item.candidate.trendSlope,
     rigorousIndex: item.rigorousIndex,
     breakdown: item.breakdown,
-  }));
+  });
+
+  const top3 = scored.slice(0, 3).map((item, idx) => mapItem(item, idx));
+  const runnersUp = scored.slice(3, 5).map((item, idx) => mapItem(item, idx + 3));
 
   return {
     year,
@@ -2392,6 +2705,7 @@ export function computeAnnualTop3Drivers(
     minMonthsThreshold,
     hasVolvoTelemetry: hasAnyVolvo,
     top3,
+    runnersUp,
   };
 }
 
@@ -2585,7 +2899,7 @@ export function computeAllVolvoRows(
       r.n, // N (13)
       r.o, // O (14)
       r.p, // P (15)
-      D && r.f ? r.f * D : null, // Q (16)
+      r.monthKey ? formatMonthRo(r.monthKey, false) : (D && r.f ? r.f * D : '—'), // Q (16) - LUNA
       c.Rr, // R (17)
       c.Sx, // S (18)
       c.T, // T (19)
@@ -2737,7 +3051,9 @@ export function computeAnalizaSummary(
             state?.fleet,
             tonnageCoeff,
             state?.normRules,
-            d
+            d,
+            state?.dept,
+            state?.deptHistory
           )
         : null;
     if (empVal != null && empVal > 0 && g.km > 0) {
@@ -2787,9 +3103,18 @@ export function computeAnalizaSummary(
       if (countRow) b.rowCount += 1;
       const wKm = D * share;
       b.condusVolvoKm += wKm;
-      if (wKm > 0 && x.r.l != null && x.r.l > 0) {
-        b.litriVolvo += (wKm * x.r.l) / 100;
-        b.plinVolvoNum += x.r.l * wKm;
+
+      const rowL = x.r.l ?? 0;
+      // Formula: (KM de pe coloana D * coloana L / 100) (coloana K inclusa deja)
+      const calcRowLitri = wKm > 0 && rowL > 0 ? (wKm * rowL) / 100 : 0;
+      if (calcRowLitri > 0) {
+        b.litriVolvo += calcRowLitri;
+      } else if (x.r.litriVolvoAbs != null && x.r.litriVolvoAbs > 0) {
+        b.litriVolvo += x.r.litriVolvoAbs * share;
+      }
+
+      if (wKm > 0 && rowL > 0) {
+        b.plinVolvoNum += rowL * wKm;
         b.plinVolvoDen += wKm;
       }
       if (wKm > 0 && x.c.W != null && x.c.W > 0) {
@@ -2800,6 +3125,10 @@ export function computeAnalizaSummary(
         b.scorNum += x.c.sc * wKm;
         b.scorDen += wKm;
       }
+
+      const wWeight = wKm > 0 ? wKm : 1;
+      addWeight(plateDeptWeights, pl, d, wWeight);
+      addWeight(driverDeptWeights, dr, d, wWeight);
 
       // If there were no GITS rows, still attribute fallback GITS metrics & weights
       if (!state) {
@@ -2901,94 +3230,298 @@ export function computeAnaliza2Pairs(
   liquidatedDrivers?: LiquidatedDriverMap,
   registeredDrivers?: DriverDeptMap,
   excludedDrivers?: ExcludedDriverMap,
-  state?: Pick<AppStorageState, 'gits' | 'fleet' | 'dept' | 'deptHistory'>,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  state?: Pick<AppStorageState, 'gits' | 'fleet' | 'dept' | 'deptHistory' | 'normRules'>,
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  truckDeptFilter: string = 'ALL',
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
 ): Analiza2Pair[] {
-  const normalizedFilter = driverDeptFilter
+  const normalizedDriverFilter = driverDeptFilter
     ? normalizeDeptName(driverDeptFilter) || 'ALL'
     : 'ALL';
+  const normalizedTruckFilter = truckDeptFilter
+    ? normalizeDeptName(truckDeptFilter) || 'ALL'
+    : 'ALL';
 
-  const activeRows = rows.filter((x) => {
-    const k = norm(x.c.name);
-    if (!k) return false;
-    if (liquidatedDrivers?.[k]) return false;
-    if (excludedDrivers?.[k]) return false;
-    if (registeredDrivers && !registeredDrivers[k]) return false;
+  const isDriverEligible = (
+    dk: string,
+    fallbackDriverDept?: string,
+    fallbackTruckDept?: string
+  ): boolean => {
+    if (!dk) return false;
+    if (liquidatedDrivers?.[dk]) return false;
+    if (excludedDrivers?.[dk]) return false;
+    const regDept = registeredDrivers?.[dk];
+    if (registeredDrivers && !regDept) return false;
+    const drvDept = normalizeDeptName(state?.dept?.[dk] || regDept || fallbackDriverDept);
+    if (isAutoExclusionDept(drvDept) || isNonOperationalDept(drvDept)) return false;
+
+    if (normalizedDriverFilter !== 'ALL') {
+      const effectiveDrvDept = drvDept || normalizeDeptName(fallbackTruckDept);
+      if (effectiveDrvDept !== normalizedDriverFilter) return false;
+    }
     return true;
-  });
+  };
 
-  // Resolve GITS trip departments per (plate|driver) and driver so COMUNITATE & deptHistory work in analiza 2
-  const pairTripDepts = new Map<string, Set<string>>();
-  const driverTripDepts = new Map<string, Set<string>>();
-  if (state && state.gits.length > 0) {
-    const fullLike: AppStorageState = {
+  interface DriverMutableAcc {
+    driverKey: string;
+    displayName: string;
+    volvoKm: number;
+    scNum: number;
+    scDen: number;
+    wNum: number;
+    wDen: number;
+    gitsKm: number;
+    gitsPrimEmpNum: number;
+    gitsPrimEmpDen: number;
+    gitsSecEmpNum: number;
+    gitsSecEmpDen: number;
+    gitsNormNum: number;
+    gitsNormDen: number;
+    fallbackEmpByPlate: Map<string, { val: number; km: number }>;
+    fallbackNormByPlate: Map<string, { val: number; km: number }>;
+    plateStats: Map<string, { volvoKm: number; gitsKm: number; an: number | null | undefined }>;
+  }
+
+  const accByDriver = new Map<string, DriverMutableAcc>();
+  const ensureAcc = (dk: string, displayName: string): DriverMutableAcc => {
+    let acc = accByDriver.get(dk);
+    if (!acc) {
+      acc = {
+        driverKey: dk,
+        displayName,
+        volvoKm: 0,
+        scNum: 0,
+        scDen: 0,
+        wNum: 0,
+        wDen: 0,
+        gitsKm: 0,
+        gitsPrimEmpNum: 0,
+        gitsPrimEmpDen: 0,
+        gitsSecEmpNum: 0,
+        gitsSecEmpDen: 0,
+        gitsNormNum: 0,
+        gitsNormDen: 0,
+        fallbackEmpByPlate: new Map(),
+        fallbackNormByPlate: new Map(),
+        plateStats: new Map(),
+      };
+      accByDriver.set(dk, acc);
+    } else if (!acc.displayName && displayName) {
+      acc.displayName = displayName;
+    }
+    return acc;
+  };
+
+  // 1. Aggregate Volvo telemetry rows per driver
+  for (const x of rows) {
+    const pl = x.c.pl || plate(x.r.c);
+    const fl = pl ? state?.fleet?.[pl] : undefined;
+    if (fl && (fl.exclusDinCalcul || isAutoExclusionDept(fl.d))) continue;
+    if (normalizedTruckFilter !== 'ALL' && normalizeDeptName(x.c.z) !== normalizedTruckFilter) {
+      continue;
+    }
+
+    const dk = norm(x.c.name);
+    if (!isDriverEligible(dk, x.c.at, x.c.z)) continue;
+
+    const acc = ensureAcc(dk, x.c.name);
+    const rKm = x.r.d != null && x.r.d > 0 ? x.r.d : 0;
+    const wKm = rKm > 0 ? rKm : 1;
+    acc.volvoKm += rKm;
+
+    if (x.c.sc != null && Number.isFinite(x.c.sc)) {
+      acc.scNum += x.c.sc * wKm;
+      acc.scDen += wKm;
+    }
+    if (x.c.W != null && Number.isFinite(x.c.W) && x.c.W > 0) {
+      acc.wNum += x.c.W * wKm;
+      acc.wDen += wKm;
+    }
+
+    const plateKey = pl || '—';
+    const gKmSingle = x.c.km != null && x.c.km > 0 ? x.c.km : wKm;
+    if (x.c.emp != null && Number.isFinite(x.c.emp) && x.c.emp > 0) {
+      const prevF = acc.fallbackEmpByPlate.get(plateKey);
+      if (!prevF || gKmSingle > prevF.km) {
+        acc.fallbackEmpByPlate.set(plateKey, { val: x.c.emp, km: gKmSingle });
+      }
+    }
+    if (x.c.V != null && Number.isFinite(x.c.V) && x.c.V > 0) {
+      const prevN = acc.fallbackNormByPlate.get(plateKey);
+      if (!prevN || gKmSingle > prevN.km) {
+        acc.fallbackNormByPlate.set(plateKey, { val: x.c.V, km: gKmSingle });
+      }
+    }
+
+    const prevPl = acc.plateStats.get(plateKey);
+    if (prevPl) {
+      prevPl.volvoKm += rKm;
+      if (prevPl.an == null && x.c.an != null) prevPl.an = x.c.an;
+    } else {
+      acc.plateStats.set(plateKey, { volvoKm: rKm, gitsKm: 0, an: x.c.an });
+    }
+  }
+
+  // 2. Aggregate full-period GITS trips directly (avoids double-counting & sums full year even if Volvo is partial)
+  if (state?.gits && state.gits.length > 0) {
+    const fullStateForResolve: AppStorageState = {
       gits: state.gits,
       volvo: [],
-      fleet: state.fleet,
-      dept: state.dept,
+      fleet: state.fleet || {},
+      dept: state.dept || {},
       deptHistory: state.deptHistory,
+      normRules: state.normRules,
     };
+
     for (const g of state.gits) {
-      const td = resolveGitsTripDept(g, fullLike, comunitateMinDays);
       const pl = plate(g.a);
-      const d1 = norm(g.b);
-      if (d1) {
-        let ds = driverTripDepts.get(d1);
-        if (!ds) {
-          ds = new Set<string>();
-          driverTripDepts.set(d1, ds);
-        }
-        ds.add(td);
-        if (pl) {
-          const pk = `${pl}|${d1}`;
-          let ps = pairTripDepts.get(pk);
-          if (!ps) {
-            ps = new Set<string>();
-            pairTripDepts.set(pk, ps);
-          }
-          ps.add(td);
-        }
+      const fl = pl ? state.fleet?.[pl] : undefined;
+      if (fl && (fl.exclusDinCalcul || isAutoExclusionDept(fl.d))) continue;
+      const truckDeptClean = normalizeDeptName(fl?.d);
+      if (normalizedTruckFilter !== 'ALL' && truckDeptClean !== normalizedTruckFilter) {
+        continue;
       }
-      if (g.c) {
-        const d2 = norm(g.c);
-        if (d2) {
-          let ds = driverTripDepts.get(d2);
-          if (!ds) {
-            ds = new Set<string>();
-            driverTripDepts.set(d2, ds);
+
+      const rawB = (g.b || '').trim();
+      const rawC = (g.c || '').trim();
+      const dkB = norm(rawB);
+      const dkC = norm(rawC);
+
+      const matchedDrivers: Array<{ dk: string; name: string; isPrimary: boolean }> = [];
+      if (dkB && isDriverEligible(dkB, '', truckDeptClean)) {
+        matchedDrivers.push({ dk: dkB, name: rawB, isPrimary: true });
+      }
+      if (dkC && dkC !== dkB && isDriverEligible(dkC, '', truckDeptClean)) {
+        matchedDrivers.push({ dk: dkC, name: rawC, isPrimary: false });
+      }
+      if (matchedDrivers.length === 0) continue;
+
+      const tripKm = g.km > 0 ? g.km : 0;
+      const wKm = tripKm > 0 ? tripKm : 1;
+      const tripDept = resolveGitsTripDept(g, fullStateForResolve, comunitateMinDays);
+      const empVal = resolveGitsEmptyConsumption(
+        g,
+        state.fleet,
+        tonnageCoeff,
+        state.normRules,
+        tripDept,
+        state.dept,
+        state.deptHistory
+      );
+      const normVal = resolveTripNormConsumption(g, fullStateForResolve, tripDept);
+      const plateKey = pl || '—';
+
+      for (const { dk, name, isPrimary } of matchedDrivers) {
+        const acc = ensureAcc(dk, name);
+        acc.gitsKm += tripKm;
+        if (empVal != null && Number.isFinite(empVal) && empVal > 0) {
+          if (isPrimary) {
+            acc.gitsPrimEmpNum += empVal * wKm;
+            acc.gitsPrimEmpDen += wKm;
+          } else {
+            acc.gitsSecEmpNum += empVal * wKm;
+            acc.gitsSecEmpDen += wKm;
           }
-          ds.add(td);
-          if (pl) {
-            const pk = `${pl}|${d2}`;
-            let ps = pairTripDepts.get(pk);
-            if (!ps) {
-              ps = new Set<string>();
-              pairTripDepts.set(pk, ps);
-            }
-            ps.add(td);
-          }
+        }
+        if (normVal != null && Number.isFinite(normVal) && normVal > 0) {
+          acc.gitsNormNum += normVal * wKm;
+          acc.gitsNormDen += wKm;
+        }
+        const prevPl = acc.plateStats.get(plateKey);
+        if (prevPl) {
+          prevPl.gitsKm += tripKm;
+          if (prevPl.an == null && fl?.y != null) prevPl.an = fl.y;
+        } else {
+          acc.plateStats.set(plateKey, {
+            volvoKm: 0,
+            gitsKm: tripKm,
+            an: fl?.y ?? null,
+          });
         }
       }
     }
   }
 
-  const rowMatchesDept = (x: ComputedVolvoRow): boolean => {
-    if (normalizedFilter === 'ALL') return true;
-    const atDept = normalizeDeptName(x.c.at);
-    if (atDept === normalizedFilter) return true;
-    const dk = norm(x.c.name);
-    const pk = `${x.c.pl}|${dk}`;
-    const pSet = pairTripDepts.get(pk);
-    if (pSet && pSet.has(normalizedFilter)) return true;
-    const dSet = driverTripDepts.get(dk);
-    if (!pSet && dSet && dSet.has(normalizedFilter)) return true;
-    return false;
-  };
+  // Aggregate per driver across all matching trucks (km-weighted averages)
+  interface DriverAggEntry {
+    driverKey: string;
+    numeSofer: string;
+    primaryPlate: string;
+    plateCount: number;
+    anFabricatie: number | null | undefined;
+    km: number;
+    scorGeneral: number | null;
+    consumVolvo: number | null;
+    consumGits: number | null;
+    consumNormat: number | null;
+  }
+
+  const aggregatedDrivers: DriverAggEntry[] = [];
+  for (const acc of accByDriver.values()) {
+    let primaryPlate = '—';
+    let primaryAn: number | null | undefined = null;
+    let bestVolvoKm = -1;
+    let bestGitsKm = -1;
+    for (const [pl, st] of acc.plateStats.entries()) {
+      if (
+        st.volvoKm > bestVolvoKm ||
+        (st.volvoKm === bestVolvoKm && st.gitsKm > bestGitsKm)
+      ) {
+        bestVolvoKm = st.volvoKm;
+        bestGitsKm = st.gitsKm;
+        primaryPlate = pl;
+        primaryAn = st.an;
+      }
+    }
+
+    let consumGits: number | null = null;
+    if (acc.gitsPrimEmpDen > 0) {
+      consumGits = acc.gitsPrimEmpNum / acc.gitsPrimEmpDen;
+    } else if (acc.gitsSecEmpDen > 0) {
+      consumGits = acc.gitsSecEmpNum / acc.gitsSecEmpDen;
+    } else if (acc.fallbackEmpByPlate.size > 0) {
+      let fNum = 0;
+      let fDen = 0;
+      for (const item of acc.fallbackEmpByPlate.values()) {
+        fNum += item.val * item.km;
+        fDen += item.km;
+      }
+      if (fDen > 0) consumGits = fNum / fDen;
+    }
+
+    let consumNormat: number | null = null;
+    if (acc.gitsNormDen > 0) {
+      consumNormat = acc.gitsNormNum / acc.gitsNormDen;
+    } else if (acc.fallbackNormByPlate.size > 0) {
+      let nNum = 0;
+      let nDen = 0;
+      for (const item of acc.fallbackNormByPlate.values()) {
+        nNum += item.val * item.km;
+        nDen += item.km;
+      }
+      if (nDen > 0) consumNormat = nNum / nDen;
+    }
+
+    const totalKm = acc.volvoKm;
+
+    aggregatedDrivers.push({
+      driverKey: acc.driverKey,
+      numeSofer: acc.displayName,
+      primaryPlate,
+      plateCount: acc.plateStats.size,
+      anFabricatie: primaryAn,
+      km: totalKm,
+      scorGeneral: acc.scDen > 0 ? acc.scNum / acc.scDen : null,
+      consumVolvo: acc.wDen > 0 ? acc.wNum / acc.wDen : null,
+      consumGits,
+      consumNormat,
+    });
+  }
 
   const yearSet = new Set<number>();
-  for (const x of activeRows) {
-    if (x.c.an != null && Number.isFinite(x.c.an)) {
-      yearSet.add(x.c.an);
+  for (const x of aggregatedDrivers) {
+    if (x.anFabricatie != null && Number.isFinite(x.anFabricatie)) {
+      yearSet.add(x.anFabricatie);
     }
   }
   const rankingYears = Array.from(yearSet).sort((a, b) => b - a);
@@ -2996,41 +3529,42 @@ export function computeAnaliza2Pairs(
     rankingYears.push(new Date().getFullYear());
   }
 
-  const ok = (x: ComputedVolvoRow) => x.c.emp != null && x.c.V != null;
-  const df = (x: ComputedVolvoRow) => (x.c.emp as number) - (x.c.V as number);
-  const sc = (x: ComputedVolvoRow) => x.c.sc;
+  const ok = (x: DriverAggEntry) => x.consumGits != null && x.consumNormat != null;
+  const df = (x: DriverAggEntry) => (x.consumGits as number) - (x.consumNormat as number);
+  const sc = (x: DriverAggEntry) => x.scorGeneral;
 
   const pickTop = (
-    cond: (x: ComputedVolvoRow) => boolean,
-    ord: (a: ComputedVolvoRow, b: ComputedVolvoRow) => number,
+    cond: (x: DriverAggEntry) => boolean,
+    ord: (a: DriverAggEntry, b: DriverAggEntry) => number,
     lim: number | number[]
   ): Analiza2RowItem[] => {
-    let collected: ComputedVolvoRow[] = [];
-    const deptEligible = activeRows.filter(
-      (x) => rowMatchesDept(x) && (x.r.d ?? 0) >= minKmAnaliza2 && cond(x)
+    let collected: DriverAggEntry[] = [];
+    const deptEligible = aggregatedDrivers.filter(
+      (x) => x.km >= minKmAnaliza2 && cond(x)
     );
 
     rankingYears.forEach((y, k) => {
       const limit = Array.isArray(lim) ? (lim[k] !== undefined ? lim[k] : lim[lim.length - 1]) : lim;
       const matches = deptEligible
-        .filter((x) => x.c.an === y)
+        .filter((x) => x.anFabricatie === y)
         .sort(ord)
         .slice(0, limit);
       collected = collected.concat(matches);
     });
-    const nullMatches = deptEligible.filter((x) => x.c.an == null).sort(ord).slice(0, 3);
+    const nullMatches = deptEligible.filter((x) => x.anFabricatie == null).sort(ord).slice(0, 3);
     collected = collected.concat(nullMatches);
 
     return collected.map((x, idx) => ({
       nrCrt: idx + 1,
-      numeSofer: x.c.name,
-      nrCamion: x.c.pl,
-      scorGeneral: x.c.sc,
-      consumVolvo: x.c.W,
-      consumGits: x.c.emp,
-      consumNormat: x.c.V,
-      anFabricatie: x.c.an,
-      km: x.r.d ?? 0,
+      numeSofer: x.numeSofer,
+      nrCamion:
+        x.plateCount > 1 ? `${x.primaryPlate} (+${x.plateCount - 1})` : x.primaryPlate,
+      scorGeneral: x.scorGeneral,
+      consumVolvo: x.consumVolvo,
+      consumGits: x.consumGits,
+      consumNormat: x.consumNormat,
+      anFabricatie: x.anFabricatie,
+      km: x.km,
     }));
   };
 
@@ -3039,14 +3573,14 @@ export function computeAnaliza2Pairs(
       id: 'pair-1',
       leftTitle: 'top 3 in functie de an fabricatie cei mai buni PUNCTAJ+CONSUM',
       leftRows: pickTop(
-        (x) => ok(x) && (sc(x) ?? -Infinity) > 100 && (x.c.emp as number) <= (x.c.V as number) + 1,
-        (a, b) => (a.c.emp as number) - (b.c.emp as number),
+        (x) => ok(x) && (sc(x) ?? -Infinity) >= 100 && (x.consumGits as number) <= (x.consumNormat as number) + 1,
+        (a, b) => (a.consumGits as number) - (b.consumGits as number),
         [3, 3, 3, 3, 1, 1]
       ),
       rightTitle:
         'top slab 3 in functie de an fabricatie potrivit (INTRE 1 SI 2 LITRI DAR NOTA OK)',
       rightRows: pickTop(
-        (x) => ok(x) && (sc(x) ?? -Infinity) > 100 && df(x) >= 1 && df(x) <= 2,
+        (x) => ok(x) && (sc(x) ?? -Infinity) >= 100 && df(x) >= 1 && df(x) <= 2,
         (a, b) => df(b) - df(a),
         3
       ),
@@ -3055,8 +3589,8 @@ export function computeAnaliza2Pairs(
       id: 'pair-2',
       leftTitle: 'top 3 in functie de an fabricatie cosumuri bune dar scor mic',
       leftRows: pickTop(
-        (x) => ok(x) && (sc(x) ?? -Infinity) > 100 && df(x) > 0 && df(x) <= 1,
-        (a, b) => (a.c.emp as number) - (b.c.emp as number),
+        (x) => ok(x) && sc(x) != null && (sc(x) as number) < 100 && df(x) <= 1,
+        (a, b) => (a.consumGits as number) - (b.consumGits as number),
         3
       ),
       rightTitle:
@@ -3066,8 +3600,8 @@ export function computeAnaliza2Pairs(
           ok(x) &&
           sc(x) != null &&
           (sc(x) as number) < 100 &&
-          (x.c.emp as number) > 0 &&
-          (x.c.V as number) > 0 &&
+          (x.consumGits as number) > 0 &&
+          (x.consumNormat as number) > 0 &&
           df(x) >= 1 &&
           df(x) <= 2,
         (a, b) => (sc(a) ?? 0) - (sc(b) ?? 0),
@@ -3078,8 +3612,8 @@ export function computeAnaliza2Pairs(
       id: 'pair-3',
       leftTitle: 'top 3 in functie de an fabricatie scor mare dar consum volvo mare',
       leftRows: pickTop(
-        (x) => ok(x) && df(x) >= 0 && df(x) <= 1,
-        (a, b) => (b.c.W ?? -Infinity) - (a.c.W ?? -Infinity),
+        (x) => ok(x) && x.consumVolvo != null && df(x) >= 0 && df(x) <= 1,
+        (a, b) => (b.consumVolvo ?? -Infinity) - (a.consumVolvo ?? -Infinity),
         3
       ),
       rightTitle: 'top slab 3 in functie de an fabricatie mare DE 2 LITRI',
@@ -3098,7 +3632,7 @@ export function getTruckState(
 ): 'mis' | 'inc' | '' {
   const f = fleet[pl];
   if (!f) return 'mis';
-  if (f.vanduta) return '';
+  if (f.vanduta || f.exclusDinCalcul || isAutoExclusionDept(f.d)) return '';
   if (f.n == null || f.y == null || !f.d) return 'inc';
   return '';
 }
@@ -3119,6 +3653,9 @@ export function computeValidationIssues(state: AppStorageState): ValidationIssue
 
   for (const r of state.volvo) {
     const pl = plate(r.c);
+    const fl = state.fleet[pl];
+    if (fl?.exclusDinCalcul || isAutoExclusionDept(fl?.d)) continue;
+
     const ts = getTruckState(pl, state.fleet);
     if (ts === 'mis') missingTrucks.add(pl);
     else if (ts === 'inc') incompleteTrucks.add(pl);
@@ -3126,6 +3663,7 @@ export function computeValidationIssues(state: AppStorageState): ValidationIssue
     const k = norm(swap(r.b));
     if (
       !state.excludedDrivers?.[k] &&
+      !isAutoExclusionDept(state.dept[k]) &&
       getDriverState(k, state.dept, state.liquidatedDrivers)
     ) {
       missingDrivers.add(k);
@@ -3235,7 +3773,54 @@ export function computeUnregisteredDriverSuggestions(
   );
 }
 
+function loadMirroredNormRules(): NormRulesConfig {
+  try {
+    const raw = localStorage.getItem(NORM_RULES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          years: Array.isArray(parsed.years)
+            ? parsed.years.filter((y: unknown): y is number => typeof y === 'number' && Number.isFinite(y))
+            : DEFAULT_NORM_RULES.years,
+          rules:
+            parsed.rules && typeof parsed.rules === 'object'
+              ? parsed.rules
+              : DEFAULT_NORM_RULES.rules,
+          autoApply: typeof parsed.autoApply === 'boolean' ? parsed.autoApply : true,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_NORM_RULES;
+}
+
+export function sanitizeVolvoRecords(records: VolvoRawRow[]): VolvoRawRow[] {
+  return records.map((v) => {
+    const km = v.d ?? 0;
+    const l100 = v.l ?? 0;
+    if (km > 0 && l100 > 0) {
+      return {
+        ...v,
+        litriVolvoAbs: Math.round(((km * l100) / 100) * 10) / 10,
+      };
+    }
+    return v;
+  });
+}
+
+export function saveMirroredNormRules(rulesConfig: NormRulesConfig): void {
+  try {
+    localStorage.setItem(NORM_RULES_STORAGE_KEY, JSON.stringify(rulesConfig));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 export function loadStorageState(): { state: AppStorageState; hadStoredKey: boolean } {
+  const mirroredRules = loadMirroredNormRules();
   const base: AppStorageState = {
     gits: [],
     volvo: [],
@@ -3244,7 +3829,7 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
     deptHistory: {},
     liquidatedDrivers: {},
     excludedDrivers: {},
-    normRules: DEFAULT_NORM_RULES,
+    normRules: mirroredRules,
     customDepartments: [],
   };
   try {
@@ -3253,11 +3838,39 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
     const raw = rawPrimary ?? rawLegacy;
     if (raw) {
       const parsed = JSON.parse(raw);
+      const parsedNormRules =
+        parsed.normRules && typeof parsed.normRules === 'object'
+          ? {
+              years: Array.isArray(parsed.normRules.years)
+                ? parsed.normRules.years
+                : mirroredRules.years,
+              rules:
+                parsed.normRules.rules && typeof parsed.normRules.rules === 'object'
+                  ? parsed.normRules.rules
+                  : mirroredRules.rules,
+              autoApply:
+                typeof parsed.normRules.autoApply === 'boolean'
+                  ? parsed.normRules.autoApply
+                  : true,
+            }
+          : mirroredRules;
+      const parsedFleet = parsed.fleet && typeof parsed.fleet === 'object' ? parsed.fleet : {};
+      const parsedCustom = Array.isArray(parsed.customDepartments)
+        ? parsed.customDepartments.filter((x: unknown): x is string => typeof x === 'string')
+        : [];
+      const syncedRules =
+        Object.keys(parsedFleet).length > 0
+          ? deriveNormRulesFromFleet(parsedFleet, parsedNormRules, 'missing_only').normRules
+          : parsedNormRules;
+      const syncedCustom =
+        Object.keys(parsedFleet).length > 0
+          ? syncCustomDepartmentsFromFleet(parsedFleet, parsedCustom)
+          : parsedCustom;
       return {
         state: {
           gits: Array.isArray(parsed.gits) ? parsed.gits : [],
-          volvo: Array.isArray(parsed.volvo) ? parsed.volvo : [],
-          fleet: parsed.fleet && typeof parsed.fleet === 'object' ? parsed.fleet : {},
+          volvo: sanitizeVolvoRecords(Array.isArray(parsed.volvo) ? parsed.volvo : []),
+          fleet: parsedFleet,
           dept: parsed.dept && typeof parsed.dept === 'object' ? parsed.dept : {},
           deptHistory:
             parsed.deptHistory && typeof parsed.deptHistory === 'object'
@@ -3271,25 +3884,8 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
             parsed.excludedDrivers && typeof parsed.excludedDrivers === 'object'
               ? parsed.excludedDrivers
               : {},
-          normRules:
-            parsed.normRules && typeof parsed.normRules === 'object'
-              ? {
-                  years: Array.isArray(parsed.normRules.years)
-                    ? parsed.normRules.years
-                    : DEFAULT_NORM_RULES.years,
-                  rules:
-                    parsed.normRules.rules && typeof parsed.normRules.rules === 'object'
-                      ? parsed.normRules.rules
-                      : DEFAULT_NORM_RULES.rules,
-                  autoApply:
-                    typeof parsed.normRules.autoApply === 'boolean'
-                      ? parsed.normRules.autoApply
-                      : true,
-                }
-              : DEFAULT_NORM_RULES,
-          customDepartments: Array.isArray(parsed.customDepartments)
-            ? parsed.customDepartments.filter((x: unknown): x is string => typeof x === 'string')
-            : [],
+          normRules: syncedRules,
+          customDepartments: syncedCustom,
         },
         hadStoredKey: true,
       };
@@ -3301,12 +3897,262 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
 }
 
 export function saveStorageState(state: AppStorageState): boolean {
+  if (state.normRules) {
+    saveMirroredNormRules(state.normRules);
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch {
     return false;
   }
+}
+
+export function countDriverTruckTripMismatches(state: AppStorageState): number {
+  let count = 0;
+  for (const g of state.gits) {
+    if (g.calcDept && !isNonOperationalDept(g.calcDept)) continue;
+    const dKey = norm(g.b);
+    const pl = plate(g.a);
+    if (!dKey || !pl) continue;
+    if (
+      state.liquidatedDrivers?.[dKey] ||
+      state.excludedDrivers?.[dKey] ||
+      isAutoExclusionDept(state.dept[dKey])
+    ) {
+      continue;
+    }
+    const fl = state.fleet[pl];
+    if (!fl || fl.vanduta || fl.exclusDinCalcul || isAutoExclusionDept(fl.d)) continue;
+    const truckDept = normalizeDeptName(fl.d);
+    if (!truckDept || isNonOperationalDept(truckDept)) continue;
+    const tripYmd = parseGitsDateYmd(g.dp) || parseGitsDateYmd(g.ds) || '';
+    const driverDept = normalizeDeptName(
+      tripYmd
+        ? resolveDriverDeptAtDate(dKey, tripYmd, state.dept, state.deptHistory)
+        : state.dept[dKey]
+    );
+    if (!driverDept || isNonOperationalDept(driverDept)) continue;
+    if (driverDept !== truckDept) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function detectDriverTruckDeptChanges(
+  nextState: AppStorageState,
+  prevState?: AppStorageState,
+  dismissedIds?: Set<string>,
+  options?: { scanExistingTrips?: boolean }
+): DriverDeptChangePrompt[] {
+  const prompts = new Map<string, DriverDeptChangePrompt>();
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const scanExistingTrips = Boolean(options?.scanExistingTrips);
+
+  const prevGitsSigs = new Set<string>();
+  if (prevState) {
+    for (const g of prevState.gits) {
+      prevGitsSigs.add(getGitsTripSignature(g));
+    }
+  }
+
+  const prevLatestTruckByDriver = new Map<string, { plate: string; ms: number }>();
+  if (prevState) {
+    for (const g of prevState.gits) {
+      const dKey = norm(g.b);
+      const pl = plate(g.a);
+      if (!dKey || !pl) continue;
+      const ms = parseGitsDateMs(g.dp || g.ds) ?? 0;
+      const cur = prevLatestTruckByDriver.get(dKey);
+      if (!cur || ms >= cur.ms) {
+        prevLatestTruckByDriver.set(dKey, { plate: pl, ms });
+      }
+    }
+    for (const v of prevState.volvo) {
+      const dKey = norm(swap(v.b));
+      const pl = plate(v.c);
+      if (!dKey || !pl || prevLatestTruckByDriver.has(dKey)) continue;
+      prevLatestTruckByDriver.set(dKey, { plate: pl, ms: 0 });
+    }
+  }
+
+  // Group GITS trips chronologically by driver
+  const tripsByDriver = new Map<string, { g: GitsRecord; ms: number; pl: string; isNew: boolean }[]>();
+  for (const g of nextState.gits) {
+    const dKey = norm(g.b);
+    const pl = plate(g.a);
+    if (!dKey || !pl) continue;
+    if (
+      nextState.liquidatedDrivers?.[dKey] ||
+      nextState.excludedDrivers?.[dKey] ||
+      isAutoExclusionDept(nextState.dept[dKey])
+    ) {
+      continue;
+    }
+    const fl = nextState.fleet[pl];
+    if (fl && (fl.vanduta || fl.exclusDinCalcul || isAutoExclusionDept(fl.d))) {
+      continue;
+    }
+    const ms = parseGitsDateMs(g.dp || g.ds) ?? 0;
+    const isNew = scanExistingTrips
+      ? true
+      : prevState
+        ? !prevGitsSigs.has(getGitsTripSignature(g))
+        : true;
+    let list = tripsByDriver.get(dKey);
+    if (!list) {
+      list = [];
+      tripsByDriver.set(dKey, list);
+    }
+    list.push({ g, ms, pl, isNew });
+  }
+
+  for (const [dKey, list] of tripsByDriver.entries()) {
+    list.sort((a, b) => a.ms - b.ms);
+    let lastPlate = !scanExistingTrips ? prevLatestTruckByDriver.get(dKey)?.plate || '' : '';
+
+    for (const item of list) {
+      const { g, pl, isNew } = item;
+      const truckDept = normalizeDeptName(nextState.fleet[pl]?.d);
+      const prevPlate = lastPlate;
+      lastPlate = pl;
+
+      if (!isNew) continue;
+      if (g.calcDept && !isNonOperationalDept(g.calcDept)) continue;
+      if (!truckDept || isNonOperationalDept(truckDept)) continue;
+
+      const tripYmd = parseGitsDateYmd(g.dp) || parseGitsDateYmd(g.ds) || todayYmd;
+      const resolvedDriverDept = normalizeDeptName(
+        resolveDriverDeptAtDate(dKey, tripYmd, nextState.dept, nextState.deptHistory)
+      );
+      const prevTruckDept = prevPlate ? normalizeDeptName(nextState.fleet[prevPlate]?.d) : '';
+
+      const isSwitch = Boolean(prevPlate && prevPlate !== pl);
+      const hasDriverMismatch =
+        Boolean(resolvedDriverDept) &&
+        !isNonOperationalDept(resolvedDriverDept) &&
+        resolvedDriverDept !== truckDept;
+      const hasPrevTruckMismatch =
+        !resolvedDriverDept &&
+        isSwitch &&
+        Boolean(prevTruckDept) &&
+        !isNonOperationalDept(prevTruckDept) &&
+        prevTruckDept !== truckDept;
+
+      if (!hasDriverMismatch && !hasPrevTruckMismatch) continue;
+
+      const effectiveFromDept = hasDriverMismatch ? resolvedDriverDept : prevTruckDept;
+      const tripKey = getGitsTripSignature(g);
+      const promptId = `${dKey}|${effectiveFromDept}|${truckDept}|${pl}|${tripKey}`;
+      if (dismissedIds?.has(promptId)) continue;
+
+      const tripDateLabel =
+        g.dp && g.ds && g.dp !== g.ds ? `${g.dp} → ${g.ds}` : g.ds || g.dp || tripYmd;
+      const fl = nextState.fleet[pl];
+      const driverNormL100 = lookupNormForDeptOnTruck(
+        fl,
+        effectiveFromDept,
+        nextState.normRules,
+        nextState.fleet
+      );
+      const truckNormL100 = lookupNormForDeptOnTruck(
+        fl,
+        truckDept,
+        nextState.normRules,
+        nextState.fleet
+      );
+
+      if (!prompts.has(tripKey)) {
+        prompts.set(tripKey, {
+          id: promptId,
+          kind: isSwitch ? 'truck_switch' : 'trip_mismatch',
+          driverKey: dKey,
+          prevPlate: prevPlate || pl,
+          newPlate: pl,
+          fromDept: effectiveFromDept,
+          toDept: truckDept,
+          effectiveDate: tripYmd,
+          tripKey,
+          tripDateLabel,
+          tripKm: g.km || 0,
+          driverNormL100,
+          truckNormL100,
+        });
+      }
+    }
+  }
+
+  // Also check newly imported Volvo rows
+  if (prevState && !scanExistingTrips) {
+    const prevVolvoSigs = new Set(
+      prevState.volvo.map((v) => `${norm(v.b)}|${plate(v.c)}|${v.d ?? ''}|${v.z}`)
+    );
+    for (const v of nextState.volvo) {
+      const sig = `${norm(v.b)}|${plate(v.c)}|${v.d ?? ''}|${v.z}`;
+      if (prevVolvoSigs.has(sig)) continue;
+      const dKey = norm(swap(v.b));
+      const pl = plate(v.c);
+      if (!dKey || !pl) continue;
+      if (
+        nextState.liquidatedDrivers?.[dKey] ||
+        nextState.excludedDrivers?.[dKey] ||
+        isAutoExclusionDept(nextState.dept[dKey])
+      ) {
+        continue;
+      }
+      const prevPlate = prevLatestTruckByDriver.get(dKey)?.plate || '';
+      if (!prevPlate || prevPlate === pl) continue;
+
+      const fl = nextState.fleet[pl];
+      if (fl && (fl.vanduta || fl.exclusDinCalcul || isAutoExclusionDept(fl.d))) continue;
+      const truckDept = normalizeDeptName(fl?.d);
+      if (!truckDept || isNonOperationalDept(truckDept)) continue;
+
+      const currentDriverDept = normalizeDeptName(nextState.dept[dKey]);
+      const prevTruckDept = normalizeDeptName(nextState.fleet[prevPlate]?.d);
+      const effectiveFromDept =
+        currentDriverDept && !isNonOperationalDept(currentDriverDept)
+          ? currentDriverDept
+          : prevTruckDept;
+
+      if (!effectiveFromDept || isNonOperationalDept(effectiveFromDept)) continue;
+      if (effectiveFromDept === truckDept) continue;
+
+      const promptId = `${dKey}|${effectiveFromDept}|${truckDept}|${pl}|${todayYmd}`;
+      if (dismissedIds?.has(promptId)) continue;
+
+      const dedupKey = `volvo|${dKey}|${pl}|${truckDept}`;
+      if (!prompts.has(dedupKey)) {
+        prompts.set(dedupKey, {
+          id: promptId,
+          kind: 'truck_switch',
+          driverKey: dKey,
+          prevPlate,
+          newPlate: pl,
+          fromDept: effectiveFromDept,
+          toDept: truckDept,
+          effectiveDate: todayYmd,
+          driverNormL100: lookupNormForDeptOnTruck(
+            fl,
+            effectiveFromDept,
+            nextState.normRules,
+            nextState.fleet
+          ),
+          truckNormL100: lookupNormForDeptOnTruck(
+            fl,
+            truckDept,
+            nextState.normRules,
+            nextState.fleet
+          ),
+        });
+      }
+    }
+  }
+
+  return Array.from(prompts.values()).sort((a, b) =>
+    b.effectiveDate.localeCompare(a.effectiveDate) || a.driverKey.localeCompare(b.driverKey)
+  );
 }
 
 export async function fetchDefaultGitsCsv(): Promise<GitsRecord[]> {
@@ -3434,11 +4280,75 @@ function importGitsFromRows(
   };
 }
 
+export function parseMonthKeyFromString(raw: unknown): string | null {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number') {
+    if (raw >= 1 && raw <= 12) {
+      return `2026-${String(Math.round(raw)).padStart(2, '0')}`;
+    }
+    if (raw >= 25000 && raw <= 80000) {
+      const utcDays = Math.floor(raw - 25569);
+      const d = new Date(utcDays * 86400 * 1000);
+      if (!Number.isNaN(d.getTime())) {
+        const yyyy = d.getUTCFullYear();
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        return `${yyyy}-${mm}`;
+      }
+    }
+  }
+  const str = String(raw).trim();
+  if (/^(0?[1-9]|1[0-2])$/.test(str)) {
+    return `2026-${String(Number(str)).padStart(2, '0')}`;
+  }
+  // Match YYYY-MM or YYYY.MM or YYYY/MM
+  const ymd = str.match(/\b(20\d{2})[-/. ](0?[1-9]|1[0-2])\b/);
+  if (ymd) {
+    return `${ymd[1]}-${String(Number(ymd[2])).padStart(2, '0')}`;
+  }
+  // Match DD.MM.YYYY or MM.YYYY or MM/YYYY
+  const mmy = str.match(/\b(0?[1-9]|1[0-2])[-/. ](20\d{2})\b/);
+  if (mmy) {
+    return `${mmy[2]}-${String(Number(mmy[1])).padStart(2, '0')}`;
+  }
+  const n = norm(str);
+  const yearMatch = n.match(/20\d{2}/);
+  const year = yearMatch ? yearMatch[0] : '2026';
+
+  const lunaMatch = n.match(/\b(?:LUNA|L)[.\s_-]*(0?[1-9]|1[0-2])\b/);
+  if (lunaMatch) {
+    return `${year}-${String(Number(lunaMatch[1])).padStart(2, '0')}`;
+  }
+
+  let mNum = 0;
+  if (n.includes('IAN') || n.includes('JAN')) mNum = 1;
+  else if (n.includes('FEB')) mNum = 2;
+  else if (n.includes('MAR')) mNum = 3;
+  else if (n.includes('APR')) mNum = 4;
+  else if (n.includes('MAI') || n.includes('MAY')) mNum = 5;
+  else if (n.includes('IUN') || n.includes('JUN')) mNum = 6;
+  else if (n.includes('IUL') || n.includes('JUL')) mNum = 7;
+  else if (n.includes('AUG')) mNum = 8;
+  else if (n.includes('SEP')) mNum = 9;
+  else if (n.includes('OCT') || n.includes('OKT')) mNum = 10;
+  else if (n.includes('NOI') || n.includes('NOV')) mNum = 11;
+  else if (n.includes('DEC')) mNum = 12;
+
+  if (mNum > 0) {
+    return `${year}-${String(mNum).padStart(2, '0')}`;
+  }
+  return null;
+}
+
+export function parseMonthKeyFromSheetName(sheetName: string): string | null {
+  return parseMonthKeyFromString(sheetName);
+}
+
 function importVolvoFromRows(
   rows: unknown[][],
   sheetName: string,
   mode: 'add' | 'rep',
-  currentState: AppStorageState
+  currentState: AppStorageState,
+  overrideMonthKey?: string
 ): {
   volvo: VolvoRawRow[];
   fleet: FleetTruckMap;
@@ -3446,32 +4356,53 @@ function importVolvoFromRows(
   message: string;
   error?: string;
 } {
-  const h = findHeaderRow(rows, 'VEHICUL');
-  if (h < 0) {
-    return {
-      volvo: currentState.volvo,
-      fleet: currentState.fleet,
-      dept: currentState.dept,
-      message: '',
-      error: `Foaia ${sheetName}: nu găsesc coloana „Vehicule”.`,
-    };
-  }
+  let h = findHeaderRow(rows, 'VEHICUL');
+  if (h < 0) h = findHeaderRow(rows, 'CAMION');
+  if (h < 0) h = findHeaderRow(rows, 'SOFER');
+  if (h < 0) h = findHeaderRow(rows, 'CONDUS');
+  if (h < 0) h = findHeaderRow(rows, 'KM');
+  if (h < 0) h = 0;
 
   const H = (rows[h] || []).map(norm);
-  const c = H.findIndex((x) => x.includes('VEHICUL'));
+  let c = H.findIndex(
+    (x) =>
+      x.includes('VEHICUL') ||
+      x.includes('CAMION') ||
+      x.includes('INMATRICULARE') ||
+      x === 'NR' ||
+      x === 'AUTO'
+  );
+  if (c < 0) c = 2;
   const col = (t: string) => H.indexOf(t);
 
   const cN = col('CONSUM GOL NORMAT');
   const cY = col('AN FABRICARIE') >= 0 ? col('AN FABRICARIE') : col('AN FABRICATIE');
   const cZ = col('DEPARTAMENT');
   const cT = col('DEPARTAMENT SOFER');
+  const colLuna = H.findIndex(
+    (x) =>
+      x === 'LUNA' ||
+      x === 'LUNA VOLVO' ||
+      x === 'LUNA/AN' ||
+      x === 'LUNA / AN' ||
+      x === 'PERIOADA' ||
+      x === 'DATA'
+  );
 
   const nextVolvo: VolvoRawRow[] = mode === 'rep' ? [] : [...currentState.volvo];
   const nextFleet: FleetTruckMap = { ...currentState.fleet };
   const nextDept: DriverDeptMap = { ...currentState.dept };
 
+  const getVolvoDedupeKey = (
+    b: string,
+    cPlate: string,
+    month: string | undefined,
+    dKm: number | null,
+    lCons: number | null
+  ) => [norm(b), plate(cPlate), month || '', dKm ?? '', lCons ?? ''].join('|');
+
   const seen = new Set(
-    nextVolvo.map((k) => [norm(k.b), plate(k.c), k.d, k.i, k.k].join('|'))
+    nextVolvo.map((k) => getVolvoDedupeKey(k.b, k.c, k.monthKey, k.d, k.l))
   );
   const id = Date.now();
   let add = 0;
@@ -3495,10 +4426,26 @@ function importVolvoFromRows(
 
   for (const r of rows.slice(h + 1)) {
     if (!r || !r[c] || parseNum(r[c + 1]) == null) continue;
+    const valQ =
+      colLuna >= 0 && r[colLuna] !== undefined && r[colLuna] !== null && String(r[colLuna]).trim() !== ''
+        ? r[colLuna]
+        : r[16] !== undefined && r[16] !== null && String(r[16]).trim() !== ''
+          ? r[16]
+          : r[c + 14];
+    const monthFromQ = parseMonthKeyFromString(valQ);
+    const rowMonth = monthFromQ || (colLuna >= 0 ? parseMonthKeyFromString(r[colLuna]) : null);
+    const effectiveMonthKey =
+      rowMonth ||
+      (overrideMonthKey ? overrideMonthKey : undefined) ||
+      parseMonthKeyFromSheetName(sheetName) ||
+      undefined;
+
     const o: VolvoRawRow = {
       b: String(r[c - 1] ?? '').trim(),
       c: String(r[c]).trim(),
       z: id,
+      monthKey: effectiveMonthKey,
+      litriVolvoAbs: null,
       d: null,
       e: null,
       f: null,
@@ -3517,12 +4464,19 @@ function importVolvoFromRows(
       o[k] = parseNum(r[c + 1 + i]);
     });
 
-    const key = [norm(o.b), plate(o.c), o.d, o.i, o.k].join('|');
-    if (seen.has(key)) {
+    // Formula requested by user:
+    // Litri consumati = (KM de pe coloana D * coloana L / 100) (coloana K este deja inclusa in coloana L)
+    const kmD = o.d ?? 0;
+    const l100L = o.l ?? 0;
+    const calcLitri = kmD > 0 && l100L > 0 ? (kmD * l100L) / 100 : null;
+    o.litriVolvoAbs = calcLitri != null ? Math.round(calcLitri * 10) / 10 : null;
+
+    const rowKey = getVolvoDedupeKey(o.b, o.c, effectiveMonthKey || sheetName, o.d, o.l);
+    if (seen.has(rowKey)) {
       dup++;
       continue;
     }
-    seen.add(key);
+    seen.add(rowKey);
     nextVolvo.push(o);
     add++;
 
@@ -3553,19 +4507,225 @@ function importVolvoFromRows(
   };
 }
 
+function parseOptionalBoolCell(raw: unknown): boolean | undefined {
+  if (raw === true || raw === 1) return true;
+  if (raw === false || raw === 0) return false;
+  if (raw == null) return undefined;
+  const s = cleanDeptTokenForMatch(raw);
+  if (!s) return undefined;
+  if (s === 'DA' || s === 'YES' || s === 'TRUE' || s === '1' || s === 'X') return true;
+  if (s === 'NU' || s === 'NO' || s === 'FALSE' || s === '0') return false;
+  return undefined;
+}
+
+function normalizeHeaderForCamioane(raw: unknown): string {
+  return String(raw ?? '')
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[._/\\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function parseCamioaneMatrix(rows: unknown[][]): FleetTruckMap {
   const parsed: FleetTruckMap = {};
-  rows.forEach((r) => {
-    if (!r || !r[0]) return;
-    const pl = plate(r[0]);
-    if (!/\d/.test(pl)) return;
-    const y = parseNum(r[1]);
-    const nVal = parseNum(r[2]);
-    const d = r[3] ? String(r[3]).trim().toUpperCase() : '';
-    if (y == null && nVal == null && !d) return;
-    parsed[pl] = { y, n: nVal, d };
+  if (!rows || rows.length === 0) return parsed;
+
+  let headerIdx = -1;
+  let plateCol = 0;
+  let yearCol = 1;
+  let normCol = 2;
+  let deptCol = 3;
+  let altCol = -1;
+  let soldCol = -1;
+  let exclCol = -1;
+
+  const scanLimit = Math.min(rows.length, 15);
+  for (let i = 0; i < scanLimit; i++) {
+    const r = rows[i];
+    if (!Array.isArray(r)) continue;
+    const hdrs = r.map(normalizeHeaderForCamioane);
+    const pIdx = hdrs.findIndex(
+      (h) =>
+        h.includes('INMATRICULARE') ||
+        h === 'NR CAMION' ||
+        h === 'CAMION' ||
+        h === 'VEHICUL' ||
+        h === 'VEHICULE' ||
+        h === 'MASINA' ||
+        h === 'AUTO'
+    );
+    if (pIdx < 0) continue;
+    const yIdx = hdrs.findIndex((h) => h === 'AN' || h.startsWith('AN '));
+    const nIdx = hdrs.findIndex(
+      (h) => h.includes('NORMAT') || h === 'CONSUM' || h.includes('CONSUM NORMAT')
+    );
+    const dIdx = hdrs.findIndex((h) => h.includes('DEPARTAMENT') || h === 'DEPT');
+    if (yIdx < 0 && nIdx < 0 && dIdx < 0) continue;
+
+    headerIdx = i;
+    plateCol = pIdx;
+    yearCol = yIdx >= 0 ? yIdx : pIdx + 1;
+    normCol = nIdx >= 0 ? nIdx : pIdx + 2;
+    deptCol = dIdx >= 0 ? dIdx : pIdx + 3;
+    altCol = hdrs.findIndex((h) => h.includes('ALT CONSUM') || h === 'ALT');
+    soldCol = hdrs.findIndex((h) => h.includes('VANDUT'));
+    exclCol = hdrs.findIndex((h) => h.includes('EXCLUS'));
+    break;
+  }
+
+  const dataRows = headerIdx >= 0 ? rows.slice(headerIdx + 1) : rows;
+  dataRows.forEach((r) => {
+    if (!Array.isArray(r) || r[plateCol] == null) return;
+    const rawPlateCell = normalizeHeaderForCamioane(r[plateCol]);
+    if (rawPlateCell === 'TOTAL' || rawPlateCell.startsWith('NR INMATRICULARE')) return;
+    const pl = plate(r[plateCol]);
+    if (!/\d/.test(pl) || pl.length < 4) return;
+    // Ignore pure 4-digit year rows (e.g. an embedded rules table starting with "2026")
+    if (/^\d+$/.test(pl)) return;
+
+    const y = parseNum(r[yearCol]);
+    const nVal = parseNum(r[normCol]);
+    const rawDept = r[deptCol] != null ? String(r[deptCol]).trim().toUpperCase() : '';
+    const d = rawDept ? normalizeDeptName(rawDept) || rawDept : '';
+
+    const altConsum = altCol >= 0 ? parseOptionalBoolCell(r[altCol]) : undefined;
+    const vanduta = soldCol >= 0 ? parseOptionalBoolCell(r[soldCol]) : undefined;
+    const exclusDinCalcul = exclCol >= 0 ? parseOptionalBoolCell(r[exclCol]) : undefined;
+
+    if (
+      y == null &&
+      nVal == null &&
+      !d &&
+      altConsum === undefined &&
+      vanduta === undefined &&
+      exclusDinCalcul === undefined
+    ) {
+      return;
+    }
+
+    const entry: FleetTruckMeta = { y, n: nVal, d };
+    if (altConsum !== undefined) entry.altConsum = altConsum;
+    if (vanduta !== undefined) entry.vanduta = vanduta;
+    if (exclusDinCalcul !== undefined) entry.exclusDinCalcul = exclusDinCalcul;
+    parsed[pl] = entry;
   });
+
   return parsed;
+}
+
+function parseExplicitNormRulesFromRows(rows: unknown[][]): {
+  years: number[];
+  rules: Record<string, number>;
+} {
+  const rules: Record<string, number> = {};
+  const yearSet = new Set<number>();
+  if (!rows || rows.length === 0) return { years: [], rules };
+
+  const normalizeRuleDeptHeader = (raw: unknown): string | null => {
+    const clean = normalizeHeaderForCamioane(raw)
+      .replace(/\(L\s*100\)/g, '')
+      .replace(/L\s*100/g, '')
+      .trim();
+    if (!clean) return null;
+    if (clean === 'ALT CONSUM' || clean === 'ALT' || clean === 'COMUNITATE') {
+      return 'ALT_CONSUM';
+    }
+    if (
+      clean === 'AN' ||
+      clean === 'AN FABRICATIE' ||
+      clean === 'CAMIOANE ACTIVE' ||
+      clean === 'NR INMATRICULARE' ||
+      clean === 'CAMION' ||
+      clean === 'CONSUM NORMAT' ||
+      clean === 'NORMAT' ||
+      clean === 'DEPARTAMENT' ||
+      clean === 'DEPT'
+    ) {
+      return null;
+    }
+    if (
+      clean === 'EXTERN' ||
+      clean === 'INTERN' ||
+      clean === 'BUS' ||
+      clean === 'CISTERNA' ||
+      clean === 'STAFF' ||
+      clean.length <= 20
+    ) {
+      const normalized = normalizeDeptName(clean);
+      if (!normalized || isNonOperationalDept(normalized)) return null;
+      return normalized;
+    }
+    return null;
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!Array.isArray(r)) continue;
+    const hdrs = r.map(normalizeHeaderForCamioane);
+
+    // Format A: Matrix header (AN FABRICATIE | EXTERN | INTERN | ALT CONSUM | ...)
+    const yearCol = hdrs.findIndex((h) => h === 'AN' || h === 'AN FABRICATIE');
+    if (yearCol >= 0) {
+      const deptCols: Array<{ col: number; dept: string }> = [];
+      for (let c = 0; c < r.length; c++) {
+        if (c === yearCol) continue;
+        const dKey = normalizeRuleDeptHeader(r[c]);
+        if (dKey) deptCols.push({ col: c, dept: dKey });
+      }
+      if (
+        deptCols.length >= 2 &&
+        deptCols.some((d) => d.dept === 'EXTERN' || d.dept === 'INTERN' || d.dept === 'ALT_CONSUM')
+      ) {
+        for (let j = i + 1; j < rows.length; j++) {
+          const dr = rows[j];
+          if (!Array.isArray(dr)) break;
+          const yVal = parseNum(dr[yearCol]);
+          if (yVal == null || yVal < 1990 || yVal > 2100) {
+            if (dr.every((cell) => cell == null || String(cell).trim() === '')) continue;
+            break;
+          }
+          const yInt = Math.round(yVal);
+          yearSet.add(yInt);
+          for (const dc of deptCols) {
+            const val = parseNum(dr[dc.col]);
+            if (val != null && val > 0 && val < 100) {
+              rules[`${yInt}|${dc.dept}`] = Math.round(val * 100) / 100;
+            }
+          }
+        }
+        continue;
+      }
+
+      // Format B: 3-column table without plate column (AN | DEPARTAMENT | CONSUM NORMAT)
+      const hasPlateCol = hdrs.some(
+        (h) => h.includes('INMATRICULARE') || h === 'CAMION' || h === 'VEHICUL'
+      );
+      const deptCol = hdrs.findIndex((h) => h.includes('DEPARTAMENT') || h === 'DEPT');
+      const normCol = hdrs.findIndex((h) => h.includes('NORMAT') || h === 'CONSUM');
+      if (!hasPlateCol && deptCol >= 0 && normCol >= 0) {
+        for (let j = i + 1; j < rows.length; j++) {
+          const dr = rows[j];
+          if (!Array.isArray(dr)) break;
+          const yVal = parseNum(dr[yearCol]);
+          const val = parseNum(dr[normCol]);
+          const dKey = normalizeRuleDeptHeader(dr[deptCol]);
+          if (yVal == null || yVal < 1990 || yVal > 2100 || !dKey) continue;
+          const yInt = Math.round(yVal);
+          yearSet.add(yInt);
+          if (val != null && val > 0 && val < 100) {
+            rules[`${yInt}|${dKey}`] = Math.round(val * 100) / 100;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    years: Array.from(yearSet).sort((a, b) => b - a),
+    rules,
+  };
 }
 
 const KNOWN_SOFERI_DEPTS = new Set([
@@ -3641,8 +4801,42 @@ function isSkippableSoferiName(nameNorm: string): boolean {
   return false;
 }
 
-function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
-  const parsed: DriverDeptMap = {};
+interface ParsedSoferiEntry {
+  dept: string;
+  liquidated?: boolean;
+  excluded?: boolean;
+}
+
+function parseSoferiBoolOrStatusCell(
+  raw: unknown,
+  kind: 'liquidated' | 'excluded'
+): boolean | undefined {
+  const basic = parseOptionalBoolCell(raw);
+  if (basic !== undefined) return basic;
+  const s = cleanDeptTokenForMatch(raw);
+  if (!s) return undefined;
+  if (kind === 'liquidated') {
+    if (s === 'LICHIDAT' || s === 'LICHIDATA' || s === 'LICHIDATI' || s === 'PLECAT' || s === 'INACTIV') {
+      return true;
+    }
+    if (s === 'ACTIV' || s === 'ACTIVA' || s === 'ANGAJAT') return false;
+  } else {
+    if (
+      s === 'EXCLUS' ||
+      s === 'EXCLUS DIN CALCUL' ||
+      s === 'EXCLUSI' ||
+      s === 'EXCLUSA' ||
+      s === 'EXCLUSE'
+    ) {
+      return true;
+    }
+    if (s === 'INCLUS' || s === 'INCLUS IN CALCUL' || s === 'ACTIV') return false;
+  }
+  return undefined;
+}
+
+function parseSoferiMatrixMeta(rows: unknown[][]): Record<string, ParsedSoferiEntry> {
+  const parsed: Record<string, ParsedSoferiEntry> = {};
   if (!rows || rows.length === 0) return parsed;
 
   let headerRowIdx = -1;
@@ -3650,6 +4844,9 @@ function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
   let numeCol = -1;
   let prenumeCol = -1;
   let deptCol = -1;
+  let liqCol = -1;
+  let statusCol = -1;
+  let exclCol = -1;
 
   const scanLimit = Math.min(rows.length, 15);
   for (let i = 0; i < scanLimit; i++) {
@@ -3678,6 +4875,16 @@ function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
       numeCol = nCol;
       prenumeCol = pCol;
       deptCol = dCol;
+      liqCol = norms.findIndex((c) => c === 'LICHIDAT' || c === 'LICHIDATI' || c.includes('LICHIDAT'));
+      statusCol = norms.findIndex((c) => c === 'STATUS');
+      exclCol = norms.findIndex(
+        (c) =>
+          c === 'EXCLUS' ||
+          c === 'EXCLUS DIN CALCUL' ||
+          c === 'EXCLUSI' ||
+          c === 'CALCUL' ||
+          c.includes('EXCLUS')
+      );
       break;
     }
   }
@@ -3699,9 +4906,38 @@ function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
       const nKey = norm(rawName);
       if (isSkippableSoferiName(nKey)) continue;
 
+      const depRaw = deptCol >= 0 ? norm(r[deptCol]) : '';
       const depUpper =
-        deptCol >= 0 ? cleanSoferiDeptToken(r[deptCol]) || 'EXTERN' : 'EXTERN';
-      parsed[nKey] = depUpper;
+        depRaw && isAutoExclusionDept(depRaw)
+          ? depRaw
+          : deptCol >= 0
+            ? cleanSoferiDeptToken(r[deptCol]) || 'EXTERN'
+            : 'EXTERN';
+
+      const liqFromCol = liqCol >= 0 ? parseSoferiBoolOrStatusCell(r[liqCol], 'liquidated') : undefined;
+      const liqFromStatus =
+        liqFromCol === undefined && statusCol >= 0
+          ? parseSoferiBoolOrStatusCell(r[statusCol], 'liquidated')
+          : undefined;
+      const liquidated = liqFromCol !== undefined ? liqFromCol : liqFromStatus;
+
+      const exclFromCol = exclCol >= 0 ? parseSoferiBoolOrStatusCell(r[exclCol], 'excluded') : undefined;
+      const exclFromStatus =
+        exclFromCol === undefined && statusCol >= 0
+          ? parseSoferiBoolOrStatusCell(r[statusCol], 'excluded')
+          : undefined;
+      const excluded =
+        isAutoExclusionDept(depUpper) ||
+        (exclFromCol !== undefined ? exclFromCol : exclFromStatus) === true
+          ? true
+          : exclFromCol !== undefined
+            ? exclFromCol
+            : exclFromStatus;
+
+      const entry: ParsedSoferiEntry = { dept: depUpper };
+      if (liquidated !== undefined) entry.liquidated = liquidated;
+      if (excluded !== undefined) entry.excluded = excluded;
+      parsed[nKey] = entry;
     }
     return parsed;
   }
@@ -3772,10 +5008,21 @@ function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
 
     const nKey = norm(rawName);
     if (isSkippableSoferiName(nKey)) continue;
-    parsed[nKey] = depUpper;
+    const entry: ParsedSoferiEntry = { dept: depUpper };
+    if (isAutoExclusionDept(depUpper)) entry.excluded = true;
+    parsed[nKey] = entry;
   }
 
   return parsed;
+}
+
+function parseSoferiMatrix(rows: unknown[][]): DriverDeptMap {
+  const meta = parseSoferiMatrixMeta(rows);
+  const out: DriverDeptMap = {};
+  for (const [k, v] of Object.entries(meta)) {
+    out[k] = v.dept;
+  }
+  return out;
 }
 
 function diffCamioane(parsed: FleetTruckMap, existing: FleetTruckMap) {
@@ -3790,7 +5037,15 @@ function diffCamioane(parsed: FleetTruckMap, existing: FleetTruckMap) {
       const sameY = (ex.y ?? null) === (inc.y ?? null);
       const sameN = (ex.n ?? null) === (inc.n ?? null);
       const sameD = (ex.d || '') === (inc.d || '');
-      if (sameY && sameN && sameD) {
+      const sameAlt =
+        inc.altConsum === undefined || Boolean(ex.altConsum) === Boolean(inc.altConsum);
+      const sameSold =
+        inc.vanduta === undefined || Boolean(ex.vanduta) === Boolean(inc.vanduta);
+      const sameExcl =
+        inc.exclusDinCalcul === undefined ||
+        Boolean(ex.exclusDinCalcul) === Boolean(inc.exclusDinCalcul);
+
+      if (sameY && sameN && sameD && sameAlt && sameSold && sameExcl) {
         unchangedCount++;
       } else {
         items.push({
@@ -3798,9 +5053,10 @@ function diffCamioane(parsed: FleetTruckMap, existing: FleetTruckMap) {
           kind: 'modified',
           incoming: {
             ...inc,
-            altConsum: ex.altConsum,
-            vanduta: ex.vanduta,
-            exclusDinCalcul: ex.exclusDinCalcul,
+            altConsum: inc.altConsum !== undefined ? inc.altConsum : ex.altConsum,
+            vanduta: inc.vanduta !== undefined ? inc.vanduta : ex.vanduta,
+            exclusDinCalcul:
+              inc.exclusDinCalcul !== undefined ? inc.exclusDinCalcul : ex.exclusDinCalcul,
           },
           existing: ex,
         });
@@ -3816,23 +5072,45 @@ function diffCamioane(parsed: FleetTruckMap, existing: FleetTruckMap) {
   return { items, unchangedCount };
 }
 
-function diffSoferi(parsed: DriverDeptMap, existing: DriverDeptMap) {
+function diffSoferi(
+  parsed: Record<string, ParsedSoferiEntry>,
+  existing: DriverDeptMap,
+  existingLiq: LiquidatedDriverMap = {},
+  existingExcl: ExcludedDriverMap = {}
+) {
   const items: DriverDiffItem[] = [];
   let unchangedCount = 0;
 
-  for (const [key, incDept] of Object.entries(parsed)) {
+  for (const [key, inc] of Object.entries(parsed)) {
     const exDept = existing[key];
+    const exLiq = Boolean(existingLiq[key]);
+    const exExcl = Boolean(existingExcl[key]);
     if (exDept == null) {
-      items.push({ key, kind: 'new', incomingDept: incDept });
-    } else if ((exDept || '') === incDept) {
-      unchangedCount++;
-    } else {
       items.push({
         key,
-        kind: 'modified',
-        incomingDept: incDept,
-        existingDept: exDept,
+        kind: 'new',
+        incomingDept: inc.dept,
+        incomingLiquidated: inc.liquidated,
+        incomingExcluded: inc.excluded,
       });
+    } else {
+      const sameDept = (exDept || '') === inc.dept;
+      const sameLiq = inc.liquidated === undefined || exLiq === Boolean(inc.liquidated);
+      const sameExcl = inc.excluded === undefined || exExcl === Boolean(inc.excluded);
+      if (sameDept && sameLiq && sameExcl) {
+        unchangedCount++;
+      } else {
+        items.push({
+          key,
+          kind: 'modified',
+          incomingDept: inc.dept,
+          existingDept: exDept,
+          incomingLiquidated: inc.liquidated !== undefined ? inc.liquidated : exLiq,
+          existingLiquidated: exLiq,
+          incomingExcluded: inc.excluded !== undefined ? inc.excluded : exExcl,
+          existingExcluded: exExcl,
+        });
+      }
     }
   }
 
@@ -3853,16 +5131,33 @@ export async function inspectWorkbookImport(
   diffPreview: ImportDiffPreview;
   defaultSelectedTruckDiffs: string[];
   defaultSelectedDriverDiffs: string[];
+  defaultSelectedDriverDiffsToLiquidate: string[];
+  defaultSelectedDriverDiffsToExclude: string[];
+  detectedMonthKey?: string;
 }> {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
+
+  const toRows = (sheetName: string): unknown[][] =>
+    XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], {
+      header: 1,
+      defval: null,
+      raw: true,
+    });
+
   const matched: DetectedWorkbookSheets['matched'] = {};
 
   for (const name of wb.SheetNames) {
     const nName = norm(name);
     if (!matched.gits && nName === 'GITS') {
       matched.gits = name;
-    } else if (!matched.volvo && (nName === 'IMPORT VOLVO' || nName === 'VOLVO')) {
+    } else if (
+      !matched.volvo &&
+      (nName === 'IMPORT VOLVO' ||
+        nName === 'VOLVO' ||
+        nName.includes('VOLVO') ||
+        findHeaderRow(toRows(name), 'VEHICUL') >= 0)
+    ) {
       matched.volvo = name;
     } else if (!matched.camioane && (nName === 'CAMIOANE' || nName === 'MASINI')) {
       matched.camioane = name;
@@ -3871,17 +5166,20 @@ export async function inspectWorkbookImport(
     }
   }
 
+  if (target === 'volvo' && !matched.volvo && wb.SheetNames[0]) {
+    matched.volvo = wb.SheetNames[0];
+  }
+
+  const detectedMonthKey =
+    parseMonthKeyFromString(file.name) ||
+    (matched.volvo ? parseMonthKeyFromString(matched.volvo) : null) ||
+    wb.SheetNames.map(parseMonthKeyFromString).find((x) => Boolean(x)) ||
+    undefined;
+
   const detected: DetectedWorkbookSheets = {
     allSheetNames: wb.SheetNames,
     matched,
   };
-
-  const toRows = (sheetName: string): unknown[][] =>
-    XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], {
-      header: 1,
-      defval: null,
-      raw: true,
-    });
 
   const diffPreview: ImportDiffPreview = {};
   const camSheet =
@@ -3896,9 +5194,14 @@ export async function inspectWorkbookImport(
   const sofSheet =
     matched.soferi || (target === 'soferi' ? wb.SheetNames[0] : undefined);
   if (sofSheet && wb.Sheets[sofSheet]) {
-    const parsedDrivers = parseSoferiMatrix(toRows(sofSheet));
+    const parsedDrivers = parseSoferiMatrixMeta(toRows(sofSheet));
     if (Object.keys(parsedDrivers).length > 0) {
-      diffPreview.soferi = diffSoferi(parsedDrivers, currentState.dept);
+      diffPreview.soferi = diffSoferi(
+        parsedDrivers,
+        currentState.dept,
+        currentState.liquidatedDrivers,
+        currentState.excludedDrivers
+      );
     }
   }
 
@@ -3944,11 +5247,18 @@ export async function inspectWorkbookImport(
     .sort();
 
   const absentDrivers = Object.keys(currentState.dept)
-    .filter((dr) => !currentState.liquidatedDrivers?.[dr] && !incomingDrivers.has(dr))
+    .filter(
+      (dr) =>
+        !currentState.liquidatedDrivers?.[dr] &&
+        !currentState.excludedDrivers?.[dr] &&
+        !incomingDrivers.has(dr)
+    )
     .sort();
 
   if (absentTrucks.length > 0) diffPreview.absentTrucks = absentTrucks;
   if (absentDrivers.length > 0) diffPreview.absentDrivers = absentDrivers;
+
+  const soferiItems = diffPreview.soferi?.items ?? [];
 
   return {
     detected,
@@ -3956,9 +5266,18 @@ export async function inspectWorkbookImport(
     defaultSelectedTruckDiffs: diffPreview.camioane
       ? diffPreview.camioane.items.map((i) => i.key)
       : [],
-    defaultSelectedDriverDiffs: diffPreview.soferi
-      ? diffPreview.soferi.items.map((i) => i.key)
-      : [],
+    defaultSelectedDriverDiffs: soferiItems.map((i) => i.key),
+    defaultSelectedDriverDiffsToLiquidate: soferiItems
+      .filter((i) => Boolean(i.incomingLiquidated ?? i.existingLiquidated))
+      .map((i) => i.key),
+    defaultSelectedDriverDiffsToExclude: soferiItems
+      .filter(
+        (i) =>
+          Boolean(i.incomingExcluded ?? i.existingExcluded) ||
+          isAutoExclusionDept(i.incomingDept)
+      )
+      .map((i) => i.key),
+    detectedMonthKey,
   };
 }
 
@@ -3983,14 +5302,19 @@ function importCamioaneFromRows(
     const next: FleetTruckMap = {};
     for (const [pl, inc] of Object.entries(parsed)) {
       const prevMeta = existing[pl];
-      next[pl] = prevMeta
-        ? {
-            ...inc,
-            altConsum: prevMeta.altConsum,
-            vanduta: prevMeta.vanduta,
-            exclusDinCalcul: prevMeta.exclusDinCalcul,
-          }
-        : inc;
+      const nextAlt = inc.altConsum !== undefined ? inc.altConsum : prevMeta?.altConsum;
+      const nextSold = inc.vanduta !== undefined ? inc.vanduta : prevMeta?.vanduta;
+      const nextExcl =
+        isAutoExclusionDept(inc.d) ||
+        (inc.exclusDinCalcul !== undefined
+          ? Boolean(inc.exclusDinCalcul)
+          : Boolean(prevMeta?.exclusDinCalcul));
+      next[pl] = {
+        ...inc,
+        altConsum: nextAlt || undefined,
+        vanduta: nextSold || undefined,
+        exclusDinCalcul: nextExcl || undefined,
+      };
     }
     return {
       fleet: next,
@@ -4005,11 +5329,28 @@ function importCamioaneFromRows(
 
   for (const item of items) {
     if (selectedDiffKeys && !selectedDiffKeys.has(item.key)) continue;
+    const prevMeta = existing[item.key];
+    const autoExcl = isAutoExclusionDept(item.incoming.d);
+    const keepExcl =
+      autoExcl ||
+      (item.incoming.exclusDinCalcul !== undefined
+        ? Boolean(item.incoming.exclusDinCalcul)
+        : prevMeta?.exclusDinCalcul && isAutoExclusionDept(prevMeta?.d)
+          ? false
+          : Boolean(prevMeta?.exclusDinCalcul));
+    const keepAlt =
+      item.incoming.altConsum !== undefined
+        ? item.incoming.altConsum
+        : prevMeta?.altConsum;
+    const keepSold =
+      item.incoming.vanduta !== undefined
+        ? item.incoming.vanduta
+        : prevMeta?.vanduta;
     next[item.key] = {
       ...item.incoming,
-      altConsum: existing[item.key]?.altConsum,
-      vanduta: existing[item.key]?.vanduta,
-      exclusDinCalcul: existing[item.key]?.exclusDinCalcul,
+      altConsum: keepAlt || undefined,
+      vanduta: keepSold || undefined,
+      exclusDinCalcul: keepExcl || undefined,
     };
     if (item.kind === 'new') appliedNew++;
     else appliedMod++;
@@ -4027,33 +5368,95 @@ function importSoferiFromRows(
   sheetName: string,
   mode: 'add' | 'rep',
   existing: DriverDeptMap,
-  selectedDiffKeys?: Set<string>
-): { dept: DriverDeptMap; message: string; error?: string } {
-  const parsed = parseSoferiMatrix(rows);
-  const count = Object.keys(parsed).length;
+  existingLiq: LiquidatedDriverMap = {},
+  existingExcl: ExcludedDriverMap = {},
+  selectedDiffKeys?: Set<string>,
+  selectedDiffsToLiquidate?: Set<string>,
+  selectedDiffsToExclude?: Set<string>
+): {
+  dept: DriverDeptMap;
+  liquidatedDrivers: LiquidatedDriverMap;
+  excludedDrivers: ExcludedDriverMap;
+  message: string;
+  error?: string;
+} {
+  const parsedMeta = parseSoferiMatrixMeta(rows);
+  const count = Object.keys(parsedMeta).length;
   if (!count) {
     return {
       dept: existing,
+      liquidatedDrivers: existingLiq,
+      excludedDrivers: existingExcl,
       message: '',
       error: `Foaia ${sheetName}: nu am găsit șoferi (nume prenume, departament).`,
     };
   }
 
+  const { items, unchangedCount } = diffSoferi(parsedMeta, existing, existingLiq, existingExcl);
+  const diffKeySet = new Set(items.map((i) => i.key));
+
   if (mode === 'rep') {
+    const nextDept: DriverDeptMap = {};
+    const nextLiq: LiquidatedDriverMap = {};
+    const nextExcl: ExcludedDriverMap = {};
+    for (const [k, meta] of Object.entries(parsedMeta)) {
+      nextDept[k] = meta.dept;
+      const inDiff = diffKeySet.has(k);
+      const shouldLiq =
+        inDiff && selectedDiffsToLiquidate
+          ? selectedDiffsToLiquidate.has(k)
+          : meta.liquidated !== undefined
+            ? meta.liquidated
+            : Boolean(existingLiq[k]);
+      const shouldExcl =
+        isAutoExclusionDept(meta.dept) ||
+        (inDiff && selectedDiffsToExclude
+          ? selectedDiffsToExclude.has(k)
+          : meta.excluded !== undefined
+            ? meta.excluded
+            : Boolean(existingExcl[k]));
+      if (shouldLiq) nextLiq[k] = true;
+      if (shouldExcl) nextExcl[k] = true;
+    }
     return {
-      dept: parsed,
+      dept: nextDept,
+      liquidatedDrivers: nextLiq,
+      excludedDrivers: nextExcl,
       message: `SOFERI (${sheetName}): înlocuit cu ${count} șoferi.`,
     };
   }
 
-  const { items, unchangedCount } = diffSoferi(parsed, existing);
   const next = { ...existing };
+  const nextLiq = { ...existingLiq };
+  const nextExcl = { ...existingExcl };
   let appliedNew = 0;
   let appliedMod = 0;
 
   for (const item of items) {
     if (selectedDiffKeys && !selectedDiffKeys.has(item.key)) continue;
     next[item.key] = item.incomingDept;
+
+    const shouldLiq = selectedDiffsToLiquidate
+      ? selectedDiffsToLiquidate.has(item.key)
+      : item.incomingLiquidated !== undefined
+        ? Boolean(item.incomingLiquidated)
+        : Boolean(existingLiq[item.key]);
+    if (shouldLiq) nextLiq[item.key] = true;
+    else delete nextLiq[item.key];
+
+    const autoExcl = isAutoExclusionDept(item.incomingDept);
+    const shouldExcl =
+      autoExcl ||
+      (selectedDiffsToExclude
+        ? selectedDiffsToExclude.has(item.key)
+        : item.incomingExcluded !== undefined
+          ? Boolean(item.incomingExcluded)
+          : existingExcl[item.key] && isAutoExclusionDept(existing[item.key])
+            ? false
+            : Boolean(existingExcl[item.key]));
+    if (shouldExcl) nextExcl[item.key] = true;
+    else delete nextExcl[item.key];
+
     if (item.kind === 'new') appliedNew++;
     else appliedMod++;
   }
@@ -4061,6 +5464,8 @@ function importSoferiFromRows(
   const ignoredCount = unchangedCount + (items.length - appliedNew - appliedMod);
   return {
     dept: next,
+    liquidatedDrivers: nextLiq,
+    excludedDrivers: nextExcl,
     message: `SOFERI (${sheetName}): ${appliedNew} noi, ${appliedMod} modificați (${ignoredCount} neschimbați/nebifați păstrați).`,
   };
 }
@@ -4074,9 +5479,13 @@ export async function importWorkbookMulti(
   selection?: {
     selectedTruckDiffs?: Set<string>;
     selectedDriverDiffs?: Set<string>;
+    selectedDriverDiffsToLiquidate?: Set<string>;
+    selectedDriverDiffsToExclude?: Set<string>;
     selectedAbsentTrucksToSell?: Set<string>;
     selectedAbsentDriversToLiquidate?: Set<string>;
-  }
+    selectedAbsentDriversToExclude?: Set<string>;
+  },
+  overrideMonthKey?: string
 ): Promise<{
   nextState: AppStorageState;
   messages: Partial<Record<'g' | 'v' | 'c' | 's', string>>;
@@ -4132,6 +5541,14 @@ export async function importWorkbookMulti(
       };
     }
   }
+  if (selection?.selectedAbsentDriversToExclude) {
+    for (const dr of selection.selectedAbsentDriversToExclude) {
+      workingState.excludedDrivers = {
+        ...(workingState.excludedDrivers || {}),
+        [dr]: true,
+      };
+    }
+  }
 
   // Process master tables first so Volvo import sees updated trucks/drivers
   if (selectedTargets.includes('camioane')) {
@@ -4139,8 +5556,9 @@ export async function importWorkbookMulti(
     if (!sn) {
       errors.push('Nu am găsit foaia CAMIOANE / MASINI în fișier.');
     } else {
+      const camRows = toRows(sn);
       const res = importCamioaneFromRows(
-        toRows(sn),
+        camRows,
         sn,
         mode,
         workingState.fleet,
@@ -4149,16 +5567,68 @@ export async function importWorkbookMulti(
       if (res.error) errors.push(res.error);
       else {
         let importedFleet = res.fleet;
-        if (workingState.normRules?.autoApply) {
+        const derivedRes = deriveNormRulesFromFleet(
+          importedFleet,
+          workingState.normRules || DEFAULT_NORM_RULES,
+          mode === 'rep' ? 'overwrite_from_fleet' : 'missing_only'
+        );
+
+        // Also parse any explicit norms table inside CAMIOANE sheet or a dedicated NORME sheet
+        const explicitCamRules = parseExplicitNormRulesFromRows(camRows);
+        const normSheetName = wb.SheetNames.find((name) => {
+          const nn = norm(name);
+          return nn === 'NORME' || nn === 'NORME AUTOMATE';
+        });
+        const explicitExtraRules = normSheetName
+          ? parseExplicitNormRulesFromRows(toRows(normSheetName))
+          : { years: [], rules: {} };
+
+        const mergedYears = Array.from(
+          new Set([
+            ...derivedRes.normRules.years,
+            ...explicitCamRules.years,
+            ...explicitExtraRules.years,
+          ])
+        ).sort((a, b) => b - a);
+        const mergedRulesMap = {
+          ...derivedRes.normRules.rules,
+          ...explicitCamRules.rules,
+          ...explicitExtraRules.rules,
+        };
+        const nextNormRules: NormRulesConfig = {
+          years: mergedYears,
+          rules: mergedRulesMap,
+          autoApply: derivedRes.normRules.autoApply,
+        };
+
+        if (nextNormRules.autoApply) {
           importedFleet = applyNormRulesToFleet(
             importedFleet,
-            workingState.normRules,
+            nextNormRules,
             'missing_only'
           ).fleet;
         }
-        workingState = { ...workingState, fleet: importedFleet };
-        messages.c = res.message;
-        okSummaries.push(res.message);
+
+        const nextCustomDepts = syncCustomDepartmentsFromFleet(
+          importedFleet,
+          workingState.customDepartments || []
+        );
+
+        workingState = {
+          ...workingState,
+          fleet: importedFleet,
+          normRules: nextNormRules,
+          customDepartments: nextCustomDepts,
+        };
+        const extraRuleMsg =
+          derivedRes.updatedRulesCount > 0 ||
+          Object.keys(explicitCamRules.rules).length > 0 ||
+          Object.keys(explicitExtraRules.rules).length > 0
+            ? ` Norme automate actualizate din ${sn}.`
+            : '';
+        const finalMsg = `${res.message}${extraRuleMsg}`;
+        messages.c = finalMsg;
+        okSummaries.push(finalMsg);
       }
     }
   }
@@ -4173,11 +5643,20 @@ export async function importWorkbookMulti(
         sn,
         mode,
         workingState.dept,
-        selection?.selectedDriverDiffs
+        workingState.liquidatedDrivers || {},
+        workingState.excludedDrivers || {},
+        selection?.selectedDriverDiffs,
+        selection?.selectedDriverDiffsToLiquidate,
+        selection?.selectedDriverDiffsToExclude
       );
       if (res.error) errors.push(res.error);
       else {
-        workingState = { ...workingState, dept: res.dept };
+        workingState = {
+          ...workingState,
+          dept: res.dept,
+          liquidatedDrivers: res.liquidatedDrivers,
+          excludedDrivers: res.excludedDrivers,
+        };
         messages.s = res.message;
         okSummaries.push(res.message);
       }
@@ -4200,22 +5679,54 @@ export async function importWorkbookMulti(
   }
 
   if (selectedTargets.includes('volvo')) {
-    const sn = findSheet(['IMPORT VOLVO', 'VOLVO']);
-    if (!sn) {
-      errors.push('Nu am găsit foaia IMPORT VOLVO în fișier.');
-    } else {
-      const res = importVolvoFromRows(toRows(sn), sn, mode, workingState);
-      if (res.error) errors.push(res.error);
-      else {
-        workingState = {
-          ...workingState,
-          volvo: res.volvo,
-          fleet: res.fleet,
-          dept: res.dept,
-        };
-        messages.v = res.message;
-        okSummaries.push(res.message);
+    const volvoSheets: string[] = [];
+    for (const name of wb.SheetNames) {
+      const rows = toRows(name);
+      if (
+        findHeaderRow(rows, 'VEHICUL') >= 0 ||
+        findHeaderRow(rows, 'CAMION') >= 0 ||
+        findHeaderRow(rows, 'SOFER') >= 0 ||
+        findHeaderRow(rows, 'CONDUS') >= 0 ||
+        findHeaderRow(rows, 'KM') >= 0
+      ) {
+        volvoSheets.push(name);
       }
+    }
+    if (volvoSheets.length === 0) {
+      const found = findSheet(['IMPORT VOLVO', 'VOLVO']);
+      if (found) volvoSheets.push(found);
+      else if (wb.SheetNames.length === 1) volvoSheets.push(wb.SheetNames[0]);
+    }
+
+    if (volvoSheets.length === 0) {
+      errors.push('Nu am găsit nicio foaie Volvo validă în fișier.');
+    } else {
+      let sheetWorkingState = { ...workingState };
+      if (mode === 'rep') {
+        sheetWorkingState.volvo = [];
+      }
+      const sheetMsgs: string[] = [];
+      for (let idx = 0; idx < volvoSheets.length; idx++) {
+        const sn = volvoSheets[idx];
+        const rows = toRows(sn);
+        const sheetMode = idx === 0 ? mode : 'add';
+        const res = importVolvoFromRows(rows, sn, sheetMode, sheetWorkingState, overrideMonthKey);
+        if (res.error) {
+          if (idx === 0) errors.push(res.error);
+        } else {
+          sheetWorkingState = {
+            ...sheetWorkingState,
+            volvo: res.volvo,
+            fleet: res.fleet,
+            dept: res.dept,
+          };
+          sheetMsgs.push(res.message);
+        }
+      }
+      workingState = sheetWorkingState;
+      const finalMsg = `VOLVO (${volvoSheets.join(', ')}): ${sheetMsgs.join(' · ')}`;
+      messages.v = finalMsg;
+      okSummaries.push(finalMsg);
     }
   }
 
@@ -4239,7 +5750,8 @@ export async function importGitsWorkbook(
 export async function importVolvoWorkbook(
   file: File,
   mode: 'add' | 'rep',
-  currentState: AppStorageState
+  currentState: AppStorageState,
+  overrideMonthKey?: string
 ): Promise<{
   volvo: VolvoRawRow[];
   fleet: FleetTruckMap;
@@ -4247,8 +5759,73 @@ export async function importVolvoWorkbook(
   message: string;
   error?: string;
 }> {
-  const { rows, sheetName } = await readWorkbookSheet(file, ['IMPORT VOLVO', 'VOLVO']);
-  return importVolvoFromRows(rows, sheetName, mode, currentState);
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const volvoSheets: string[] = [];
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], {
+      header: 1,
+      defval: null,
+      raw: true,
+    });
+    if (findHeaderRow(rows, 'VEHICUL') >= 0) {
+      volvoSheets.push(name);
+    }
+  }
+  if (volvoSheets.length === 0) {
+    const upperTargets = ['IMPORT VOLVO', 'VOLVO'].map((p) => p.trim().toUpperCase());
+    const found =
+      wb.SheetNames.find((x) => upperTargets.includes(x.trim().toUpperCase())) ||
+      wb.SheetNames.find((x) => {
+        const nn = norm(x);
+        return nn.includes('VOLVO') || nn.includes('IMPORT');
+      }) ||
+      wb.SheetNames[0];
+    if (found) volvoSheets.push(found);
+  }
+
+  if (volvoSheets.length === 0) {
+    return {
+      volvo: currentState.volvo,
+      fleet: currentState.fleet,
+      dept: currentState.dept,
+      message: '',
+      error: 'Nu am găsit nicio foaie Volvo validă cu coloana „Vehicule” în fișier.',
+    };
+  }
+
+  let workingState: AppStorageState = {
+    ...currentState,
+    volvo: mode === 'rep' ? [] : [...currentState.volvo],
+  };
+
+  const sheetMsgs: string[] = [];
+  for (let idx = 0; idx < volvoSheets.length; idx++) {
+    const sn = volvoSheets[idx];
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sn], {
+      header: 1,
+      defval: null,
+      raw: true,
+    });
+    const sheetMode = idx === 0 ? mode : 'add';
+    const res = importVolvoFromRows(rows, sn, sheetMode, workingState, overrideMonthKey);
+    if (!res.error) {
+      workingState = {
+        ...workingState,
+        volvo: res.volvo,
+        fleet: res.fleet,
+        dept: res.dept,
+      };
+      sheetMsgs.push(res.message);
+    }
+  }
+
+  return {
+    volvo: workingState.volvo,
+    fleet: workingState.fleet,
+    dept: workingState.dept,
+    message: `VOLVO (${volvoSheets.join(', ')}): ${sheetMsgs.join(' · ')}`,
+  };
 }
 
 export async function importCamioaneWorkbook(

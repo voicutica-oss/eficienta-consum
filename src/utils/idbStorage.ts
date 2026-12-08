@@ -68,7 +68,19 @@ function sanitizeLoadedState(val: unknown): AppStorageState | null {
         : {},
     normRules:
       v.normRules && typeof v.normRules === 'object'
-        ? (v.normRules as AppStorageState['normRules'])
+        ? (() => {
+            const nr = v.normRules as Record<string, unknown>;
+            return {
+              years: Array.isArray(nr.years)
+                ? nr.years.filter((y): y is number => typeof y === 'number' && Number.isFinite(y))
+                : [2027, 2026, 2025, 2024, 2023, 2022, 2021],
+              rules:
+                nr.rules && typeof nr.rules === 'object'
+                  ? (nr.rules as Record<string, number>)
+                  : {},
+              autoApply: typeof nr.autoApply === 'boolean' ? nr.autoApply : true,
+            };
+          })()
         : undefined,
     customDepartments: Array.isArray(v.customDepartments)
       ? v.customDepartments.filter((x): x is string => typeof x === 'string')

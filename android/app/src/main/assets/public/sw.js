@@ -84,7 +84,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "f1cbc1c13b514583bfc1fdcde5fc471a"
   }, {
     "url": "index.html",
-    "revision": "bb717cdea988fd91c21169249d459207"
+    "revision": "246ae3dca182f34c01322843f3409400"
   }, {
     "url": "favicon.ico",
     "revision": "45f9dfef2b9a7c0555ea4df70e5b57f1"
@@ -95,28 +95,28 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-Gg84qOID.js",
+    "url": "assets/web-DPzseHdf.js",
     "revision": null
   }, {
-    "url": "assets/web-DuSpPLr_.js",
+    "url": "assets/web-DJjx5r6P.js",
     "revision": null
   }, {
-    "url": "assets/web-DtR_WtF_.js",
+    "url": "assets/web-D0dF7QsR.js",
     "revision": null
   }, {
     "url": "assets/purify.es-BQJV6A36.js",
     "revision": null
   }, {
-    "url": "assets/index.es-6w2Rp_-L.js",
+    "url": "assets/index.es-B8ZCMqE3.js",
     "revision": null
   }, {
-    "url": "assets/index-DhUINEFX.js",
+    "url": "assets/index-DzjOtePT.js",
     "revision": null
   }, {
-    "url": "assets/index-CKwhtGF7.css",
+    "url": "assets/index-BANvrTgn.css",
     "revision": null
   }, {
-    "url": "assets/html2canvas-DswWSFAc.js",
+    "url": "assets/html2canvas-CEUcU-D9.js",
     "revision": null
   }, {
     "url": "assets/aistudio/sw_daac8d4c.js",
@@ -140,6 +140,9 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/aistudio/image_a07f1509.png",
     "revision": null
   }, {
+    "url": "assets/aistudio/image_9fdd5bfe.png",
+    "revision": null
+  }, {
     "url": "assets/aistudio/image_9f0bc038.png",
     "revision": null
   }, {
@@ -153,6 +156,9 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/image_73b88556.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_70d754a2.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_5a02d981.png",
@@ -182,6 +188,9 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/aistudio/image_2baee8eb.png",
     "revision": null
   }, {
+    "url": "assets/aistudio/image_28331d11.png",
+    "revision": null
+  }, {
     "url": "assets/aistudio/image_25a5b8f3.png",
     "revision": null
   }, {
@@ -191,7 +200,13 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/aistudio/image_173c6f1d.png",
     "revision": null
   }, {
+    "url": "assets/aistudio/image_12083410.png",
+    "revision": null
+  }, {
     "url": "assets/aistudio/image_10687afa.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_0d2daea0.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_0c5273d9.png",

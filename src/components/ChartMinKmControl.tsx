@@ -72,7 +72,7 @@ export const ChartMinKmControl: React.FC<ChartMinKmControlProps> = ({
         <button
           type="button"
           onClick={onReset}
-          title={`Resetează la ${autoValue.toLocaleString('ro-RO')} km (10.000 km × ${monthCount} ${monthCount === 1 ? 'lună' : 'luni'})`}
+          title={`Resetează la valoarea automată (${autoValue.toLocaleString('ro-RO')} km pentru ${monthCount} ${monthCount === 1 ? 'lună' : 'luni'})`}
           className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
         >
           <RotateCcw className="h-3 w-3" />

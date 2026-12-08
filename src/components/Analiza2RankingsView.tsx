@@ -24,6 +24,8 @@ interface Analiza2RankingsViewProps {
   departments: string[];
   deptFilter: string;
   onChangeDeptFilter: (dept: string) => void;
+  truckDeptFilter?: string;
+  onChangeTruckDeptFilter?: (dept: string) => void;
   availableMonths: { key: string; label: string }[];
   selectedMonths: string[];
   onChangeMonths: (months: string[]) => void;
@@ -79,6 +81,8 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   departments,
   deptFilter,
   onChangeDeptFilter,
+  truckDeptFilter = 'ALL',
+  onChangeTruckDeptFilter,
   availableMonths,
   selectedMonths,
   onChangeMonths,
@@ -155,9 +159,15 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
 
   const topOverChart = useMemo(() => {
     const p3Right = pairs[2]?.rightRows || [];
+    if (p3Right.length > 0) return p3Right.slice(0, 8);
     const p1Right = pairs[0]?.rightRows || [];
-    const src = p3Right.length > 0 ? p3Right : p1Right;
-    return src.slice(0, 8);
+    const p2Right = pairs[1]?.rightRows || [];
+    const combined = [...p1Right, ...p2Right].sort(
+      (a, b) =>
+        ((b.consumGits ?? 0) - (b.consumNormat ?? 0)) -
+        ((a.consumGits ?? 0) - (a.consumNormat ?? 0))
+    );
+    return combined.slice(0, 8);
   }, [pairs]);
 
   const maxOverDiff = useMemo(
@@ -387,9 +397,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Exports */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
+      <div className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
             analiza 2
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -398,7 +408,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {availableMonths.length > 0 && (
             <MonthMultiSelect
               availableMonths={availableMonths}
@@ -425,6 +435,23 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
               </button>
             ))}
           </div>
+
+          {onChangeTruckDeptFilter && (
+            <select
+              value={truckDeptFilter}
+              onChange={(e) => onChangeTruckDeptFilter(e.target.value)}
+              aria-label="Filtru departament camion"
+              title="Filtrează consumurile doar pe camioanele din departamentul selectat"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-slate-600 focus:outline-none"
+            >
+              <option value="ALL">Camion: Toate</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  Camion: {d}
+                </option>
+              ))}
+            </select>
+          )}
 
           <ChartMinKmControl
             value={minKmAnaliza2}

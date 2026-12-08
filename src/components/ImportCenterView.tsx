@@ -17,16 +17,20 @@ interface ImportCenterViewProps {
   trucksMessage: string;
   driversMessage: string;
   pendingImport: PendingImportState | null;
-  onSelectFile: (target: PendingImportTarget, file: File) => void;
+  onSelectFile: (target: PendingImportTarget, file: File, overrideMonthKey?: string) => void;
   onTogglePendingTarget: (target: SheetTargetKey) => void;
   onToggleTruckDiff: (plateKey: string) => void;
   onToggleDriverDiff: (driverKey: string) => void;
+  onToggleDriverDiffLiquidate?: (driverKey: string) => void;
+  onToggleDriverDiffExclude?: (driverKey: string) => void;
   onToggleAbsentTruck?: (plateKey: string) => void;
   onToggleAbsentDriver?: (driverKey: string) => void;
+  onToggleAbsentDriverExclude?: (driverKey: string) => void;
   onBatchDiffSelect: (
     kind: 'camioane' | 'soferi',
     action: 'all' | 'none' | 'new_only'
   ) => void;
+  onUpdateOverrideMonthKey?: (monthKey: string) => void;
   onConfirmImport: (mode: 'add' | 'rep') => void;
   onCancelImport: () => void;
   onUndoLastVolvo: () => void;
@@ -57,9 +61,13 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
   onTogglePendingTarget,
   onToggleTruckDiff,
   onToggleDriverDiff,
+  onToggleDriverDiffLiquidate,
+  onToggleDriverDiffExclude,
   onToggleAbsentTruck,
   onToggleAbsentDriver,
+  onToggleAbsentDriverExclude,
   onBatchDiffSelect,
+  onUpdateOverrideMonthKey,
   onConfirmImport,
   onCancelImport,
   onUndoLastVolvo,
@@ -76,6 +84,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
   onPcFolderHandleChange,
 }) => {
   const [armClearVolvo, setArmClearVolvo] = useState(false);
+  const [volvoMonth, setVolvoMonth] = useState<string>('');
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -99,9 +108,13 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         onToggleTarget={onTogglePendingTarget}
         onToggleTruckDiff={onToggleTruckDiff}
         onToggleDriverDiff={onToggleDriverDiff}
+        onToggleDriverDiffLiquidate={onToggleDriverDiffLiquidate}
+        onToggleDriverDiffExclude={onToggleDriverDiffExclude}
         onToggleAbsentTruck={onToggleAbsentTruck}
         onToggleAbsentDriver={onToggleAbsentDriver}
+        onToggleAbsentDriverExclude={onToggleAbsentDriverExclude}
         onBatchDiffSelect={onBatchDiffSelect}
+        onUpdateOverrideMonthKey={onUpdateOverrideMonthKey}
         onConfirm={onConfirmImport}
         onCancel={onCancelImport}
       />
@@ -177,9 +190,44 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">IMPORT VOLVO</h3>
           <p className="text-xs text-slate-500">
-            Se citesc doar datele brute (șofer … total frânări); coloanele cu formule (Q–AW) se calculează automat. Acum:{' '}
+            Selectează luna corespunzătoare fișierului Volvo (deoarece rapoartele Volvo nu conțin date calendaristice de început/sfârșit). Acum:{' '}
             <span className="font-mono-num font-semibold text-slate-800">{volvoCount} rânduri</span>.
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">Luna import:</label>
+          <select
+            value={volvoMonth}
+            onChange={(e) => setVolvoMonth(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-slate-500 focus:outline-none"
+          >
+            <option value="">Automat (coloana Q / foi / nume fișier)</option>
+            <option value="2026-01">Ianuarie 2026</option>
+            <option value="2026-02">Februarie 2026</option>
+            <option value="2026-03">Martie 2026</option>
+            <option value="2026-04">Aprilie 2026</option>
+            <option value="2026-05">Mai 2026</option>
+            <option value="2026-06">Iunie 2026</option>
+            <option value="2026-07">Iulie 2026</option>
+            <option value="2026-08">August 2026</option>
+            <option value="2026-09">Septembrie 2026</option>
+            <option value="2026-10">Octombrie 2026</option>
+            <option value="2026-11">Noiembrie 2026</option>
+            <option value="2026-12">Decembrie 2026</option>
+            <option value="2025-01">Ianuarie 2025</option>
+            <option value="2025-02">Februarie 2025</option>
+            <option value="2025-03">Martie 2025</option>
+            <option value="2025-04">Aprilie 2025</option>
+            <option value="2025-05">Mai 2025</option>
+            <option value="2025-06">Iunie 2025</option>
+            <option value="2025-07">Iulie 2025</option>
+            <option value="2025-08">August 2025</option>
+            <option value="2025-09">Septembrie 2025</option>
+            <option value="2025-10">Octombrie 2025</option>
+            <option value="2025-11">Noiembrie 2025</option>
+            <option value="2025-12">Decembrie 2025</option>
+          </select>
         </div>
 
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
@@ -191,7 +239,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) onSelectFile('volvo', f);
+              if (f) onSelectFile('volvo', f, volvoMonth);
               e.target.value = '';
             }}
           />
