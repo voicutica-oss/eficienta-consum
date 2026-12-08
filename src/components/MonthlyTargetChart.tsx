@@ -57,9 +57,12 @@ interface ChartPoint {
   label: string;
   avgGol: number | null;
   avgPlin: number | null;
+  volvoAvgGol: number | null;
+  volvoAvgPlin: number | null;
   targetLine: number;
   tripsCount: number;
   totalKm: number;
+  volvoKm: number;
 }
 
 interface TooltipPayloadItem {
@@ -74,45 +77,93 @@ const CustomTooltip: React.FC<{
   const pt = payload[0]?.payload;
   if (!pt) return null;
 
-  const diff = pt.avgGol != null ? pt.avgGol - pt.targetLine : null;
+  const diffGits = pt.avgGol != null ? pt.avgGol - pt.targetLine : null;
+  const diffVolvo = pt.volvoAvgGol != null ? pt.volvoAvgGol - pt.targetLine : null;
+  const volvoVsGits =
+    pt.volvoAvgGol != null && pt.avgGol != null ? pt.volvoAvgGol - pt.avgGol : null;
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs space-y-1.5 min-w-[215px]">
+    <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs space-y-1.5 min-w-[235px]">
       <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
         {pt.label}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Gol Mediu:</span>
+        <span className="text-slate-600">Gol GITS:</span>
         <span className="font-mono-num font-bold text-sky-700">
           {pt.avgGol != null ? `${fmtRo(pt.avgGol, 2)} L/100` : '—'}
         </span>
       </div>
+      {pt.volvoAvgGol != null && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600">Gol Volvo:</span>
+          <span className="font-mono-num font-bold text-orange-600">
+            {fmtRo(pt.volvoAvgGol, 2)} L/100
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Plin Mediu:</span>
+        <span className="text-slate-600">Plin GITS:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.avgPlin != null ? `${fmtRo(pt.avgPlin, 2)} L/100` : '—'}
         </span>
       </div>
+      {pt.volvoAvgPlin != null && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600">Plin Volvo:</span>
+          <span className="font-mono-num font-semibold text-amber-800">
+            {fmtRo(pt.volvoAvgPlin, 2)} L/100
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         <span className="text-slate-600">Obiectiv stabilit:</span>
         <span className="font-mono-num font-semibold text-emerald-700">
           {fmtRo(pt.targetLine, 2)} L/100
         </span>
       </div>
-      {diff != null && (
-        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
-          <span className="text-slate-600">Față de obiectiv:</span>
-          <span
-            className={`font-mono-num font-bold ${
-              diff <= 0 ? 'text-emerald-700' : 'text-red-700'
-            }`}
-          >
-            {diff > 0 ? `+${fmtRo(diff, 2)}` : fmtRo(diff, 2)} L/100
-          </span>
+      {(diffGits != null || diffVolvo != null) && (
+        <div className="border-t border-slate-100 pt-1 space-y-1">
+          {diffGits != null && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-600">GITS vs. obiectiv:</span>
+              <span
+                className={`font-mono-num font-bold ${
+                  diffGits <= 0 ? 'text-emerald-700' : 'text-red-700'
+                }`}
+              >
+                {diffGits > 0 ? `+${fmtRo(diffGits, 2)}` : fmtRo(diffGits, 2)} L/100
+              </span>
+            </div>
+          )}
+          {diffVolvo != null && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-600">Volvo vs. obiectiv:</span>
+              <span
+                className={`font-mono-num font-bold ${
+                  diffVolvo <= 0 ? 'text-emerald-700' : 'text-red-700'
+                }`}
+              >
+                {diffVolvo > 0 ? `+${fmtRo(diffVolvo, 2)}` : fmtRo(diffVolvo, 2)} L/100
+              </span>
+            </div>
+          )}
+          {volvoVsGits != null && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500">Diferență Volvo − GITS:</span>
+              <span className="font-mono-num font-semibold text-slate-700">
+                {volvoVsGits > 0 ? `+${fmtRo(volvoVsGits, 2)}` : fmtRo(volvoVsGits, 2)} L/100
+              </span>
+            </div>
+          )}
         </div>
       )}
-      <div className="text-[10px] text-slate-400 font-mono-num pt-0.5">
-        {pt.tripsCount} curse · {Math.round(pt.totalKm).toLocaleString('ro-RO')} km
+      <div className="text-[10px] text-slate-400 font-mono-num pt-0.5 space-y-0.5">
+        <div>
+          GITS: {pt.tripsCount} curse · {Math.round(pt.totalKm).toLocaleString('ro-RO')} km
+        </div>
+        {pt.volvoKm > 0 && (
+          <div>Volvo: {Math.round(pt.volvoKm).toLocaleString('ro-RO')} km</div>
+        )}
       </div>
     </div>
   );
@@ -153,18 +204,28 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
   const chartData = useMemo<ChartPoint[]>(
     () =>
       data
-        .filter((m) => m.totalKm >= perMonthMinKm)
+        .filter((m) => Math.max(m.totalKm, m.volvoKm ?? 0) >= perMonthMinKm)
         .map((m) => ({
           monthKey: m.monthKey,
           shortLabel: m.shortLabel,
           label: m.label,
           avgGol: m.avgGol != null ? Math.round(m.avgGol * 100) / 100 : null,
           avgPlin: m.avgPlin != null ? Math.round(m.avgPlin * 100) / 100 : null,
+          volvoAvgGol:
+            m.volvoAvgGol != null ? Math.round(m.volvoAvgGol * 100) / 100 : null,
+          volvoAvgPlin:
+            m.volvoAvgPlin != null ? Math.round(m.volvoAvgPlin * 100) / 100 : null,
           targetLine: activeTarget,
           tripsCount: m.tripsCount,
           totalKm: m.totalKm,
+          volvoKm: m.volvoKm ?? 0,
         })),
     [data, activeTarget, perMonthMinKm]
+  );
+
+  const hasVolvoSeries = useMemo(
+    () => chartData.some((d) => d.volvoAvgGol != null || d.volvoAvgPlin != null),
+    [chartData]
   );
 
   const summary = useMemo(() => {
@@ -196,7 +257,9 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
     try {
       await exportSingleElementToPdf({
         element: sectionRef.current,
-        title: 'Evolutie Consum Lunar vs. Obiectiv',
+        title: hasVolvoSeries
+          ? 'Evolutie Consum Lunar vs. Obiectiv (GITS & Volvo)'
+          : 'Evolutie Consum Lunar vs. Obiectiv',
         subtitle: `Obiectiv Gol: ${fmtRo(activeTarget, 2)} L/100 · Min ${minKmCtrl.value.toLocaleString('ro-RO')} km (${minKmCtrl.monthCount} luni) · ${chartData.length} luni afișate`,
         filename: `Evolutie_Consum_Obiectiv_${new Date().toISOString().slice(0, 10)}.pdf`,
       });
@@ -217,12 +280,13 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 shrink-0">
               <Target className="h-3.5 w-3.5" />
             </span>
-            <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-              Evoluție Consum Lunar vs. Obiectiv{selectedLabel}
+            <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
+              Evoluție Consum Lunar vs. Obiectiv{hasVolvoSeries ? ' (GITS & Volvo)' : ''}
+              {selectedLabel}
             </h3>
           </div>
           {summary.validCount > 0 && (
-            <span className="text-[11px] font-mono-num text-slate-500">
+            <span className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap">
               {summary.withinTarget}/{summary.validCount} luni în obiectiv
               {summary.latest && summary.latestDiff != null && (
                 <>
@@ -286,7 +350,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                   value: Math.round(defaultTargetGol * 100) / 100,
                 })
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
               title="Folosește media normată ponderată a flotei"
             >
               <RotateCcw className="h-3 w-3" />
@@ -381,25 +445,43 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                   <>
                     <Bar
                       dataKey="avgGol"
-                      name="Consum Gol Mediu (L/100)"
+                      name="Gol GITS (L/100)"
                       fill="#0284c7"
-                      barSize={44}
+                      barSize={36}
                       radius={[6, 6, 0, 0]}
                     />
+                    {hasVolvoSeries && (
+                      <Bar
+                        dataKey="volvoAvgGol"
+                        name="Gol Volvo (L/100)"
+                        fill="#ea580c"
+                        barSize={36}
+                        radius={[6, 6, 0, 0]}
+                      />
+                    )}
                     <Bar
                       dataKey="avgPlin"
-                      name="Consum Plin Mediu (L/100)"
+                      name="Plin GITS (L/100)"
                       fill="#334155"
-                      barSize={44}
+                      barSize={36}
                       radius={[6, 6, 0, 0]}
                     />
+                    {hasVolvoSeries && (
+                      <Bar
+                        dataKey="volvoAvgPlin"
+                        name="Plin Volvo (L/100)"
+                        fill="#9a3412"
+                        barSize={36}
+                        radius={[6, 6, 0, 0]}
+                      />
+                    )}
                   </>
                 ) : (
                   <>
                     <Area
                       type="monotone"
                       dataKey="avgGol"
-                      name="Consum Gol Mediu (L/100)"
+                      name="Gol GITS (L/100)"
                       stroke="#0284c7"
                       strokeWidth={2.5}
                       fill="url(#golAreaGrad)"
@@ -407,16 +489,41 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
                       connectNulls
                     />
+                    {hasVolvoSeries && (
+                      <Line
+                        type="monotone"
+                        dataKey="volvoAvgGol"
+                        name="Gol Volvo (L/100)"
+                        stroke="#ea580c"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#ea580c', strokeWidth: 1.5, stroke: '#ffffff' }}
+                        activeDot={{ r: 5.5, fill: '#ea580c', stroke: '#ffffff', strokeWidth: 2 }}
+                        connectNulls
+                      />
+                    )}
                     <Line
                       type="monotone"
                       dataKey="avgPlin"
-                      name="Consum Plin Mediu (L/100)"
+                      name="Plin GITS (L/100)"
                       stroke="#334155"
                       strokeWidth={2}
                       dot={{ r: 3, fill: '#334155' }}
                       activeDot={{ r: 5 }}
                       connectNulls
                     />
+                    {hasVolvoSeries && (
+                      <Line
+                        type="monotone"
+                        dataKey="volvoAvgPlin"
+                        name="Plin Volvo (L/100)"
+                        stroke="#c2410c"
+                        strokeWidth={1.8}
+                        strokeDasharray="4 3"
+                        dot={{ r: 2.5, fill: '#c2410c' }}
+                        activeDot={{ r: 4.5 }}
+                        connectNulls
+                      />
+                    )}
                   </>
                 )}
                 <Line

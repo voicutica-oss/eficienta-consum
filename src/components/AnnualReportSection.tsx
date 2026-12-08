@@ -69,41 +69,69 @@ const CumulativeTooltip: React.FC<{
   const pt = payload[0]?.payload;
   if (!pt) return null;
 
+  const hasVolvo = (pt.cumVolvoKmTotal ?? 0) > 0 || pt.cumVolvoAvgGolTotal != null;
+
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs space-y-1.5 min-w-[235px]">
+    <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3.5 shadow-xl text-xs space-y-1.5 min-w-[255px]">
       <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
         {pt.label} (Cumulativ An)
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">KM cumulați total:</span>
+        <span className="text-slate-600">KM cumulați GITS:</span>
         <span className="font-mono-num font-bold text-slate-900">
           {pt.cumKmTotal.toLocaleString('ro-RO')} km
         </span>
       </div>
+      {hasVolvo && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-orange-700">KM cumulați Volvo:</span>
+          <span className="font-mono-num font-bold text-orange-700">
+            {(pt.cumVolvoKmTotal ?? 0).toLocaleString('ro-RO')} km
+          </span>
+        </div>
+      )}
       {departments.map((d, idx) => {
         const kmVal = pt.cumKmByDept?.[d] ?? 0;
+        const vKmVal = pt.cumVolvoKmByDept?.[d] ?? 0;
         const style = getDeptStyle(d, idx);
         return (
           <div key={d} className="flex items-center justify-between gap-3">
             <span className={style.text}>{d} cumulat:</span>
             <span className="font-mono-num font-semibold text-slate-900">
-              {kmVal.toLocaleString('ro-RO')} km
+              {kmVal.toLocaleString('ro-RO')}
+              {vKmVal > 0 ? ` · V ${vKmVal.toLocaleString('ro-RO')}` : ''} km
             </span>
           </div>
         );
       })}
       <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
-        <span className="text-slate-600">Litri cumulați:</span>
+        <span className="text-slate-600">Litri cumulați GITS:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.cumLitriTotal.toLocaleString('ro-RO')} L
         </span>
       </div>
+      {hasVolvo && (pt.cumVolvoLitriTotal ?? 0) > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-orange-700">Litri cumulați Volvo:</span>
+          <span className="font-mono-num font-semibold text-orange-700">
+            {(pt.cumVolvoLitriTotal ?? 0).toLocaleString('ro-RO')} L
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Medie Gol cumulativă:</span>
+        <span className="text-slate-600">Medie Gol GITS:</span>
         <span className="font-mono-num font-bold text-slate-900">
           {pt.cumAvgGolTotal != null ? `${fmtRo(pt.cumAvgGolTotal, 2)} L/100` : '—'}
         </span>
       </div>
+      {hasVolvo && pt.cumVolvoAvgGolTotal != null && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-orange-700">Medie Gol Volvo:</span>
+          <span className="font-mono-num font-bold text-orange-700">
+            {fmtRo(pt.cumVolvoAvgGolTotal, 2)} L/100
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -120,7 +148,10 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   chartDepts,
   onToggleDeptInCharts,
 }) => {
-  const availableYears = useMemo(() => getAvailableGitsYears(state.gits), [state.gits]);
+  const availableYears = useMemo(
+    () => getAvailableGitsYears(state.gits, state.volvo),
+    [state.gits, state.volvo]
+  );
   const non2025Years = useMemo(
     () => availableYears.filter((y) => y !== 2025),
     [availableYears]
@@ -177,8 +208,20 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   const perMonthMinKm = Math.round(minKmCtrl.value / Math.max(1, minKmCtrl.monthCount));
 
   const visibleReportMonths = useMemo(
-    () => report.months.filter((m) => m.kmTotal >= perMonthMinKm),
+    () =>
+      report.months.filter(
+        (m) => Math.max(m.kmTotal, m.volvoKmTotal ?? 0) >= perMonthMinKm
+      ),
     [report.months, perMonthMinKm]
+  );
+
+  const hasVolvoMonthlyAnnual = useMemo(
+    () =>
+      (report.volvoTotalKm ?? 0) > 0 ||
+      visibleReportMonths.some(
+        (m) => (m.volvoKmTotal ?? 0) > 0 || m.volvoAvgGolMonth != null
+      ),
+    [report.volvoTotalKm, visibleReportMonths]
   );
 
   const allToggleableDepts = useMemo(() => {
@@ -218,11 +261,13 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
         const yearPerMonthMin = Math.round(
           (minKmCtrl.value / Math.max(1, minKmCtrl.monthCount)) * Math.max(1, rep.months.length)
         );
-        if (rep.totalKm < yearPerMonthMin && ascYears.length > 1) {
+        if (Math.max(rep.totalKm, rep.volvoTotalKm ?? 0) < yearPerMonthMin && ascYears.length > 1) {
           return null;
         }
         const golByDept: Record<string, number | null> = {};
         const kmByDept: Record<string, number> = {};
+        const volvoGolByDept: Record<string, number | null> = {};
+        const volvoKmByDept: Record<string, number> = {};
         for (const d of rep.departments) {
           allDeptsSet.add(d);
           const m = rep.byDept[d];
@@ -231,12 +276,20 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               ? Math.round(m.avgGol * 100) / 100
               : null;
           kmByDept[d] = m?.km ?? 0;
+          volvoGolByDept[d] =
+            m?.volvoAvgGol != null && Number.isFinite(m.volvoAvgGol)
+              ? Math.round(m.volvoAvgGol * 100) / 100
+              : null;
+          volvoKmByDept[d] = m?.volvoKm ?? 0;
         }
         return {
           year: String(y),
           golByDept,
           kmByDept,
+          volvoGolByDept,
+          volvoKmByDept,
           totalKm: rep.totalKm,
+          volvoTotalKm: rep.volvoTotalKm ?? 0,
           avgGol:
             rep.avgGol != null && Number.isFinite(rep.avgGol)
               ? Math.round(rep.avgGol * 100) / 100
@@ -247,6 +300,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     return {
       rows,
       departments: Array.from(allDeptsSet),
+      hasVolvo: rows.some((r) => r.volvoTotalKm > 0),
     };
   }, [
     state,
@@ -452,22 +506,28 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
 
       {/* Annual Fleet Comparison Strip */}
       <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-slate-100 border-b border-slate-100 bg-slate-50/40">
-        <div className="p-4 space-y-1">
-          <div className="text-[11px] font-semibold text-slate-500">
+        <div className="min-w-0 p-4 space-y-1">
+          <div className="text-[11px] font-semibold text-slate-500 whitespace-nowrap truncate">
             Total Flotă ({periodLabel || report.year})
           </div>
-          <div className="font-mono-num text-lg font-bold text-slate-900">
+          <div className="font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
             {report.totalKm.toLocaleString('ro-RO')}{' '}
             <span className="text-xs font-normal text-slate-500">km</span>
           </div>
-          <div className="text-[11px] font-mono-num text-slate-600">
+          <div className="text-[11px] font-mono-num text-slate-600 whitespace-nowrap truncate tabular-nums">
             {report.totalLitri.toLocaleString('ro-RO')} L · {report.truckCount} cam ·{' '}
             {report.driverCount} șof
           </div>
-          <div className="text-[11px] font-mono-num text-slate-700">
-            Plin {fmtRo(report.avgPlin, 2)} / Gol{' '}
-            <span className="font-bold text-slate-900">{fmtRo(report.avgGol, 2)}</span> L/100
+          <div className="text-[11px] font-mono-num text-slate-700 whitespace-nowrap truncate tabular-nums">
+            GITS Plin {fmtRo(report.avgPlin, 2)} / Gol{' '}
+            <span className="font-bold text-slate-900">{fmtRo(report.avgGol, 2)}</span>
           </div>
+          {hasVolvoMonthlyAnnual && (
+            <div className="text-[11px] font-mono-num text-orange-700 whitespace-nowrap truncate tabular-nums">
+              Volvo {(report.volvoTotalKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
+              <span className="font-bold">{fmtRo(report.volvoAvgGol, 2)}</span>
+            </div>
+          )}
         </div>
 
         {visibleDepartments.map((d, idx) => {
@@ -475,27 +535,27 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           if (!data) return null;
           const style = getDeptStyle(d, idx);
           return (
-            <div key={d} className="p-4 space-y-1 border-t lg:border-t-0 border-slate-200">
+            <div key={d} className="min-w-0 p-4 space-y-1 border-t lg:border-t-0 border-slate-200">
               <div className="flex items-center justify-between gap-2">
-                <span className={`text-[11px] font-bold ${style.text}`}>
+                <span className={`text-[11px] font-bold whitespace-nowrap truncate ${style.text}`}>
                   {d === 'COMUNITATE' ? 'COMUNITATE' : `Flotă ${d}`}
                 </span>
-                <span className="font-mono-num text-[11px] text-slate-500">
+                <span className="font-mono-num text-[11px] text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
                   {report.totalKm > 0
                     ? `${fmtRo((data.km / report.totalKm) * 100, 1)}% km`
                     : '0%'}
                 </span>
               </div>
-              <div className="font-mono-num text-lg font-bold text-slate-900">
+              <div className="font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {data.km.toLocaleString('ro-RO')}{' '}
                 <span className="text-xs font-normal text-slate-500">km</span>
               </div>
-              <div className="text-[11px] font-mono-num text-slate-600">
+              <div className="text-[11px] font-mono-num text-slate-600 whitespace-nowrap truncate tabular-nums">
                 {data.litri.toLocaleString('ro-RO')} L · {data.truckCount} cam ·{' '}
                 {data.driverCount} șof
               </div>
-              <div className="text-[11px] font-mono-num text-slate-700">
-                Gol <span className="font-bold text-slate-900">{fmtRo(data.avgGol, 2)}</span> · Plin{' '}
+              <div className="text-[11px] font-mono-num text-slate-700 whitespace-nowrap truncate tabular-nums">
+                GITS Gol <span className="font-bold text-slate-900">{fmtRo(data.avgGol, 2)}</span> · Plin{' '}
                 {fmtRo(data.avgPlin, 2)}
                 {data.diffFromNorm != null && (
                   <span
@@ -507,6 +567,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   </span>
                 )}
               </div>
+              {hasVolvoMonthlyAnnual && (data.volvoKm ?? 0) > 0 && (
+                <div className="text-[11px] font-mono-num text-orange-700 whitespace-nowrap truncate tabular-nums">
+                  Volvo {(data.volvoKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
+                  <span className="font-bold">{fmtRo(data.volvoAvgGol, 2)}</span>
+                </div>
+              )}
             </div>
           );
         })}
@@ -620,14 +686,35 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }
                   name={
                     deptFilter !== 'ALL' && visibleDepartments.length === 1
-                      ? `Medie Cumulată Gol ${visibleDepartments[0]} (L/100)`
-                      : 'Medie Cumulată Gol (L/100)'
+                      ? `Gol Cumulat GITS ${visibleDepartments[0]} (L/100)`
+                      : 'Gol Cumulat GITS (L/100)'
                   }
                   stroke="#0f172a"
                   strokeWidth={2.5}
                   dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: '#0f172a' }}
                   connectNulls
                 />
+                {hasVolvoMonthlyAnnual && (
+                  <Line
+                    yAxisId="cons"
+                    type="monotone"
+                    dataKey={
+                      deptFilter !== 'ALL' && visibleDepartments.length === 1
+                        ? `cumVolvoAvgGolByDept.${visibleDepartments[0]}`
+                        : 'cumVolvoAvgGolTotal'
+                    }
+                    name={
+                      deptFilter !== 'ALL' && visibleDepartments.length === 1
+                        ? `Gol Cumulat Volvo ${visibleDepartments[0]} (L/100)`
+                        : 'Gol Cumulat Volvo (L/100)'
+                    }
+                    stroke="#ea580c"
+                    strokeWidth={2.5}
+                    strokeDasharray="5 3"
+                    dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: '#ea580c' }}
+                    connectNulls
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -696,21 +783,38 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                {visibleDepartments.map((d, idx) => {
+                {visibleDepartments.flatMap((d, idx) => {
                   const style = getDeptStyle(d, idx);
-                  return (
+                  const lines = [
                     <Line
-                      key={d}
+                      key={`${d}-gits`}
                       type="monotone"
                       dataKey={`cumAvgGolByDept.${d}`}
-                      name={`${d} (Gol cumulat)`}
+                      name={`${d} GITS (Gol)`}
                       stroke={style.stroke}
                       strokeWidth={d === 'COMUNITATE' ? 2 : 2.5}
-                      strokeDasharray={d === 'COMUNITATE' ? '5 4' : undefined}
+                      strokeDasharray={d === 'COMUNITATE' ? '6 3' : undefined}
                       dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                       connectNulls
-                    />
-                  );
+                    />,
+                  ];
+                  if (hasVolvoMonthlyAnnual) {
+                    lines.push(
+                      <Line
+                        key={`${d}-volvo`}
+                        type="monotone"
+                        dataKey={`cumVolvoAvgGolByDept.${d}`}
+                        name={`${d} Volvo (Gol)`}
+                        stroke={style.stroke}
+                        strokeOpacity={0.7}
+                        strokeWidth={2}
+                        strokeDasharray="2 3"
+                        dot={{ r: visibleReportMonths.length === 1 ? 5 : 2.5, fill: '#ea580c', stroke: style.stroke }}
+                        connectNulls
+                      />
+                    );
+                  }
+                  return lines;
                 })}
               </LineChart>
             </ResponsiveContainer>
@@ -811,20 +915,37 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                  {visibleDepartments.map((d, idx) => {
+                  {visibleDepartments.flatMap((d, idx) => {
                     const style = getDeptStyle(d, idx);
-                    return (
+                    const lines = [
                       <Line
-                        key={d}
+                        key={`${d}-gits`}
                         type="monotone"
                         dataKey={`avgGolByDept.${d}`}
-                        name={`${d} (Gol lunar)`}
+                        name={`${d} GITS (Gol)`}
                         stroke={style.stroke}
                         strokeWidth={2.5}
                         dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                         connectNulls
-                      />
-                    );
+                      />,
+                    ];
+                    if (hasVolvoMonthlyAnnual) {
+                      lines.push(
+                        <Line
+                          key={`${d}-volvo`}
+                          type="monotone"
+                          dataKey={`volvoAvgGolByDept.${d}`}
+                          name={`${d} Volvo (Gol)`}
+                          stroke={style.stroke}
+                          strokeOpacity={0.72}
+                          strokeWidth={2}
+                          strokeDasharray="3 3"
+                          dot={{ r: visibleReportMonths.length === 1 ? 5 : 2.5, fill: '#ea580c', stroke: style.stroke }}
+                          connectNulls
+                        />
+                      );
+                    }
+                    return lines;
                   })}
                 </LineChart>
               ) : (
@@ -859,17 +980,32 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
-                  {visibleDepartments.map((d, idx) => {
+                  {visibleDepartments.flatMap((d, idx) => {
                     const style = getDeptStyle(d, idx);
-                    return (
+                    const bars = [
                       <Bar
-                        key={d}
+                        key={`${d}-gits`}
                         dataKey={`kmByDept.${d}`}
-                        name={`KM ${d}`}
+                        name={`KM ${d} GITS`}
                         fill={style.stroke}
                         radius={[4, 4, 0, 0]}
-                      />
-                    );
+                      />,
+                    ];
+                    if (hasVolvoMonthlyAnnual) {
+                      bars.push(
+                        <Bar
+                          key={`${d}-volvo`}
+                          dataKey={`volvoKmByDept.${d}`}
+                          name={`KM ${d} Volvo`}
+                          fill={style.stroke}
+                          fillOpacity={0.45}
+                          stroke={style.stroke}
+                          strokeWidth={1}
+                          radius={[4, 4, 0, 0]}
+                        />
+                      );
+                    }
+                    return bars;
                   })}
                 </BarChart>
               )}
@@ -987,17 +1123,32 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   : yearlyComparison.departments.includes(deptFilter)
                     ? [deptFilter]
                     : visibleDepartments
-                ).map((d, idx) => {
+                ).flatMap((d, idx) => {
                   const style = getDeptStyle(d, idx);
-                  return (
+                  const bars = [
                     <Bar
-                      key={d}
+                      key={`${d}-gits`}
                       dataKey={annualMetric === 'gol' ? `golByDept.${d}` : `kmByDept.${d}`}
-                      name={annualMetric === 'gol' ? `${d} (Gol anual)` : `KM ${d}`}
+                      name={annualMetric === 'gol' ? `${d} GITS (Gol)` : `KM ${d} GITS`}
                       fill={style.stroke}
                       radius={[4, 4, 0, 0]}
-                    />
-                  );
+                    />,
+                  ];
+                  if (yearlyComparison.hasVolvo) {
+                    bars.push(
+                      <Bar
+                        key={`${d}-volvo`}
+                        dataKey={annualMetric === 'gol' ? `volvoGolByDept.${d}` : `volvoKmByDept.${d}`}
+                        name={annualMetric === 'gol' ? `${d} Volvo (Gol)` : `KM ${d} Volvo`}
+                        fill={style.stroke}
+                        fillOpacity={0.45}
+                        stroke={style.stroke}
+                        strokeWidth={1}
+                        radius={[4, 4, 0, 0]}
+                      />
+                    );
+                  }
+                  return bars;
                 })}
               </BarChart>
             </ResponsiveContainer>

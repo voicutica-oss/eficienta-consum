@@ -55,10 +55,10 @@ const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
   VOLVO_49_HEADERS.map((h, i) => [
     `c${i}`,
     i === 0 || i === 1
-      ? 104
+      ? 144
       : i === 2
-        ? 76
-        : Math.max(58, Math.min(92, Math.round(h.length * 3.1) + 34)),
+        ? 104
+        : Math.max(94, Math.min(270, Math.round(h.length * 6.8) + 50)),
   ])
 );
 
@@ -85,9 +85,9 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   const [showAllRows, setShowAllRows] = useState(false);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_volvo49_v2',
+    'cf_cols_volvo49_v3',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
-    28
+    36
   );
   const rowNumW = getWidth('_rowNum', 36);
   const totalVolvoTableWidth =
@@ -98,15 +98,15 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
     startResize: startMonthlyResize,
     resetWidth: resetMonthlyWidth,
   } = useResizableColumns(
-    'cf_cols_volvo_monthly_v2',
+    'cf_cols_volvo_monthly_v3',
     {
-      luna: 112,
-      total: 74,
-      active: 68,
-      parked: 72,
-      sold: 88,
+      luna: 120,
+      total: 122,
+      active: 88,
+      parked: 96,
+      sold: 144,
     },
-    42
+    52
   );
 
   const volvoTruckStats = useMemo(() => {
@@ -585,31 +585,31 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                   <tr>
                     <th
                       style={{ width: `${mLunaW}px`, minWidth: `${mLunaW}px`, maxWidth: `${mLunaW}px` }}
-                      className="relative px-2.5 py-2 text-left font-semibold align-top whitespace-normal break-words leading-tight"
+                      className="relative px-2.5 py-2 text-left font-semibold align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">Lună</span>
+                      <span className="block pr-2 truncate">Lună</span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startMonthlyResize('luna', x, 112)}
+                        onStartResize={(x) => startMonthlyResize('luna', x, 120)}
                         onReset={() => resetMonthlyWidth('luna')}
                       />
                     </th>
                     <th
                       style={{ width: `${mTotalW}px`, minWidth: `${mTotalW}px`, maxWidth: `${mTotalW}px` }}
-                      className="relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight"
+                      className="relative px-2 py-2 text-right font-semibold align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">Total Camioane</span>
+                      <span className="block pr-2 truncate">Total Camioane</span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startMonthlyResize('total', x, 74)}
+                        onStartResize={(x) => startMonthlyResize('total', x, 122)}
                         onReset={() => resetMonthlyWidth('total')}
                       />
                     </th>
                     <th
                       style={{ width: `${mActiveW}px`, minWidth: `${mActiveW}px`, maxWidth: `${mActiveW}px` }}
-                      className="relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight"
+                      className="relative px-2 py-2 text-right font-semibold align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">Cu Curse</span>
+                      <span className="block pr-2 truncate">Cu Curse</span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startMonthlyResize('active', x, 68)}
+                        onStartResize={(x) => startMonthlyResize('active', x, 88)}
                         onReset={() => resetMonthlyWidth('active')}
                       />
                     </th>
@@ -628,11 +628,11 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                         <th
                           key={d}
                           style={{ width: `${dw}px`, minWidth: `${dw}px`, maxWidth: `${dw}px` }}
-                          className={`relative px-2 py-2 text-right font-semibold align-top whitespace-normal break-words leading-tight ${thColor}`}
+                          className={`relative px-2 py-2 text-right font-semibold align-middle whitespace-nowrap ${thColor}`}
                         >
-                          <span className="block pr-2">{d}</span>
+                          <span className="block pr-2 truncate">{d}</span>
                           <ColumnResizeHandle
-                            onStartResize={(x) => startMonthlyResize(dKey, x, 74)}
+                            onStartResize={(x) => startMonthlyResize(dKey, x, 96)}
                             onReset={() => resetMonthlyWidth(dKey)}
                           />
                         </th>
@@ -640,21 +640,21 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                     })}
                     <th
                       style={{ width: `${mParkedW}px`, minWidth: `${mParkedW}px`, maxWidth: `${mParkedW}px` }}
-                      className="relative px-2 py-2 text-right font-semibold text-slate-700 align-top whitespace-normal break-words leading-tight"
+                      className="relative px-2 py-2 text-right font-semibold text-slate-700 align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">Pe Parcare</span>
+                      <span className="block pr-2 truncate">Pe Parcare</span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startMonthlyResize('parked', x, 72)}
+                        onStartResize={(x) => startMonthlyResize('parked', x, 96)}
                         onReset={() => resetMonthlyWidth('parked')}
                       />
                     </th>
                     <th
                       style={{ width: `${mSoldW}px`, minWidth: `${mSoldW}px`, maxWidth: `${mSoldW}px` }}
-                      className="relative px-2.5 py-2 text-right font-semibold text-slate-500 align-top whitespace-normal break-words leading-tight"
+                      className="relative px-2.5 py-2 text-right font-semibold text-slate-500 align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">Vândute (cu curse)</span>
+                      <span className="block pr-2 truncate">Vândute (cu curse)</span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startMonthlyResize('sold', x, 88)}
+                        onStartResize={(x) => startMonthlyResize('sold', x, 144)}
                         onReset={() => resetMonthlyWidth('sold')}
                       />
                     </th>
@@ -891,7 +891,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                           maxWidth: `${w}px`,
                           ...(i === 0 ? { left: `${rowNumW}px` } : {}),
                         }}
-                        className={`relative border-r border-b border-slate-300 px-1.5 py-1.5 align-top font-sans text-[11px] font-bold whitespace-normal break-words ${
+                        className={`relative border-r border-b border-slate-300 px-2 py-2 align-middle font-sans text-[11px] font-bold whitespace-nowrap ${
                           isDarkVolvo
                             ? 'bg-slate-700 text-slate-100'
                             : 'bg-slate-50 text-slate-900'
@@ -904,6 +904,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
                             kind={isSet ? 'set' : 'range'}
                             align={isSet ? 'left' : 'right'}
                             tone={isDarkVolvo ? 'dark' : 'light'}
+                            singleLine
                             uniqueValues={isSet ? uniqueSets[i] : undefined}
                             activeFilter={colFilters[colKey]}
                             onChangeFilter={handleColFilter}

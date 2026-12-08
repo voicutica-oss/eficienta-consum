@@ -50,6 +50,10 @@ export interface MonthlyTrendPoint {
   deltaPlinPct: number | null;
   deltaGolPct: number | null;
   deltaGolL100: number | null;
+  volvoKm?: number;
+  volvoLitri?: number;
+  volvoAvgPlin?: number | null;
+  volvoAvgGol?: number | null;
 }
 
 export interface DriverMonthlyPoint {
@@ -65,6 +69,10 @@ export interface DriverMonthlyPoint {
   diffFromNorm: number | null;
   avgTon: number | null;
   deltaGolPrev: number | null;
+  volvoKm?: number;
+  volvoLitri?: number;
+  volvoAvgGol?: number | null;
+  volvoAvgPlin?: number | null;
 }
 
 export interface DriverEvolutionSummary {
@@ -82,6 +90,9 @@ export interface DriverEvolutionSummary {
   latestAvgGol: number | null;
   latestDeltaGol: number | null;
   overallSlopeGol: number | null; // last active month minus first active month
+  overallVolvoKm?: number;
+  overallVolvoAvgGol?: number | null;
+  overallVolvoAvgPlin?: number | null;
   monthsMap: Record<string, DriverMonthlyPoint>;
   deptsInvolved?: string[];
 }
@@ -104,6 +115,10 @@ export interface AnnualDeptMetrics {
   avgTon: number | null;
   truckCount: number;
   driverCount: number;
+  volvoKm?: number;
+  volvoLitri?: number;
+  volvoAvgPlin?: number | null;
+  volvoAvgGol?: number | null;
 }
 
 export interface AnnualMonthPoint {
@@ -130,6 +145,18 @@ export interface AnnualMonthPoint {
   cumAvgGolIntern: number | null;
   cumAvgGolComunitate: number | null;
   cumAvgGolByDept: Record<string, number | null>;
+  volvoKmTotal?: number;
+  volvoKmByDept?: Record<string, number>;
+  volvoLitriTotal?: number;
+  volvoAvgGolMonth?: number | null;
+  volvoAvgPlinMonth?: number | null;
+  volvoAvgGolByDept?: Record<string, number | null>;
+  cumVolvoKmTotal?: number;
+  cumVolvoKmByDept?: Record<string, number>;
+  cumVolvoLitriTotal?: number;
+  cumVolvoAvgGolTotal?: number | null;
+  cumVolvoAvgPlinTotal?: number | null;
+  cumVolvoAvgGolByDept?: Record<string, number | null>;
 }
 
 export interface AnnualReportData {
@@ -140,6 +167,10 @@ export interface AnnualReportData {
   avgPlin: number | null;
   avgGol: number | null;
   avgNormat: number | null;
+  volvoTotalKm?: number;
+  volvoTotalLitri?: number;
+  volvoAvgPlin?: number | null;
+  volvoAvgGol?: number | null;
   truckCount: number;
   driverCount: number;
   departments: string[];

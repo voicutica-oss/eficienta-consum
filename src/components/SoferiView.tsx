@@ -71,11 +71,11 @@ const COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nume: 132,
-  dept: 118,
-  lichidat: 74,
-  exclus: 94,
-  act: 38,
+  nume: 174,
+  dept: 128,
+  lichidat: 88,
+  exclus: 144,
+  act: 40,
 };
 
 export const SoferiView: React.FC<SoferiViewProps> = ({
@@ -135,9 +135,9 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
   };
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_soferi_v2',
+    'cf_cols_soferi_v3',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
-    28
+    36
   );
   const rowNumW = getWidth('_rowNum', 36);
   const totalSoferiTableWidth =
@@ -199,7 +199,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     return map;
   }, [gits, volvo]);
 
-  const { activeDrivers, liquidatedList, excludedCount } = useMemo(() => {
+  const { activeDrivers, liquidatedList, excludedCount, operationalActiveCount } = useMemo(() => {
     const set = new Set<string>([
       ...Object.keys(dept),
       ...Object.keys(liquidatedDrivers),
@@ -211,16 +211,27 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     const active: string[] = [];
     const history: string[] = [];
     let excl = 0;
+    let opActive = 0;
     for (const k of all) {
-      if (excludedDrivers[k] || isAutoExclusionDept(dept[k])) excl++;
-      if (liquidatedDrivers[k]) history.push(k);
-      else active.push(k);
+      const isExcl = Boolean(excludedDrivers[k] || isAutoExclusionDept(dept[k]));
+      if (isExcl) excl++;
+      if (liquidatedDrivers[k]) {
+        history.push(k);
+      } else {
+        active.push(k);
+        if (!isExcl) opActive++;
+      }
     }
 
     active.sort((a, b) => Number(!dept[b]) - Number(!dept[a]) || a.localeCompare(b));
     history.sort((a, b) => a.localeCompare(b));
 
-    return { activeDrivers: active, liquidatedList: history, excludedCount: excl };
+    return {
+      activeDrivers: active,
+      liquidatedList: history,
+      excludedCount: excl,
+      operationalActiveCount: opActive,
+    };
   }, [dept, liquidatedDrivers, excludedDrivers, volvo]);
 
   const displayedDrivers = useMemo(() => {
@@ -453,7 +464,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              <span>Șoferi activi ({activeDrivers.length})</span>
+              <span>Șoferi activi ({operationalActiveCount}/{activeDrivers.length + liquidatedList.length})</span>
             </button>
 
             <button
@@ -471,7 +482,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
           </div>
 
           {excludedCount > 0 && (
-            <span className="font-mono-num text-xs font-semibold text-red-700">
+            <span className="font-mono-num text-xs font-semibold text-red-700 whitespace-nowrap">
               {excludedCount} excluși din calcul
             </span>
           )}
@@ -604,11 +615,13 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         maxWidth: `${w}px`,
                         ...(i === 0 ? { left: `${rowNumW}px` } : {}),
                       }}
-                      className={`relative border-r border-b border-slate-300 bg-slate-700 px-2 py-2 align-top text-left text-[11px] font-bold text-slate-100 whitespace-normal break-words leading-tight ${
+                      className={`relative border-r border-b border-slate-300 bg-slate-700 px-2 py-2 align-middle text-left text-[11px] font-bold text-slate-100 whitespace-nowrap ${
                         i === 0 ? 'sticky z-40' : ''
                       } ${c.key === 'lichidat' || c.key === 'exclus' ? 'text-center' : ''}`}
                     >
-                      <span className="block pr-2">{c.label}</span>
+                      <span className="block pr-2 truncate" title={c.label}>
+                        {c.label}
+                      </span>
                       <ColumnResizeHandle
                         tone="dark"
                         onStartResize={(x) => startResize(c.key, x)}

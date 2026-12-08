@@ -15,6 +15,7 @@ interface ColumnFilterHeaderProps {
   sortKey?: string;
   sortDir?: 'asc' | 'desc';
   onSort?: (colKey: string) => void;
+  singleLine?: boolean;
 }
 
 const EMPTY_VALUES: string[] = [];
@@ -38,6 +39,7 @@ export const ColumnFilterHeader: React.FC<ColumnFilterHeaderProps> = ({
   sortKey,
   sortDir,
   onSort,
+  singleLine = true,
 }) => {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({
@@ -372,7 +374,7 @@ export const ColumnFilterHeader: React.FC<ColumnFilterHeaderProps> = ({
 
   return (
     <div
-      className={`flex items-start gap-1 w-full min-w-0 ${
+      className={`flex items-center gap-1 w-full min-w-0 ${
         align === 'right' ? 'justify-end text-right' : 'justify-start text-left'
       }`}
     >
@@ -380,35 +382,45 @@ export const ColumnFilterHeader: React.FC<ColumnFilterHeaderProps> = ({
         <button
           type="button"
           onClick={() => onSort(colKey)}
-          className={`inline-flex items-start gap-1 min-w-0 whitespace-normal break-words leading-tight ${
-            align === 'right' ? 'justify-end text-right' : 'justify-start text-left'
-          } ${
+          title={label}
+          className={`inline-flex items-center gap-1 min-w-0 leading-tight ${
+            singleLine ? 'whitespace-nowrap' : 'whitespace-normal break-words'
+          } ${align === 'right' ? 'justify-end text-right' : 'justify-start text-left'} ${
             tone === 'dark' ? 'text-white hover:text-slate-200' : 'hover:text-slate-900'
           }`}
         >
-          <span className="min-w-0 whitespace-normal break-words">{label}</span>
+          <span className={`min-w-0 ${singleLine ? 'truncate whitespace-nowrap' : 'whitespace-normal break-words'}`}>
+            {label}
+          </span>
           {!isSorted ? (
             <ArrowUpDown
-              className={`mt-0.5 h-3 w-3 shrink-0 ${
+              className={`h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-slate-300' : 'text-slate-400'
               }`}
             />
           ) : sortDir === 'asc' ? (
             <ArrowUp
-              className={`mt-0.5 h-3 w-3 shrink-0 ${
+              className={`h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-white' : 'text-slate-900'
               }`}
             />
           ) : (
             <ArrowDown
-              className={`mt-0.5 h-3 w-3 shrink-0 ${
+              className={`h-3 w-3 shrink-0 ${
                 tone === 'dark' ? 'text-white' : 'text-slate-900'
               }`}
             />
           )}
         </button>
       ) : (
-        <span className="min-w-0 whitespace-normal break-words leading-tight">{label}</span>
+        <span
+          title={label}
+          className={`min-w-0 leading-tight ${
+            singleLine ? 'truncate whitespace-nowrap' : 'whitespace-normal break-words'
+          }`}
+        >
+          {label}
+        </span>
       )}
 
       <button

@@ -588,6 +588,11 @@ export default function App() {
     !selectedMonths.includes('ALL') &&
     selectedMonths.some((m) => m.startsWith('2025-'));
 
+  const monthFilteredState = useMemo(
+    () => filterStateByMonth(calcState, selectedMonths, include2025),
+    [calcState, selectedMonths, include2025]
+  );
+
   const monthlyTrend = useMemo(
     () =>
       computeMonthlyConsumptionTrend(
@@ -603,6 +608,7 @@ export default function App() {
           deptHistory: calcState.deptHistory,
           tonnageCoeff: settings.tonnageCoeff,
           normRules: calcState.normRules,
+          volvo: monthFilteredState.volvo,
         }
       ),
     [
@@ -615,11 +621,8 @@ export default function App() {
       calcState.deptHistory,
       settings.tonnageCoeff,
       calcState.normRules,
+      monthFilteredState.volvo,
     ]
-  );
-  const monthFilteredState = useMemo(
-    () => filterStateByMonth(calcState, selectedMonths, include2025),
-    [calcState, selectedMonths, include2025]
   );
   const driverEvolution = useMemo(
     () =>
@@ -860,10 +863,57 @@ export default function App() {
   ]);
   const issues = useMemo(() => computeValidationIssues(activeState), [activeState]);
 
-  const activeDriversCount = useMemo(() => {
+  const {
+    totalTrucksCount,
+    activeTrucksCount,
+    totalDriversCount,
+    activeDriversCount,
+  } = useMemo(() => {
+    const truckSet = new Set<string>(Object.keys(activeState.fleet));
+    for (const g of activeState.gits) {
+      const p = plate(g.a);
+      if (p) truckSet.add(p);
+    }
+    for (const r of activeState.volvo) {
+      const p = plate(r.c);
+      if (p) truckSet.add(p);
+    }
+    let activeTrucks = 0;
+    for (const p of truckSet) {
+      const meta = activeState.fleet[p];
+      if (!meta?.vanduta && !meta?.exclusDinCalcul && !isAutoExclusionDept(meta?.d)) {
+        activeTrucks++;
+      }
+    }
+
     const liq = activeState.liquidatedDrivers || {};
-    return Object.keys(activeState.dept).filter((k) => !liq[k]).length;
-  }, [activeState.dept, activeState.liquidatedDrivers]);
+    const excl = activeState.excludedDrivers || {};
+    const driverSet = new Set<string>([
+      ...Object.keys(activeState.dept),
+      ...Object.keys(liq),
+      ...Object.keys(excl),
+    ]);
+    let activeDrivers = 0;
+    for (const k of driverSet) {
+      if (!k) continue;
+      if (!liq[k] && !excl[k] && !isAutoExclusionDept(activeState.dept[k])) {
+        activeDrivers++;
+      }
+    }
+    return {
+      totalTrucksCount: truckSet.size,
+      activeTrucksCount: activeTrucks,
+      totalDriversCount: driverSet.size,
+      activeDriversCount: activeDrivers,
+    };
+  }, [
+    activeState.fleet,
+    activeState.gits,
+    activeState.volvo,
+    activeState.dept,
+    activeState.liquidatedDrivers,
+    activeState.excludedDrivers,
+  ]);
 
   const warningBanner = useMemo(() => {
     const parts: string[] = [];
@@ -2314,8 +2364,10 @@ export default function App() {
         onSelectTab={setActiveTab}
         gitsCount={activeState.gits.length}
         volvoCount={activeState.volvo.length}
-        trucksCount={Object.keys(activeState.fleet).length}
+        trucksCount={totalTrucksCount}
+        activeTrucksCount={activeTrucksCount}
         driversCount={activeDriversCount}
+        totalDriversCount={totalDriversCount}
         issues={issues}
         settings={settings}
         onUpdateSettings={handleUpdateSettings}

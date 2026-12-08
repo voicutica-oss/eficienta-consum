@@ -16,6 +16,7 @@ import {
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
   fmtRo,
+  isAutoExclusionDept,
   isDeptIncludedInCharts,
   isNonOperationalDept,
   norm,
@@ -83,19 +84,19 @@ const SUMMARY_COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  dept: 102,
-  trucks: 66,
-  drivers: 62,
-  kmGits: 84,
-  litriGits: 82,
-  plin: 70,
-  gol: 70,
-  km: 84,
-  litriVolvo: 82,
-  plinVolvo: 72,
-  golVolvo: 72,
-  tonaj: 62,
-  scor: 62,
+  dept: 132,
+  trucks: 88,
+  drivers: 74,
+  kmGits: 138,
+  litriGits: 126,
+  plin: 92,
+  gol: 92,
+  km: 138,
+  litriVolvo: 126,
+  plinVolvo: 96,
+  golVolvo: 96,
+  tonaj: 78,
+  scor: 76,
 };
 
 export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
@@ -135,9 +136,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   const chartDeptKmRef = useRef<HTMLElement>(null);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_analiza_summary_v3',
+    'cf_cols_analiza_summary_v4',
     DEFAULT_WIDTHS,
-    42
+    56
   );
   const totalSummaryTableWidth = SUMMARY_COLS.reduce((sum, c) => sum + getWidth(c.key), 0);
 
@@ -210,8 +211,11 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     );
     return computeMonthlyConsumptionTrend(deptGits, {
       fleet,
+      dept,
+      deptHistory: fullState?.deptHistory,
       tonnageCoeff,
       normRules: fullState?.normRules,
+      volvo: filteredVolvoRows.map((x) => x.r),
     });
   }, [
     deptFilter,
@@ -220,8 +224,11 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     monthlyTrend,
     comunitateMinDays,
     fleet,
+    dept,
+    fullState?.deptHistory,
     tonnageCoeff,
     fullState?.normRules,
+    filteredVolvoRows,
   ]);
 
   const hasAnyData = useMemo(
@@ -232,6 +239,59 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   const totals = useMemo(() => {
     const trucksTotal = filteredRows.reduce((s, r) => s + r.truckCount, 0);
     const driversTotal = filteredRows.reduce((s, r) => s + r.driverCount, 0);
+
+    const activeTruckSet = new Set<string>();
+    const totalTruckSet = new Set<string>();
+    const activeDriverSet = new Set<string>();
+    const totalDriverSet = new Set<string>();
+    const cleanFilterDept = deptFilter === 'ALL' ? '' : normalizeDeptName(deptFilter);
+
+    for (const g of activeGits) {
+      if (cleanFilterDept) {
+        const gDept = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+        if (gDept !== cleanFilterDept) continue;
+      }
+      const pl = g.a ? g.a.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+      if (pl) {
+        totalTruckSet.add(pl);
+        const fl = fleet[pl];
+        if (!fl?.vanduta && !fl?.exclusDinCalcul && !isAutoExclusionDept(fl?.d)) {
+          activeTruckSet.add(pl);
+        }
+      }
+      for (const rawD of [g.b, g.c]) {
+        const dk = norm(rawD);
+        if (!dk) continue;
+        totalDriverSet.add(dk);
+        if (!liquidatedDrivers[dk] && !excludedDrivers?.[dk] && !isAutoExclusionDept(dept?.[dk])) {
+          activeDriverSet.add(dk);
+        }
+      }
+    }
+
+    for (const row of filteredVolvoRows) {
+      const pl = row.c.pl;
+      if (pl) {
+        totalTruckSet.add(pl);
+        const fl = fleet[pl];
+        if (!fl?.vanduta && !fl?.exclusDinCalcul && !isAutoExclusionDept(fl?.d)) {
+          activeTruckSet.add(pl);
+        }
+      }
+      const dk = norm(row.c.name);
+      if (dk) {
+        totalDriverSet.add(dk);
+        if (!liquidatedDrivers[dk] && !excludedDrivers?.[dk] && !isAutoExclusionDept(dept?.[dk])) {
+          activeDriverSet.add(dk);
+        }
+      }
+    }
+
+    const effectiveTrucksTotal = totalTruckSet.size > 0 ? totalTruckSet.size : trucksTotal;
+    const activeTrucksTotal = totalTruckSet.size > 0 ? activeTruckSet.size : trucksTotal;
+    const effectiveDriversTotal = totalDriverSet.size > 0 ? totalDriverSet.size : driversTotal;
+    const activeDriversTotal = totalDriverSet.size > 0 ? activeDriverSet.size : driversTotal;
+
     const kmGitsTotal = filteredRows.reduce((s, r) => s + r.kmGits, 0);
     const litriGitsTotal = filteredRows.reduce((s, r) => s + r.litriGits, 0);
     const kmTotal = filteredRows.reduce((s, r) => s + r.condusVolvoKm, 0);
@@ -261,8 +321,10 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     const avgTon = wAvg((r) => r.tonajMediu, (r) => r.kmGits || r.condusVolvoKm);
 
     return {
-      trucksTotal,
-      driversTotal,
+      trucksTotal: effectiveTrucksTotal,
+      activeTrucksTotal,
+      driversTotal: effectiveDriversTotal,
+      activeDriversTotal,
       kmGitsTotal,
       litriGitsTotal,
       kmTotal,
@@ -273,7 +335,18 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
       avgGolVolvo,
       avgTon,
     };
-  }, [filteredRows]);
+  }, [
+    filteredRows,
+    activeGits,
+    filteredVolvoRows,
+    deptFilter,
+    stateForResolve,
+    comunitateMinDays,
+    fleet,
+    liquidatedDrivers,
+    excludedDrivers,
+    dept,
+  ]);
 
   const chartEligibleRows = useMemo(() => {
     if (deptFilter !== 'ALL') return filteredRows;
@@ -470,50 +543,50 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
         <>
           {/* Compact KPI Strip: GITS & Volvo Connect */}
           <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] lg:grid-cols-4">
-            <div className="p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500">KM &amp; Litri GITS</div>
-              <div className="mt-1 font-mono-num text-lg font-bold text-slate-900">
+            <div className="min-w-0 p-3.5 sm:p-4">
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri GITS</div>
+              <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {totals.kmGitsTotal.toLocaleString('ro-RO')} km
               </div>
-              <div className="text-xs font-mono-num text-slate-500">
-                {totals.litriGitsTotal.toLocaleString('ro-RO')} L · {totals.trucksTotal} cam ·{' '}
-                {totals.driversTotal} șof
+              <div className="text-xs font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
+                {totals.litriGitsTotal.toLocaleString('ro-RO')} L · {totals.trucksTotal}/{totals.activeTrucksTotal} cam ·{' '}
+                {totals.driversTotal}/{totals.activeDriversTotal} șof
               </div>
             </div>
-            <div className="p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500">KM &amp; Litri Volvo</div>
-              <div className="mt-1 font-mono-num text-lg font-bold text-slate-900">
+            <div className="min-w-0 p-3.5 sm:p-4">
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri Volvo</div>
+              <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {totals.kmTotal.toLocaleString('ro-RO')} km
               </div>
-              <div className="text-xs font-mono-num text-slate-500">
+              <div className="text-xs font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
                 {totals.litriVolvoTotal.toLocaleString('ro-RO')} L
               </div>
             </div>
-            <div className="p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500">Plin / Gol GITS</div>
-              <div className="mt-1 font-mono-num text-lg font-bold text-slate-900">
+            <div className="min-w-0 p-3.5 sm:p-4">
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol GITS</div>
+              <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {fmtRo(totals.avgPlinGits, 1)} / {fmtRo(totals.avgGolGits, 1)}{' '}
                 <span className="text-xs font-normal text-slate-500">L/100</span>
               </div>
-              <div className="text-xs font-mono-num text-slate-500">
+              <div className="text-xs font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
                 Tonaj mediu: {fmtRo(totals.avgTon, 1)} t
               </div>
             </div>
-            <div className="p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500">Plin / Gol Volvo</div>
-              <div className="mt-1 font-mono-num text-lg font-bold text-slate-900">
+            <div className="min-w-0 p-3.5 sm:p-4">
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol Volvo</div>
+              <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {fmtRo(totals.avgPlinVolvo, 1)} / {fmtRo(totals.avgGolVolvo, 1)}{' '}
                 <span className="text-xs font-normal text-slate-500">L/100</span>
               </div>
-              <div className="text-xs text-slate-500">Comunitate &gt; {comunitateMinDays} zile</div>
+              <div className="text-xs text-slate-500 whitespace-nowrap truncate">Comunitate &gt; {comunitateMinDays} zile</div>
             </div>
           </div>
 
           {/* Exact ANALIZA Table with EXTERN, INTERN, COMUNITATE */}
           <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
-            <div className="bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-bold text-white tracking-wide flex items-center justify-between">
-              <span>ANALIZĂ DEPARTAMENTE</span>
-              <span className="text-[11px] font-normal text-slate-300">
+            <div className="bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-bold text-white tracking-wide flex items-center justify-between gap-3">
+              <span className="whitespace-nowrap">ANALIZĂ DEPARTAMENTE</span>
+              <span className="text-[11px] font-normal text-slate-300 truncate">
                 COMUNITATE (&gt; {comunitateMinDays} zile) scăzut din EXTERN
               </span>
             </div>
@@ -547,11 +620,13 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                         <th
                           key={c.key}
                           style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
-                          className={`relative border-b border-slate-300 bg-slate-200 px-2 py-2 align-top text-[11px] whitespace-normal break-words leading-tight ${
+                          className={`relative border-b border-slate-300 bg-slate-200 px-2.5 py-2 align-middle text-[11px] whitespace-nowrap ${
                             isFirst ? 'sticky left-0 z-30 border-r border-slate-300' : ''
                           } ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                         >
-                          <span className="block pr-2">{c.label}</span>
+                          <span className="block pr-2 truncate" title={c.label}>
+                            {c.label}
+                          </span>
                           <ColumnResizeHandle
                             onStartResize={(x) => startResize(c.key, x)}
                             onReset={() => resetWidth(c.key)}
@@ -580,79 +655,79 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                     <tr key={r.departament} className="group hover:bg-slate-50">
                       <td
                         style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
-                        className="sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-100 group-hover:bg-slate-200/70 px-2 py-2 font-bold text-slate-900 whitespace-normal break-words leading-tight align-top"
+                        className="sticky left-0 z-10 border-b border-r border-slate-200 bg-slate-100 group-hover:bg-slate-200/70 px-2.5 py-2 font-bold text-slate-900 whitespace-nowrap truncate align-top"
                       >
                         {r.departament}
                       </td>
                       <td
                         style={{ width: `${trucksW}px`, minWidth: `${trucksW}px`, maxWidth: `${trucksW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-800 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-800 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.truckCount}
                       </td>
                       <td
                         style={{ width: `${driversW}px`, minWidth: `${driversW}px`, maxWidth: `${driversW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-800 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-800 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.driverCount}
                       </td>
                       <td
                         style={{ width: `${kmGitsW}px`, minWidth: `${kmGitsW}px`, maxWidth: `${kmGitsW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.kmGits.toLocaleString('ro-RO')} km
                       </td>
                       <td
                         style={{ width: `${litriGitsW}px`, minWidth: `${litriGitsW}px`, maxWidth: `${litriGitsW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums text-slate-700 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.litriGits.toLocaleString('ro-RO')} L
                       </td>
                       <td
                         style={{ width: `${plinW}px`, minWidth: `${plinW}px`, maxWidth: `${plinW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap overflow-hidden align-top"
                       >
                         {fmtRo(r.condusPlinGits, 1)}
                       </td>
                       <td
                         style={{ width: `${golW}px`, minWidth: `${golW}px`, maxWidth: `${golW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap overflow-hidden align-top"
                       >
                         {fmtRo(r.condusGolGits, 1)}
                       </td>
                       <td
                         style={{ width: `${kmW}px`, minWidth: `${kmW}px`, maxWidth: `${kmW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold text-slate-900 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.condusVolvoKm.toLocaleString('ro-RO')} km
                       </td>
                       <td
                         style={{ width: `${litriVolvoW}px`, minWidth: `${litriVolvoW}px`, maxWidth: `${litriVolvoW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-700 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums text-slate-700 whitespace-nowrap overflow-hidden align-top"
                       >
                         {r.litriVolvo.toLocaleString('ro-RO')} L
                       </td>
                       <td
                         style={{ width: `${plinVolvoW}px`, minWidth: `${plinVolvoW}px`, maxWidth: `${plinVolvoW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums text-slate-800 whitespace-nowrap overflow-hidden align-top"
                       >
                         {fmtRo(r.consumPlinVolvo, 1)}
                       </td>
                       <td
                         style={{ width: `${golVolvoW}px`, minWidth: `${golVolvoW}px`, maxWidth: `${golVolvoW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums text-slate-800 whitespace-nowrap overflow-hidden align-top"
                       >
                         {fmtRo(r.consumGolVolvo, 1)}
                       </td>
                       <td
                         style={{ width: `${tonajW}px`, minWidth: `${tonajW}px`, maxWidth: `${tonajW}px` }}
-                        className="border-b border-slate-200 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
+                        className="border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums text-slate-800 whitespace-nowrap overflow-hidden align-top"
                       >
                         {fmtRo(r.tonajMediu, 1)}
                       </td>
                       <td
                         style={{ width: `${scorW}px`, minWidth: `${scorW}px`, maxWidth: `${scorW}px` }}
-                        className={`border-b border-slate-200 px-2 py-2 text-right font-mono-num font-semibold whitespace-nowrap align-top ${
+                        className={`border-b border-slate-200 px-2.5 py-2 text-right font-mono-num tabular-nums font-semibold whitespace-nowrap overflow-hidden align-top ${
                           r.medieScor == null
                             ? 'text-slate-400'
                             : r.medieScor >= 100
@@ -747,12 +822,14 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden"
                 >
                   <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
                         Consum Departamente (Plin / Gol)
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        Închis = Plin GITS · Albastru = Gol GITS (L/100 km)
+                        {chartConsRows.some((r) => r.consumPlinVolvo > 0 || r.consumGolVolvo > 0)
+                          ? 'GITS: Plin (închis) / Gol (albastru) · Volvo: Plin (maro) / Gol (portocaliu) · L/100 km'
+                          : 'Închis = Plin GITS · Albastru = Gol GITS (L/100 km)'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -797,42 +874,79 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                         Niciun departament cu &ge; {chartConsMinKm.value.toLocaleString('ro-RO')} km în perioada selectată.
                       </div>
                     ) : (
-                      chartConsRows.map((r) => (
-                        <div key={r.departament} className="space-y-1 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-slate-900">
-                              {r.departament}{' '}
-                              <span className="font-mono-num text-[11px] font-normal text-slate-500">
-                                ({r.truckCount} cam · {r.driverCount} șof)
+                      (() => {
+                        const hasVolvoCons = chartConsRows.some(
+                          (r) => r.consumPlinVolvo > 0 || r.consumGolVolvo > 0
+                        );
+                        return chartConsRows.map((r) => (
+                          <div key={r.departament} className="space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                              <span className="font-semibold text-slate-900 min-w-0 truncate">
+                                {r.departament}{' '}
+                                <span className="font-mono-num text-[11px] font-normal text-slate-500">
+                                  ({r.truckCount} cam · {r.driverCount} șof)
+                                </span>
                               </span>
-                            </span>
-                            <span className="font-mono-num text-[11px] text-slate-700">
-                              <span className="font-semibold text-slate-900">
-                                {fmtRo(r.condusPlinGits, 1)}
-                              </span>{' '}
-                              / {fmtRo(r.condusGolGits, 1)} · {fmtRo(r.tonajMediu, 1)} t
-                            </span>
-                          </div>
-                          <div className="space-y-1">
-                            <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full bg-slate-800"
-                                style={{
-                                  width: `${Math.min(100, (r.condusPlinGits / maxCons) * 100)}%`,
-                                }}
-                              />
+                              <span className="font-mono-num tabular-nums text-[11px] text-slate-700 shrink-0 whitespace-nowrap">
+                                <span className="text-slate-400">G: </span>
+                                <span className="font-semibold text-slate-900">
+                                  {fmtRo(r.condusPlinGits, 1)}
+                                </span>
+                                /{fmtRo(r.condusGolGits, 1)}
+                                {hasVolvoCons && (
+                                  <>
+                                    <span className="text-slate-300"> · </span>
+                                    <span className="text-orange-600">V: </span>
+                                    <span className="font-semibold text-orange-700">
+                                      {fmtRo(r.consumPlinVolvo, 1)}
+                                    </span>
+                                    /{fmtRo(r.consumGolVolvo, 1)}
+                                  </>
+                                )}
+                                <span className="text-slate-400"> · {fmtRo(r.tonajMediu, 1)} t</span>
+                              </span>
                             </div>
-                            <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full bg-sky-500"
-                                style={{
-                                  width: `${Math.min(100, (r.condusGolGits / maxCons) * 100)}%`,
-                                }}
-                              />
+                            <div className="space-y-1">
+                              <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                <div
+                                  className="h-full bg-slate-800"
+                                  style={{
+                                    width: `${Math.min(100, (r.condusPlinGits / maxCons) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                              <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                <div
+                                  className="h-full bg-sky-500"
+                                  style={{
+                                    width: `${Math.min(100, (r.condusGolGits / maxCons) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                              {hasVolvoCons && (
+                                <>
+                                  <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full bg-amber-800"
+                                      style={{
+                                        width: `${Math.min(100, (r.consumPlinVolvo / maxCons) * 100)}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full bg-orange-500"
+                                      style={{
+                                        width: `${Math.min(100, (r.consumGolVolvo / maxCons) * 100)}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
-                        </div>
-                      ))
+                        ));
+                      })()
                     )}
                   </div>
                 </section>
@@ -844,12 +958,14 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                   className="rounded-xl border border-slate-200 bg-white overflow-hidden"
                 >
                   <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
                         KM Departamente &amp; Top Scor
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        KM pe departamente și top șoferi activi
+                        {chartKmRows.some((r) => r.condusVolvoKm > 0)
+                          ? 'KM GITS (gri) vs. Volvo (portocaliu) pe departamente și top șoferi'
+                          : 'KM pe departamente și top șoferi activi'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -889,53 +1005,83 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                     </div>
                   </div>
                   <div className="p-3.5 space-y-3">
-                    <div className="space-y-2 pb-2.5 border-b border-slate-100">
+                    <div className="space-y-2.5 pb-2.5 border-b border-slate-100">
                       {chartKmRows.length === 0 ? (
                         <div className="py-3 text-center text-xs text-slate-400">
                           Niciun departament cu &ge; {chartKmMinKm.value.toLocaleString('ro-RO')} km în perioada selectată.
                         </div>
                       ) : (
-                        chartKmRows.map((r) => {
-                          const kmVal = r.condusVolvoKm > 0 ? r.condusVolvoKm : r.kmGits;
-                          return (
-                            <div key={r.departament} className="grid grid-cols-12 items-center gap-2 text-xs">
-                              <div className="col-span-3 font-semibold text-slate-800 truncate">
+                        (() => {
+                          const hasVolvoKm = chartKmRows.some((r) => r.condusVolvoKm > 0);
+                          return chartKmRows.map((r) => (
+                            <div
+                              key={r.departament}
+                              className="grid grid-cols-[minmax(82px,108px)_minmax(0,1fr)_auto] items-center gap-3 text-xs"
+                            >
+                              <div className="font-semibold text-slate-800 truncate">
                                 {r.departament}
                               </div>
-                              <div className="col-span-6">
-                                <div className="h-2.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                              <div className="min-w-0 space-y-1">
+                                <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
                                   <div
-                                    className="h-full bg-slate-600"
+                                    className="h-full bg-slate-700"
                                     style={{
-                                      width: `${Math.max(4, (kmVal / maxKm) * 100)}%`,
+                                      width: `${
+                                        r.kmGits > 0
+                                          ? Math.min(100, Math.max(3, (r.kmGits / maxKm) * 100))
+                                          : 0
+                                      }%`,
                                     }}
                                   />
                                 </div>
+                                {hasVolvoKm && (
+                                  <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full bg-orange-500"
+                                      style={{
+                                        width: `${
+                                          r.condusVolvoKm > 0
+                                            ? Math.min(100, Math.max(3, (r.condusVolvoKm / maxKm) * 100))
+                                            : 0
+                                        }%`,
+                                      }}
+                                    />
+                                  </div>
+                                )}
                               </div>
-                              <div className="col-span-3 text-right font-mono-num text-[11px] text-slate-700 whitespace-nowrap">
-                                {kmVal.toLocaleString('ro-RO')} km
+                              <div className="text-right font-mono-num tabular-nums text-[11px] leading-tight whitespace-nowrap shrink-0">
+                                <div className="font-medium text-slate-800">
+                                  <span className="text-[10px] text-slate-400 mr-1">G</span>
+                                  {Math.round(r.kmGits).toLocaleString('ro-RO')} km
+                                </div>
+                                {hasVolvoKm && (
+                                  <div className="font-medium text-orange-700">
+                                    <span className="text-[10px] text-orange-400 mr-1">V</span>
+                                    {Math.round(r.condusVolvoKm).toLocaleString('ro-RO')} km
+                                  </div>
+                                )}
                               </div>
                             </div>
-                          );
-                        })
+                          ));
+                        })()
                       )}
                     </div>
 
                     {topScoredDrivers.length > 0 && (
                       <div className="space-y-1.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap truncate">
                           Top Scor General (&ge; {chartKmMinKm.value.toLocaleString('ro-RO')} km)
                         </div>
                         {topScoredDrivers.map((d) => (
                           <div
                             key={`${d.idx}-${d.c.pl}`}
-                            className="grid grid-cols-12 items-center gap-2 text-xs"
+                            className="grid grid-cols-[minmax(120px,1.2fr)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs"
                           >
-                            <div className="col-span-5 truncate font-medium text-slate-800">
+                            <div className="truncate font-medium text-slate-800">
                               {d.c.name}{' '}
                               <span className="text-slate-400 font-mono-num">({d.c.pl})</span>
                             </div>
-                            <div className="col-span-5">
+                            <div className="min-w-0">
                               <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
                                 <div
                                   className="h-full bg-slate-700"
@@ -948,7 +1094,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                                 />
                               </div>
                             </div>
-                            <div className="col-span-2 text-right font-mono-num font-semibold text-slate-800">
+                            <div className="text-right font-mono-num tabular-nums font-semibold text-slate-800 whitespace-nowrap shrink-0">
                               {fmtRo(d.c.sc, 1)}
                             </div>
                           </div>

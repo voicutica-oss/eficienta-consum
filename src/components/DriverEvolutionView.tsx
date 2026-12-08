@@ -56,7 +56,14 @@ interface DriverEvolutionViewProps {
 }
 
 type DeptFilter = string;
-type CompareMetric = 'avgGol' | 'avgPlin' | 'diffFromNorm' | 'totalKm';
+type CompareMetric =
+  | 'avgGol'
+  | 'volvoAvgGol'
+  | 'avgPlin'
+  | 'volvoAvgPlin'
+  | 'diffFromNorm'
+  | 'totalKm'
+  | 'volvoKm';
 
 const SERIES_COLORS = [
   '#0284c7', // sky-600
@@ -68,10 +75,13 @@ const SERIES_COLORS = [
 ];
 
 const METRIC_LABELS: Record<CompareMetric, string> = {
-  avgGol: 'Consum Gol (L/100)',
-  avgPlin: 'Consum Plin (L/100)',
+  avgGol: 'Consum Gol GITS (L/100)',
+  volvoAvgGol: 'Consum Gol Volvo (L/100)',
+  avgPlin: 'Consum Plin GITS (L/100)',
+  volvoAvgPlin: 'Consum Plin Volvo (L/100)',
   diffFromNorm: 'Abatere vs. Normat (L/100)',
-  totalKm: 'Kilometri parcurși (km)',
+  totalKm: 'Kilometri GITS (km)',
+  volvoKm: 'Kilometri Volvo (km)',
 };
 
 interface SelectedChartPoint {
@@ -80,10 +90,13 @@ interface SelectedChartPoint {
   label: string;
   avgGol: number | null;
   avgPlin: number | null;
+  volvoAvgGol: number | null;
+  volvoAvgPlin: number | null;
   avgNormat: number | null;
   diffFromNorm: number | null;
   deltaGolPrev: number | null;
   totalKm: number;
+  volvoKm: number;
   tripsCount: number;
   avgTon: number | null;
 }
@@ -96,24 +109,42 @@ const SelectedDriverTooltip: React.FC<{
   const pt = payload[0]?.payload;
   if (!pt) return null;
 
+  const hasVolvo = pt.volvoAvgGol != null || pt.volvoAvgPlin != null || pt.volvoKm > 0;
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs space-y-1.5 min-w-[215px]">
+    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs space-y-1.5 min-w-[235px]">
       <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
         {pt.label}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Gol:</span>
+        <span className="text-slate-600">Consum Gol GITS:</span>
         <span className="font-mono-num font-bold text-sky-700">
           {pt.avgGol != null ? `${fmtRo(pt.avgGol, 2)} L/100` : '—'}
         </span>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Plin:</span>
+        <span className="text-slate-600">Consum Plin GITS:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.avgPlin != null ? `${fmtRo(pt.avgPlin, 2)} L/100` : '—'}
         </span>
       </div>
-      <div className="flex items-center justify-between gap-3">
+      {hasVolvo && (
+        <>
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
+            <span className="text-orange-700">Consum Gol Volvo:</span>
+            <span className="font-mono-num font-bold text-orange-600">
+              {pt.volvoAvgGol != null ? `${fmtRo(pt.volvoAvgGol, 2)} L/100` : '—'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-amber-900">Consum Plin Volvo:</span>
+            <span className="font-mono-num font-semibold text-amber-800">
+              {pt.volvoAvgPlin != null ? `${fmtRo(pt.volvoAvgPlin, 2)} L/100` : '—'}
+            </span>
+          </div>
+        </>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
         <span className="text-slate-600">Consum Normat:</span>
         <span className="font-mono-num font-semibold text-emerald-700">
           {pt.avgNormat != null ? `${fmtRo(pt.avgNormat, 2)} L/100` : '—'}
@@ -148,7 +179,8 @@ const SelectedDriverTooltip: React.FC<{
         </div>
       )}
       <div className="text-[10px] text-slate-400 font-mono-num pt-0.5">
-        {pt.tripsCount} curse · {pt.totalKm.toLocaleString('ro-RO')} km
+        {pt.tripsCount} curse · G: {pt.totalKm.toLocaleString('ro-RO')} km
+        {pt.volvoKm > 0 ? ` · V: ${Math.round(pt.volvoKm).toLocaleString('ro-RO')} km` : ''}
         {pt.avgTon != null ? ` · ${fmtRo(pt.avgTon, 1)} t` : ''}
       </div>
     </div>
@@ -184,29 +216,29 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
   const minKmCtrl = useChartMinKm(effectiveMonthsCount, isInternDept ? 500 : 10000);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_driver_evo_v2',
+    'cf_cols_driver_evo_v3',
     {
-      cmp: 36,
-      sofer: 120,
-      dept: 76,
-      totalKm: 76,
-      avgGol: 70,
-      normat: 68,
-      evol: 68,
+      cmp: 48,
+      sofer: 152,
+      dept: 88,
+      totalKm: 106,
+      avgGol: 94,
+      normat: 88,
+      evol: 92,
     },
-    30
+    36
   );
-  const cmpW = getWidth('cmp', 36);
-  const soferW = getWidth('sofer', 120);
+  const cmpW = getWidth('cmp', 48);
+  const soferW = getWidth('sofer', 152);
   const totalEvoTableWidth =
     cmpW +
     soferW +
-    getWidth('dept', 76) +
-    getWidth('totalKm', 76) +
-    getWidth('avgGol', 70) +
-    getWidth('normat', 68) +
-    getWidth('evol', 68) +
-    months.reduce((sum, m) => sum + getWidth(`m_${m.monthKey}`, 74), 0);
+    getWidth('dept', 88) +
+    getWidth('totalKm', 106) +
+    getWidth('avgGol', 94) +
+    getWidth('normat', 88) +
+    getWidth('evol', 92) +
+    months.reduce((sum, m) => sum + getWidth(`m_${m.monthKey}`, 88), 0);
 
   const allDriverNames = useMemo(() => {
     const set = new Set<string>();
@@ -220,7 +252,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
     const q = search.trim().toLowerCase();
     return drivers.filter((d) => {
       if (!includeLiquidated && d.isLiquidated) return false;
-      if (d.totalKm < minKmCtrl.value) return false;
+      if (Math.max(d.totalKm, d.overallVolvoKm ?? 0) < minKmCtrl.value) return false;
       if (
         deptFilter !== 'ALL' &&
         normalizeDeptName(d.dept) !== normalizeDeptName(deptFilter)
@@ -277,15 +309,23 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
         label: m.label,
         avgGol: pt?.avgGol != null ? Math.round(pt.avgGol * 100) / 100 : null,
         avgPlin: pt?.avgPlin != null ? Math.round(pt.avgPlin * 100) / 100 : null,
+        volvoAvgGol: pt?.volvoAvgGol != null ? Math.round(pt.volvoAvgGol * 100) / 100 : null,
+        volvoAvgPlin: pt?.volvoAvgPlin != null ? Math.round(pt.volvoAvgPlin * 100) / 100 : null,
         avgNormat: pt?.avgNormat != null ? Math.round(pt.avgNormat * 100) / 100 : null,
         diffFromNorm: pt?.diffFromNorm != null ? Math.round(pt.diffFromNorm * 100) / 100 : null,
         deltaGolPrev: pt?.deltaGolPrev != null ? Math.round(pt.deltaGolPrev * 100) / 100 : null,
         totalKm: pt?.totalKm ?? 0,
+        volvoKm: pt?.volvoKm ?? 0,
         tripsCount: pt?.tripsCount ?? 0,
         avgTon: pt?.avgTon ?? null,
       };
     });
   }, [selectedDriver, months]);
+
+  const hasSelectedVolvo = useMemo(
+    () => selectedChartData.some((p) => p.volvoAvgGol != null || p.volvoAvgPlin != null),
+    [selectedChartData]
+  );
 
   const comparedDrivers = useMemo(
     () =>
@@ -304,10 +344,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       };
       for (const drv of comparedDrivers) {
         const pt = drv.monthsMap[m.monthKey];
-        const raw = pt ? pt[metric] : null;
+        const raw = pt ? (pt[metric] ?? null) : null;
+        const isKmMetric = metric === 'totalKm' || metric === 'volvoKm';
         row[drv.driverKey] =
           raw != null && Number.isFinite(raw)
-            ? metric === 'totalKm'
+            ? isKmMetric
               ? Math.round(raw)
               : Math.round(raw * 100) / 100
             : null;
@@ -612,17 +653,24 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
           <>
             {/* Selected Driver KPI Strip */}
             <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40 lg:grid-cols-4">
-              <div className="px-4 py-3">
-                <div className="text-[11px] font-medium text-slate-500">Consum Gol Mediu</div>
-                <div className="mt-0.5 font-mono-num text-lg font-bold text-sky-700">
+              <div className="px-4 py-3 min-w-0">
+                <div className="text-[11px] font-medium text-slate-500">Consum Gol Mediu (GITS)</div>
+                <div className="mt-0.5 font-mono-num text-lg font-bold text-sky-700 whitespace-nowrap">
                   {selectedDriver.overallAvgGol != null
                     ? `${fmtRo(selectedDriver.overallAvgGol, 2)}`
                     : '—'}{' '}
                   <span className="text-xs font-normal text-slate-500">L/100</span>
                 </div>
-                <div className="text-[11px] font-mono-num text-slate-500">
-                  Plin: {fmtRo(selectedDriver.overallAvgPlin, 2)} L/100
+                <div className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate">
+                  Plin GITS: {fmtRo(selectedDriver.overallAvgPlin, 2)} L/100
                 </div>
+                {(selectedDriver.overallVolvoAvgGol != null ||
+                  selectedDriver.overallVolvoAvgPlin != null) && (
+                  <div className="text-[11px] font-mono-num font-semibold text-orange-700 whitespace-nowrap truncate">
+                    Volvo Gol: {fmtRo(selectedDriver.overallVolvoAvgGol, 2)} · Plin:{' '}
+                    {fmtRo(selectedDriver.overallVolvoAvgPlin, 2)}
+                  </div>
+                )}
               </div>
 
               <div className="px-4 py-3">
@@ -686,14 +734,17 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                 </div>
               </div>
 
-              <div className="px-4 py-3">
-                <div className="text-[11px] font-medium text-slate-500">Activitate Totală GITS</div>
-                <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900">
+              <div className="px-4 py-3 min-w-0">
+                <div className="text-[11px] font-medium text-slate-500">Activitate Totală (GITS / Volvo)</div>
+                <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900 whitespace-nowrap">
                   {selectedDriver.totalKm.toLocaleString('ro-RO')}{' '}
-                  <span className="text-xs font-normal text-slate-500">km</span>
+                  <span className="text-xs font-normal text-slate-500">km GITS</span>
                 </div>
-                <div className="text-[11px] font-mono-num text-slate-500">
+                <div className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate">
                   {selectedDriver.totalTrips} curse · {selectedDriver.dept}
+                  {(selectedDriver.overallVolvoKm ?? 0) > 0
+                    ? ` · Volvo: ${Math.round(selectedDriver.overallVolvoKm!).toLocaleString('ro-RO')} km`
+                    : ''}
                 </div>
               </div>
             </div>
@@ -733,7 +784,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     <Area
                       type="monotone"
                       dataKey="avgGol"
-                      name="Consum Gol (L/100)"
+                      name="Consum Gol GITS (L/100)"
                       stroke="#0284c7"
                       strokeWidth={2.5}
                       fill="url(#driverGolGrad)"
@@ -744,12 +795,36 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     <Line
                       type="monotone"
                       dataKey="avgPlin"
-                      name="Consum Plin (L/100)"
+                      name="Consum Plin GITS (L/100)"
                       stroke="#334155"
                       strokeWidth={2}
                       dot={{ r: months.length === 1 ? 5 : 3, fill: '#334155' }}
                       connectNulls
                     />
+                    {hasSelectedVolvo && (
+                      <>
+                        <Line
+                          type="monotone"
+                          dataKey="volvoAvgGol"
+                          name="Consum Gol Volvo (L/100)"
+                          stroke="#ea580c"
+                          strokeWidth={2.5}
+                          dot={{ r: months.length === 1 ? 5 : 3.5, fill: '#ea580c' }}
+                          activeDot={{ r: 6, fill: '#ea580c' }}
+                          connectNulls
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="volvoAvgPlin"
+                          name="Consum Plin Volvo (L/100)"
+                          stroke="#9a3412"
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                          dot={{ r: months.length === 1 ? 4 : 2.5, fill: '#9a3412' }}
+                          connectNulls
+                        />
+                      </>
+                    )}
                     <Line
                       type="monotone"
                       dataKey="avgNormat"
@@ -920,7 +995,9 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(v: number) =>
-                      metric === 'totalKm' ? `${v.toLocaleString('ro-RO')}` : `${v} L`
+                      metric === 'totalKm' || metric === 'volvoKm'
+                        ? `${v.toLocaleString('ro-RO')}`
+                        : `${v} L`
                     }
                   />
                   <Tooltip
@@ -928,7 +1005,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       const num = typeof value === 'number' ? value : Number(value);
                       if (!Number.isFinite(num)) return ['—', String(name)];
                       const formatted =
-                        metric === 'totalKm'
+                        metric === 'totalKm' || metric === 'volvoKm'
                           ? `${Math.round(num).toLocaleString('ro-RO')} km`
                           : `${num > 0 && metric === 'diffFromNorm' ? '+' : ''}${fmtRo(num, 2)} L/100`;
                       return [formatted, String(name)];
@@ -1027,41 +1104,43 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
               <tr>
                 <th
                   style={{ width: `${cmpW}px`, minWidth: `${cmpW}px`, maxWidth: `${cmpW}px`, left: '0px' }}
-                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-1 py-2 text-center text-[11px] font-semibold align-top relative"
+                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-1 py-2 text-center text-[11px] font-semibold align-middle whitespace-nowrap relative"
                 >
-                  <span className="block pr-1">Cmp</span>
+                  <span className="block pr-1 truncate">Cmp</span>
                   <ColumnResizeHandle
-                    onStartResize={(x) => startResize('cmp', x, 36)}
+                    onStartResize={(x) => startResize('cmp', x, 48)}
                     onReset={() => resetWidth('cmp')}
                   />
                 </th>
                 <th
                   style={{ width: `${soferW}px`, minWidth: `${soferW}px`, maxWidth: `${soferW}px`, left: `${cmpW}px` }}
-                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-top whitespace-normal break-words leading-tight relative"
+                  className="sticky z-40 border-b border-r border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-middle whitespace-nowrap relative"
                 >
-                  <span className="block pr-2">Șofer</span>
+                  <span className="block pr-2 truncate">Șofer</span>
                   <ColumnResizeHandle
-                    onStartResize={(x) => startResize('sofer', x, 120)}
+                    onStartResize={(x) => startResize('sofer', x, 152)}
                     onReset={() => resetWidth('sofer')}
                   />
                 </th>
                 {[
-                  { key: 'dept', label: 'Dept.', align: 'left' as const, fallback: 76 },
-                  { key: 'totalKm', label: 'KM Total', align: 'right' as const, fallback: 76 },
-                  { key: 'avgGol', label: 'Medie Gol', align: 'right' as const, fallback: 70 },
-                  { key: 'normat', label: 'Normat', align: 'right' as const, fallback: 68 },
-                  { key: 'evol', label: 'Evoluție', align: 'right' as const, fallback: 68, rightBorder: true },
+                  { key: 'dept', label: 'Dept.', align: 'left' as const, fallback: 88 },
+                  { key: 'totalKm', label: 'KM Total', align: 'right' as const, fallback: 106 },
+                  { key: 'avgGol', label: 'Medie Gol', align: 'right' as const, fallback: 94 },
+                  { key: 'normat', label: 'Normat', align: 'right' as const, fallback: 88 },
+                  { key: 'evol', label: 'Evoluție', align: 'right' as const, fallback: 92, rightBorder: true },
                 ].map((col) => {
                   const w = getWidth(col.key, col.fallback);
                   return (
                     <th
                       key={col.key}
                       style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
-                      className={`relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-top whitespace-normal break-words leading-tight ${
+                      className={`relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-[11px] font-semibold align-middle whitespace-nowrap ${
                         col.align === 'right' ? 'text-right' : 'text-left'
                       } ${col.rightBorder ? 'border-r' : ''}`}
                     >
-                      <span className="block pr-2">{col.label}</span>
+                      <span className="block pr-2 truncate" title={col.label}>
+                        {col.label}
+                      </span>
                       <ColumnResizeHandle
                         onStartResize={(x) => startResize(col.key, x, col.fallback)}
                         onReset={() => resetWidth(col.key)}
@@ -1071,16 +1150,18 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                 })}
                 {months.map((m) => {
                   const mKey = `m_${m.monthKey}`;
-                  const w = getWidth(mKey, 74);
+                  const w = getWidth(mKey, 88);
                   return (
                     <th
                       key={m.monthKey}
                       style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
-                      className="relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-right text-[11px] font-semibold align-top whitespace-normal break-words leading-tight"
+                      className="relative border-b border-slate-200 bg-slate-100 px-2 py-2 text-right text-[11px] font-semibold align-middle whitespace-nowrap"
                     >
-                      <span className="block pr-2">{m.shortLabel}</span>
+                      <span className="block pr-2 truncate" title={m.shortLabel}>
+                        {m.shortLabel}
+                      </span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startResize(mKey, x, 74)}
+                        onStartResize={(x) => startResize(mKey, x, 88)}
                         onReset={() => resetWidth(mKey)}
                       />
                     </th>

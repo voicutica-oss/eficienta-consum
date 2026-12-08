@@ -27,7 +27,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
   const perMonthMinKm = Math.round(minKmCtrl.value / Math.max(1, minKmCtrl.monthCount));
 
   const visibleData = useMemo(
-    () => data.filter((m) => m.totalKm >= perMonthMinKm),
+    () => data.filter((m) => Math.max(m.totalKm, m.volvoKm ?? 0) >= perMonthMinKm),
     [data, perMonthMinKm]
   );
 
@@ -35,8 +35,22 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
     return null;
   }
 
+  const hasVolvoData = visibleData.some(
+    (d) =>
+      (d.volvoAvgPlin ?? 0) > 0 ||
+      (d.volvoAvgGol ?? 0) > 0 ||
+      (d.volvoKm ?? 0) > 0
+  );
+
   const maxVal = Math.max(
-    ...visibleData.map((d) => Math.max(d.avgPlin ?? 0, d.avgGol ?? 0)),
+    ...visibleData.map((d) =>
+      Math.max(
+        d.avgPlin ?? 0,
+        d.avgGol ?? 0,
+        d.volvoAvgPlin ?? 0,
+        d.volvoAvgGol ?? 0
+      )
+    ),
     1
   );
 
@@ -50,9 +64,9 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
     try {
       await exportSingleElementToPdf({
         element: sectionRef.current,
-        title: 'Consum Lunar (GITS)',
+        title: hasVolvoData ? 'Consum Lunar — GITS vs. Volvo' : 'Consum Lunar (GITS)',
         subtitle: `${visibleData.length} luni afișate · Min ${minKmCtrl.value.toLocaleString('ro-RO')} km (${minKmCtrl.monthCount} luni) · Plin vs. Gol (L/100 km)`,
-        filename: `Consum_Lunar_GITS_${new Date().toISOString().slice(0, 10)}.pdf`,
+        filename: `Consum_Lunar_GITS_Volvo_${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } finally {
       setExportingPdf(false);
@@ -66,12 +80,14 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
       className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
     >
       <div className="border-b border-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2.5">
-          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-            Consum Lunar (GITS)
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
+            {hasVolvoData ? 'Consum Lunar — GITS vs. Volvo' : 'Consum Lunar (GITS)'}
           </h3>
-          <span className="hidden sm:inline text-[11px] text-slate-500">
-            Plin (închis) vs. Gol (albastru) · L/100 km
+          <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
+            {hasVolvoData
+              ? 'GITS: Plin (închis) / Gol (albastru) · Volvo: Plin (maro) / Gol (portocaliu)'
+              : 'Plin (închis) vs. Gol (albastru) · L/100 km'}
           </span>
         </div>
 
@@ -136,11 +152,15 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7">
             {visibleData.map((m) => {
               const isSelected = !isAll && selectedMonths.includes(m.monthKey);
               const plinH = Math.max(8, ((m.avgPlin ?? 0) / maxVal) * 100);
               const golH = Math.max(8, ((m.avgGol ?? 0) / maxVal) * 100);
+              const vPlinH = Math.max(8, ((m.volvoAvgPlin ?? 0) / maxVal) * 100);
+              const vGolH = Math.max(8, ((m.volvoAvgGol ?? 0) / maxVal) * 100);
+              const hasMonthVolvo =
+                m.volvoAvgPlin != null || m.volvoAvgGol != null || (m.volvoKm ?? 0) > 0;
               const deltaPct = m.deltaGolPct;
               const deltaL = m.deltaGolL100;
 
@@ -181,38 +201,68 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                     )}
                   </div>
 
-                  {/* Compact Mini Bar Pair */}
-                  <div className="mt-2 flex h-12 items-end gap-1.5 border-b border-slate-200/80 pb-1 w-full">
-                    <div className="flex flex-1 flex-col items-center justify-end h-full">
-                      <span className="font-mono-num text-[9px] font-semibold text-slate-700 leading-none mb-0.5">
+                  {/* Compact Mini Bar Pairs: GITS vs Volvo */}
+                  <div className="mt-2 flex h-14 items-end gap-1 border-b border-slate-200/80 pb-1 w-full">
+                    <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
+                      <span className="font-mono-num text-[8.5px] font-semibold text-slate-700 leading-none mb-0.5 tabular-nums">
                         {fmtRo(m.avgPlin, 1)}
                       </span>
                       <div
                         className="w-full rounded-t-sm bg-slate-800 transition-all"
-                        style={{ height: `${plinH}%` }}
-                        title={`Plin: ${fmtRo(m.avgPlin, 2)} L/100`}
+                        style={{ height: m.avgPlin != null ? `${plinH}%` : '4px' }}
+                        title={`GITS Plin: ${fmtRo(m.avgPlin, 2)} L/100`}
                       />
                     </div>
-                    <div className="flex flex-1 flex-col items-center justify-end h-full">
-                      <span className="font-mono-num text-[9px] font-semibold text-sky-700 leading-none mb-0.5">
+                    <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
+                      <span className="font-mono-num text-[8.5px] font-semibold text-sky-700 leading-none mb-0.5 tabular-nums">
                         {fmtRo(m.avgGol, 1)}
                       </span>
                       <div
                         className="w-full rounded-t-sm bg-sky-500 transition-all"
-                        style={{ height: `${golH}%` }}
-                        title={`Gol: ${fmtRo(m.avgGol, 2)} L/100`}
+                        style={{ height: m.avgGol != null ? `${golH}%` : '4px' }}
+                        title={`GITS Gol: ${fmtRo(m.avgGol, 2)} L/100`}
                       />
                     </div>
+                    {hasVolvoData && (
+                      <>
+                        <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
+                          <span className="font-mono-num text-[8.5px] font-semibold text-amber-800 leading-none mb-0.5 tabular-nums">
+                            {m.volvoAvgPlin != null ? fmtRo(m.volvoAvgPlin, 1) : '—'}
+                          </span>
+                          <div
+                            className="w-full rounded-t-sm bg-amber-800 transition-all"
+                            style={{ height: m.volvoAvgPlin != null ? `${vPlinH}%` : '4px', opacity: m.volvoAvgPlin != null ? 1 : 0.2 }}
+                            title={`Volvo Plin: ${fmtRo(m.volvoAvgPlin, 2)} L/100`}
+                          />
+                        </div>
+                        <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
+                          <span className="font-mono-num text-[8.5px] font-semibold text-orange-600 leading-none mb-0.5 tabular-nums">
+                            {m.volvoAvgGol != null ? fmtRo(m.volvoAvgGol, 1) : '—'}
+                          </span>
+                          <div
+                            className="w-full rounded-t-sm bg-orange-500 transition-all"
+                            style={{ height: m.volvoAvgGol != null ? `${vGolH}%` : '4px', opacity: m.volvoAvgGol != null ? 1 : 0.2 }}
+                            title={`Volvo Gol: ${fmtRo(m.volvoAvgGol, 2)} L/100`}
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
 
-                  <div className="mt-1.5 space-y-0.5 text-[10px] font-mono-num text-slate-600 w-full">
-                    <div className="flex items-center justify-between gap-1">
-                      <span>{m.tripsCount} cur.</span>
+                  <div className="mt-1.5 space-y-0.5 text-[10px] font-mono-num text-slate-600 w-full tabular-nums">
+                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                      <span>G: {m.tripsCount} cur.</span>
                       <span className="truncate">{m.totalKm.toLocaleString('ro-RO')} km</span>
                     </div>
+                    {hasMonthVolvo && (
+                      <div className="flex items-center justify-between gap-1 text-orange-700 whitespace-nowrap">
+                        <span>V:</span>
+                        <span className="truncate">{(m.volvoKm ?? 0).toLocaleString('ro-RO')} km</span>
+                      </div>
+                    )}
                     {deltaL != null && (
                       <div
-                        className={`font-semibold leading-tight ${
+                        className={`font-semibold leading-tight whitespace-nowrap truncate ${
                           deltaL > 0.05
                             ? 'text-red-700'
                             : deltaL < -0.05

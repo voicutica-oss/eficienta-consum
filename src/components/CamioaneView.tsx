@@ -105,14 +105,14 @@ const COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nr: 106,
-  an: 78,
-  normat: 82,
-  dept: 114,
-  altConsum: 72,
-  vanduta: 66,
-  exclus: 94,
-  act: 38,
+  nr: 150,
+  an: 112,
+  normat: 124,
+  dept: 118,
+  altConsum: 102,
+  vanduta: 86,
+  exclus: 142,
+  act: 40,
 };
 
 const PAGE_SIZE = 100;
@@ -232,9 +232,9 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
   const rulesMatrixRef = useRef<HTMLElement>(null);
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_camioane_v2',
+    'cf_cols_camioane_v3',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
-    28
+    36
   );
   const rowNumW = getWidth('_rowNum', 36);
   const totalTrucksTableWidth =
@@ -282,10 +282,13 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     let sold = 0;
     let excludedCount = 0;
     let altConsumCount = 0;
+    let active = 0;
     for (const p of allPlates) {
       const meta = fleet[p];
-      if (meta?.exclusDinCalcul || isAutoExclusionDept(meta?.d)) excludedCount++;
+      const isExcl = Boolean(meta?.exclusDinCalcul) || isAutoExclusionDept(meta?.d);
+      if (isExcl) excludedCount++;
       if (meta?.altConsum) altConsumCount++;
+      if (!meta?.vanduta && !isExcl) active++;
       if (meta?.vanduta) {
         sold++;
       } else if (getTruckState(p, fleet) === '') {
@@ -296,6 +299,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
     }
     return {
       total: allPlates.length,
+      active,
       complete,
       incomplete,
       sold,
@@ -579,10 +583,13 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] lg:grid-cols-4">
-        <div className="px-4 py-3">
-          <div className="text-[11px] font-medium text-slate-500">Total Flotă</div>
-          <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900">
-            {stats.total} <span className="text-xs font-normal text-slate-500">camioane</span>
+        <div className="min-w-0 px-4 py-3">
+          <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap truncate">Total Flotă (Total / Activi)</div>
+          <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
+            {stats.total}
+            <span className="text-slate-300 font-semibold">/</span>
+            <span className="text-emerald-700">{stats.active}</span>{' '}
+            <span className="text-xs font-normal text-slate-500">camioane</span>
           </div>
         </div>
         <div className="px-4 py-3">
@@ -1162,11 +1169,13 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                         maxWidth: `${w}px`,
                         ...(i === 0 ? { left: `${rowNumW}px` } : {}),
                       }}
-                      className={`relative border-r border-b border-slate-600 bg-slate-700 px-2 py-2 align-top text-left text-[11px] font-bold text-slate-100 whitespace-normal break-words leading-tight ${
+                      className={`relative border-r border-b border-slate-600 bg-slate-700 px-2 py-2 align-middle text-left text-[11px] font-bold text-slate-100 whitespace-nowrap ${
                         i === 0 ? 'sticky z-40' : ''
                       } ${c.key === 'altConsum' || c.key === 'vanduta' || c.key === 'exclus' ? 'text-center' : ''}`}
                     >
-                      <span className="block pr-2">{c.label}</span>
+                      <span className="block pr-2 truncate" title={c.label}>
+                        {c.label}
+                      </span>
                       <ColumnResizeHandle
                         tone="dark"
                         onStartResize={(x) => startResize(c.key, x)}

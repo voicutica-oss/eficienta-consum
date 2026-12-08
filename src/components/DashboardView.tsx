@@ -38,6 +38,7 @@ import {
   getAllDepartments,
   getDiffFromNorm,
   getRowStatus,
+  isAutoExclusionDept,
   norm,
   normalizeDeptName,
   plate,
@@ -104,16 +105,16 @@ const TABLE_COLS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  sofer: 122,
-  camion: 80,
-  dept: 78,
-  km: 72,
-  w: 84,
-  golGits: 78,
-  normat: 68,
-  dif: 70,
-  scor: 70,
-  status: 116,
+  sofer: 152,
+  camion: 102,
+  dept: 94,
+  km: 106,
+  w: 154,
+  golGits: 132,
+  normat: 90,
+  dif: 96,
+  scor: 112,
+  status: 146,
 };
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -150,7 +151,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const captureContainerRef = useRef<HTMLDivElement>(null);
   const deptPerfRef = useRef<HTMLElement>(null);
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_dashboard_v2',
+    'cf_cols_dashboard_v3',
     DEFAULT_WIDTHS,
     40
   );
@@ -209,22 +210,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (globalDeptFilter === 'ALL') return monthlyTrend;
     return computeMonthlyConsumptionTrend(deptGits, {
       fleet,
+      dept: fullState.dept,
+      deptHistory: fullState.deptHistory,
       tonnageCoeff: settings.tonnageCoeff,
       normRules: fullState.normRules,
+      volvo: deptComputedVolvo.map((x) => x.r),
     });
-  }, [globalDeptFilter, monthlyTrend, deptGits, fleet, settings.tonnageCoeff, fullState.normRules]);
+  }, [
+    globalDeptFilter,
+    monthlyTrend,
+    deptGits,
+    fleet,
+    fullState.dept,
+    fullState.deptHistory,
+    settings.tonnageCoeff,
+    fullState.normRules,
+    deptComputedVolvo,
+  ]);
 
-  // Exclude liquidated drivers from active list display, while keeping ALL historical data in totals & analizaRows
+  // Exclude liquidated, explicitly excluded & EXCLUS-dept drivers from active list display, while keeping ALL historical data in totals & analizaRows
+  const isDriverInactive = (nameKey: string): boolean =>
+    Boolean(
+      liquidatedDrivers[nameKey] ||
+        fullState.excludedDrivers?.[nameKey] ||
+        isAutoExclusionDept(fullState.dept?.[nameKey])
+    );
+
   const activeComputedVolvo = useMemo(
-    () => deptComputedVolvo.filter((row) => !liquidatedDrivers[norm(row.c.name)]),
-    [deptComputedVolvo, liquidatedDrivers]
+    () =>
+      deptComputedVolvo.filter((row) => !isDriverInactive(norm(row.c.name))),
+    [deptComputedVolvo, liquidatedDrivers, fullState.excludedDrivers, fullState.dept]
   );
 
   const kpis = useMemo(() => {
     const uniqueVolvoTrucks = new Set<string>();
     const uniqueGitsTrucks = new Set<string>();
     const uniqueAllTrucks = new Set<string>();
+    const uniqueActiveTrucks = new Set<string>();
+    const uniqueAllDrivers = new Set<string>();
     const uniqueActiveDrivers = new Set<string>();
+
+    const recordTruck = (pl: string, targetSet?: Set<string>) => {
+      if (!pl) return;
+      if (targetSet) targetSet.add(pl);
+      uniqueAllTrucks.add(pl);
+      const fl = fleet[pl];
+      if (!fl?.vanduta && !fl?.exclusDinCalcul && !isAutoExclusionDept(fl?.d)) {
+        uniqueActiveTrucks.add(pl);
+      }
+    };
+
+    const recordDriver = (rawName: string | undefined) => {
+      const nKey = norm(rawName);
+      if (!nKey) return;
+      uniqueAllDrivers.add(nKey);
+      if (!isDriverInactive(nKey)) {
+        uniqueActiveDrivers.add(nKey);
+      }
+    };
 
     let totalLitriGitsDirect = 0;
     let totalKmGitsDirect = 0;
@@ -235,10 +278,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     for (const g of deptGits) {
       const pl = plate(g.a);
-      if (pl) {
-        uniqueGitsTrucks.add(pl);
-        uniqueAllTrucks.add(pl);
-      }
+      recordTruck(pl, uniqueGitsTrucks);
+      recordDriver(g.b);
+      recordDriver(g.c);
       totalLitriGitsDirect += g.l || 0;
       totalKmGitsDirect += g.km || 0;
       if (g.full != null && g.full > 0 && g.km > 0) {
@@ -282,12 +324,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let totalLitersSaved = 0;
     let totalLitersExcess = 0;
 
-    // Historical fleet totals include ALL rows (including liquidated drivers)
+    // Historical fleet totals include ALL rows (including liquidated & excluded drivers)
     for (const row of deptComputedVolvo) {
       if (row.c.pl) {
-        uniqueVolvoTrucks.add(row.c.pl);
-        uniqueAllTrucks.add(row.c.pl);
+        recordTruck(row.c.pl, uniqueVolvoTrucks);
       }
+      recordDriver(row.c.name);
       const kmV = row.r.d ?? 0;
       totalKmVolvoDirect += kmV;
       if (kmV > 0 && (row.r.l ?? 0) > 0) {
@@ -390,8 +432,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       avgPlinVolvo: volvoPlinDen > 0 ? volvoPlinNum / volvoPlinDen : 0,
       avgGolVolvo: volvoGolDen > 0 ? volvoGolNum / volvoGolDen : 0,
       truckCount: uniqueAllTrucks.size,
+      activeTruckCount: uniqueActiveTrucks.size,
       truckCountVolvo: uniqueVolvoTrucks.size,
       truckCountGits: uniqueGitsTrucks.size,
+      totalDriverCount: uniqueAllDrivers.size,
       driverCount: uniqueActiveDrivers.size,
       avgScore: scoredKm > 0 ? scoredSum / scoredKm : null,
       avgEconomiePct: ecoKm > 0 ? ecoSum / ecoKm : null,
@@ -412,8 +456,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     deptAnalizaRows,
     deptGits,
     fleet,
+    liquidatedDrivers,
+    fullState.excludedDrivers,
+    fullState.dept,
     settings.overLimitThreshold,
     settings.tonnageCoeff,
+    settings.comunitateMinDays,
     fullState.normRules,
   ]);
 
@@ -844,37 +892,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
             >
             {/* Card 1: Consum Total (GITS & Volvo Connect) */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Consum Total</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                <span className="whitespace-nowrap truncate">Consum Total</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                   <Fuel className="h-3.5 w-3.5" />
                 </span>
               </div>
               <div className="mt-2 space-y-1">
                 <div className="flex items-baseline justify-between gap-2 font-mono-num">
                   <span className="text-[11px] font-sans font-semibold text-slate-500">GITS</span>
-                  <span className="text-lg font-bold text-slate-900">
+                  <span className="text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                     {Math.round(kpis.totalLitriGits).toLocaleString('ro-RO')}{' '}
                     <span className="text-xs font-normal text-slate-500">L</span>
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 font-mono-num">
                   <span className="text-[11px] font-sans font-semibold text-slate-500">Volvo</span>
-                  <span className="text-lg font-bold text-slate-700">
+                  <span className="text-base xl:text-lg font-bold text-slate-700 whitespace-nowrap tabular-nums">
                     {Math.round(kpis.totalLitriVolvoEst).toLocaleString('ro-RO')}{' '}
                     <span className="text-xs font-normal text-slate-500">L</span>
                   </span>
                 </div>
               </div>
               <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                   <span className="font-sans text-slate-500">GITS:</span>
                   <span>
                     Plin {fmtRo(kpis.avgPlinGits, 1)} · Gol {fmtRo(kpis.avgGolGits, 1)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                   <span className="font-sans text-slate-500">Volvo:</span>
                   <span>
                     Plin {fmtRo(kpis.avgPlinVolvo, 1)} · Gol {fmtRo(kpis.avgGolVolvo, 1)}
@@ -883,30 +931,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            {/* Card 2: Camioane & KM (GITS & Volvo Connect) */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Camioane &amp; KM</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            {/* Card 2: Camioane & KM (Total / Activi) */}
+            <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                <span className="whitespace-nowrap truncate">Camioane &amp; KM</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                   <Truck className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <div className="mt-2 font-mono-num text-2xl font-bold text-slate-900">
-                {kpis.truckCount}{' '}
-                <span className="text-xs font-sans font-normal text-slate-500">
-                  cam. · {kpis.driverCount} șoferi
-                </span>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="min-w-0">
+                  <div
+                    className="font-mono-num text-xl font-bold text-slate-900 whitespace-nowrap tabular-nums"
+                    title={`${kpis.truckCount} camioane în perioadă / ${kpis.activeTruckCount} active`}
+                  >
+                    {kpis.truckCount}
+                    <span className="text-slate-300 font-semibold">/</span>
+                    <span className="text-emerald-700">{kpis.activeTruckCount}</span>
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                    Camioane/activi
+                  </div>
+                </div>
+                <div className="min-w-0 text-right">
+                  <div
+                    className="font-mono-num text-xl font-bold text-slate-900 whitespace-nowrap tabular-nums"
+                    title={`${kpis.totalDriverCount} șoferi în perioadă / ${kpis.driverCount} activi`}
+                  >
+                    {kpis.totalDriverCount}
+                    <span className="text-slate-300 font-semibold">/</span>
+                    <span className="text-emerald-700">{kpis.driverCount}</span>
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                    Șoferi/activi
+                  </div>
+                </div>
               </div>
-              <div className="mt-3 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
-                <div className="flex items-center justify-between">
+              <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
+                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                   <span className="font-sans text-slate-500">Volvo ({kpis.truckCountVolvo} cam.):</span>
-                  <span className="font-semibold text-slate-800">
+                  <span className="font-semibold text-slate-800 tabular-nums">
                     {kpis.totalKmVolvo.toLocaleString('ro-RO')} km
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                   <span className="font-sans text-slate-500">GITS ({kpis.truckCountGits} cam.):</span>
-                  <span className="font-semibold text-slate-800">
+                  <span className="font-semibold text-slate-800 tabular-nums">
                     {Math.round(kpis.totalKmGits).toLocaleString('ro-RO')} km
                   </span>
                 </div>
@@ -914,28 +984,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Card 3: Eficiență Medie */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Scor Mediu</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+            <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                <span className="whitespace-nowrap truncate">Scor Mediu</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
                   <Gauge className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <div className="mt-2 font-mono-num text-2xl font-bold text-slate-900">
+              <div className="mt-2 font-mono-num text-2xl font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {kpis.avgScore != null ? fmtRo(kpis.avgScore, 1) : '—'}{' '}
                 <span className="text-xs font-sans font-normal text-slate-500">puncte</span>
               </div>
-              <div className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500 font-mono-num">
+              <div className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500 font-mono-num whitespace-nowrap">
                 Economie Volvo: <span className="font-semibold text-slate-700">{kpis.avgEconomiePct != null ? `${fmtRo(kpis.avgEconomiePct, 1)}%` : '—'}</span>
               </div>
             </div>
 
             {/* Card 4: % Șoferi cu Depășire Limită Consum */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>% Depășire Limită</span>
+            <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                <span className="whitespace-nowrap truncate">% Depășire Limită</span>
                 <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
                     (kpis.overLimitDriverPct ?? 0) > 25
                       ? 'bg-red-50 text-red-600'
                       : 'bg-emerald-50 text-emerald-700'
@@ -945,7 +1015,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <div
-                className={`mt-2 font-mono-num text-2xl font-bold ${
+                className={`mt-2 font-mono-num text-2xl font-bold whitespace-nowrap tabular-nums ${
                   kpis.overLimitDriverPct == null
                     ? 'text-slate-400'
                     : kpis.overLimitDriverPct > 25
@@ -958,7 +1028,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : '—'}
               </div>
               <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-500 font-mono-num">
-                <div>
+                <div className="whitespace-nowrap">
                   {kpis.overLimitDriversCount} din {kpis.evaluatedDriversCount} șoferi
                 </div>
                 {kpis.deptOverBreakdown.length > 0 && (
@@ -972,10 +1042,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Card 5: Distribuție Status (Economie / Normal / Depășire + Litri) */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)] sm:col-span-2 lg:col-span-2 xl:col-span-1">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Status vs. Normat</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+            <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_4px_12px_rgba(15,23,42,0.05)] sm:col-span-2 lg:col-span-2 xl:col-span-1">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                <span className="whitespace-nowrap truncate">Status vs. Normat</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
                   <TrendingDown className="h-3.5 w-3.5" />
                 </span>
               </div>
@@ -1070,11 +1140,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
           >
             <div className="border-b border-slate-100 px-4 py-3 flex items-center justify-between gap-2">
-              <div className="flex items-baseline gap-2.5">
-                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
                   Performanță Departamente
                 </h3>
-                <span className="hidden sm:inline text-[11px] text-slate-500">
+                <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
                   Comunitate &gt; {settings.comunitateMinDays} zile scăzut din Extern · GITS &amp; Volvo
                 </span>
               </div>
@@ -1092,7 +1162,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('analiza')}
-                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 hover:underline shrink-0"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 hover:underline shrink-0 whitespace-nowrap"
                 >
                   ANALIZA &rarr;
                 </button>
@@ -1104,18 +1174,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div
                     key={dept.departament}
-                    className="p-4 space-y-2 transition-colors hover:bg-slate-50/50"
+                    className="min-w-0 p-4 space-y-2 transition-colors hover:bg-slate-50/50"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-bold tracking-tight text-slate-900">
+                        <span className="text-xs font-bold tracking-tight text-slate-900 whitespace-nowrap">
                           {dept.departament}
                         </span>
-                        <span className="font-mono-num text-[11px] text-slate-500 truncate">
+                        <span className="font-mono-num text-[11px] text-slate-500 truncate tabular-nums">
                           {dept.truckCount} cam · {dept.driverCount} șof
                         </span>
                       </div>
-                      <span className="font-mono-num text-xs font-bold text-slate-800 shrink-0">
+                      <span className="font-mono-num text-xs font-bold text-slate-800 shrink-0 whitespace-nowrap tabular-nums">
                         {dept.medieScor != null ? `${fmtRo(dept.medieScor, 1)} p` : '—'}
                       </span>
                     </div>
@@ -1127,20 +1197,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         }}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-600 font-mono-num">
-                      <div>
-                        Volvo: {dept.condusVolvoKm.toLocaleString('ro-RO')} km ·{' '}
-                        {dept.litriVolvo.toLocaleString('ro-RO')} L
+                    <div className="space-y-1 text-[11px] text-slate-600 font-mono-num tabular-nums">
+                      <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                        <span className="font-sans text-slate-500">Volvo:</span>
+                        <span className="truncate font-medium text-slate-700">
+                          {dept.condusVolvoKm.toLocaleString('ro-RO')} km · {dept.litriVolvo.toLocaleString('ro-RO')} L
+                        </span>
                       </div>
-                      <div className="text-right">
-                        GITS: {dept.kmGits.toLocaleString('ro-RO')} km ·{' '}
-                        {dept.litriGits.toLocaleString('ro-RO')} L
+                      <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                        <span className="font-sans text-slate-500">GITS:</span>
+                        <span className="truncate font-medium text-slate-700">
+                          {dept.kmGits.toLocaleString('ro-RO')} km · {dept.litriGits.toLocaleString('ro-RO')} L
+                        </span>
                       </div>
-                      <div>
-                        V Plin/Gol: {fmtRo(dept.consumPlinVolvo, 1)} / {fmtRo(dept.consumGolVolvo, 1)}
-                      </div>
-                      <div className="text-right">
-                        G Plin/Gol: {fmtRo(dept.condusPlinGits, 1)} / {fmtRo(dept.condusGolGits, 1)}
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-[10.5px] whitespace-nowrap">
+                        <span>
+                          V Plin/Gol: {fmtRo(dept.consumPlinVolvo, 1)} / {fmtRo(dept.consumGolVolvo, 1)}
+                        </span>
+                        <span>
+                          G Plin/Gol: {fmtRo(dept.condusPlinGits, 1)} / {fmtRo(dept.condusGolGits, 1)}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1152,8 +1228,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Driver / Truck Status Table with Frozen Header & Name Column + Resizable Columns */}
           <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
             <div className="border-b border-slate-100 px-4 py-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+              <div className="min-w-0">
+                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
                   Status Șoferi &amp; Camioane
                 </h3>
                 <p className="text-[11px] text-slate-500">
@@ -1266,11 +1342,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <th
                           key={c.key}
                           style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
-                          className={`relative border-b border-slate-200/90 bg-slate-50/95 px-2 py-2 align-top text-[11px] font-semibold tracking-wide whitespace-normal break-words leading-tight ${
+                          className={`relative border-b border-slate-200/90 bg-slate-50/95 px-2 py-2 align-middle text-[11px] font-semibold tracking-wide whitespace-nowrap ${
                             isFirst ? 'sticky left-0 z-40 border-r border-slate-200/80 px-2.5' : ''
                           } ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                         >
-                          <span className="block pr-2">{c.label}</span>
+                          <span className="block pr-2 truncate" title={c.label}>
+                            {c.label}
+                          </span>
                           <ColumnResizeHandle
                             onStartResize={(x) => startResize(c.key, x)}
                             onReset={() => resetWidth(c.key)}

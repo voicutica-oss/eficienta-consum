@@ -64,16 +64,16 @@ const COLUMNS = [
 ] as const;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  nrCrt: 36,
-  numeSofer: 114,
-  nrCamion: 76,
-  scorGeneral: 66,
-  consumVolvo: 72,
-  consumGits: 70,
-  consumNormat: 74,
-  anFabricatie: 64,
-  km: 68,
-  status: 112,
+  nrCrt: 54,
+  numeSofer: 148,
+  nrCamion: 96,
+  scorGeneral: 102,
+  consumVolvo: 114,
+  consumGits: 108,
+  consumNormat: 124,
+  anFabricatie: 102,
+  km: 98,
+  status: 140,
 };
 
 export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
@@ -112,9 +112,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   const chartBestRef = useRef<HTMLElement>(null);
   const chartOverRef = useRef<HTMLElement>(null);
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_analiza2_v2',
+    'cf_cols_analiza2_v3',
     DEFAULT_WIDTHS,
-    28
+    36
   );
 
   const allDriverNames = useMemo(() => {
@@ -148,10 +148,16 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
   }, [pairs, search]);
 
   const topBestChart = useMemo(() => pairs[0]?.leftRows.slice(0, 8) || [], [pairs]);
+  const hasBestVolvo = useMemo(
+    () => topBestChart.some((r) => r.consumVolvo != null),
+    [topBestChart]
+  );
   const maxConsBest = useMemo(
     () =>
       Math.max(
-        ...topBestChart.map((r) => Math.max(r.consumGits ?? 0, r.consumNormat ?? 0)),
+        ...topBestChart.map((r) =>
+          Math.max(r.consumGits ?? 0, r.consumVolvo ?? 0, r.consumNormat ?? 0)
+        ),
         1
       ),
     [topBestChart]
@@ -170,11 +176,20 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
     return combined.slice(0, 8);
   }, [pairs]);
 
+  const hasOverVolvo = useMemo(
+    () => topOverChart.some((r) => r.consumVolvo != null && r.consumNormat != null),
+    [topOverChart]
+  );
   const maxOverDiff = useMemo(
     () =>
       Math.max(
         ...topOverChart.map((r) =>
-          Math.abs((r.consumGits ?? 0) - (r.consumNormat ?? 0))
+          Math.max(
+            Math.abs((r.consumGits ?? 0) - (r.consumNormat ?? 0)),
+            r.consumVolvo != null && r.consumNormat != null
+              ? Math.abs(r.consumVolvo - r.consumNormat)
+              : 0
+          )
         ),
         1
       ),
@@ -198,7 +213,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             : 'border-red-200 bg-red-50/60'
         }`}
       >
-        <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-tight">
+        <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-tight truncate" title={title}>
           {title}
         </h3>
         <div className="flex items-center gap-2 shrink-0">
@@ -254,7 +269,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                   <th
                     key={col.key}
                     style={stickyStyle}
-                    className={`relative border-b border-slate-200 bg-slate-100 px-1.5 py-1.5 align-top text-[11px] font-bold whitespace-normal break-words leading-tight ${
+                    className={`relative border-b border-slate-200 bg-slate-100 px-2 py-2 align-middle text-[11px] font-bold whitespace-nowrap ${
                       idx === 0
                         ? 'sticky z-40 text-center border-r border-slate-200'
                         : idx === 1
@@ -264,7 +279,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                             : 'text-left'
                     }`}
                   >
-                    <span className="block pr-2">{col.label}</span>
+                    <span className="block pr-2 truncate" title={col.label}>
+                      {col.label}
+                    </span>
                     <ColumnResizeHandle
                       onStartResize={(x) => startResize(col.key, x)}
                       onReset={() => resetWidth(col.key)}
@@ -561,12 +578,14 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
               >
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-                      Top Buni (GITS vs. Normat)
+                  <div className="min-w-0">
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
+                      {hasBestVolvo ? 'Top Buni (GITS vs. Volvo vs. Normat)' : 'Top Buni (GITS vs. Normat)'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Verde = Gol GITS · Gri = Normat
+                      {hasBestVolvo
+                        ? 'Verde = Gol GITS · Portocaliu = Gol Volvo · Gri = Normat'
+                        : 'Verde = Gol GITS · Gri = Normat'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -617,13 +636,13 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                     topBestChart.map((r) => (
                       <div
                         key={`best-${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`}
-                        className="grid grid-cols-12 items-center gap-2 text-xs"
+                        className="grid grid-cols-[minmax(108px,1.05fr)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs"
                       >
-                        <div className="col-span-4 truncate font-medium text-slate-800">
+                        <div className="truncate font-medium text-slate-800">
                           {r.numeSofer}{' '}
                           <span className="font-mono-num text-slate-400">({r.anFabricatie})</span>
                         </div>
-                        <div className="col-span-5 space-y-0.5">
+                        <div className="min-w-0 space-y-0.5">
                           <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
                             <div
                               className="h-full bg-emerald-600"
@@ -635,6 +654,19 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                               }}
                             />
                           </div>
+                          {r.consumVolvo != null && (
+                            <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                              <div
+                                className="h-full bg-orange-500"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    (r.consumVolvo / maxConsBest) * 100
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          )}
                           <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
                             <div
                               className="h-full bg-slate-500"
@@ -647,11 +679,22 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                             />
                           </div>
                         </div>
-                        <div className="col-span-3 text-right font-mono-num whitespace-nowrap text-slate-700">
+                        <div className="text-right font-mono-num tabular-nums whitespace-nowrap text-[11px] text-slate-700 shrink-0">
+                          <span className="text-slate-400">G </span>
                           <span className="font-semibold text-emerald-700">
                             {fmtRo(r.consumGits, 1)}
-                          </span>{' '}
-                          / {fmtRo(r.consumNormat, 1)} ·{' '}
+                          </span>
+                          {r.consumVolvo != null && (
+                            <>
+                              {' / '}
+                              <span className="text-orange-500">V </span>
+                              <span className="font-semibold text-orange-600">
+                                {fmtRo(r.consumVolvo, 1)}
+                              </span>
+                            </>
+                          )}
+                          {' · N '}
+                          {fmtRo(r.consumNormat, 1)} ·{' '}
                           <span className="text-slate-800 font-semibold">
                             {fmtRo(r.scorGeneral, 0)}p
                           </span>
@@ -662,19 +705,21 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 </div>
               </section>
 
-              {/* Chart B: Top Depășiri consum gol GITS vs Normat */}
+              {/* Chart B: Top Depășiri consum gol GITS vs Volvo vs Normat */}
               <section
                 ref={chartOverRef}
                 data-pdf-block="true"
                 className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
               >
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-                      Top Depășiri vs. Normat
+                  <div className="min-w-0">
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
+                      {hasOverVolvo ? 'Top Depășiri (GITS vs. Volvo)' : 'Top Depășiri vs. Normat'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Diferență Gol GITS &minus; Normat (L/100 și litri)
+                      {hasOverVolvo
+                        ? 'Diferență vs. Normat: Roșu/Chihlimbar = GITS · Portocaliu/Turcoaz = Volvo (L/100)'
+                        : 'Diferență Gol GITS − Normat (L/100 și litri)'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -726,30 +771,63 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                       const diff = (r.consumGits ?? 0) - (r.consumNormat ?? 0);
                       const liters = computeExcessLiters(diff, r.km);
                       const pct = Math.min(100, Math.max(4, (Math.abs(diff) / maxOverDiff) * 100));
+                      const volvoDiff =
+                        r.consumVolvo != null && r.consumNormat != null
+                          ? r.consumVolvo - r.consumNormat
+                          : null;
+                      const volvoPct =
+                        volvoDiff != null
+                          ? Math.min(100, Math.max(4, (Math.abs(volvoDiff) / maxOverDiff) * 100))
+                          : 0;
                       return (
                         <div
                           key={`over-${r.nrCrt}-${r.numeSofer}-${r.nrCamion}`}
-                          className="grid grid-cols-12 items-center gap-2 text-xs"
+                          className="grid grid-cols-[minmax(108px,1.05fr)_minmax(0,1fr)_auto] items-center gap-2.5 text-xs"
                         >
-                          <div className="col-span-4 truncate font-medium text-slate-800">
+                          <div className="truncate font-medium text-slate-800">
                             {r.numeSofer}{' '}
                             <span className="font-mono-num text-slate-400">({r.nrCamion})</span>
                           </div>
-                          <div className="col-span-4">
-                            <div className="h-2.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="h-2 w-full rounded-xs bg-slate-100 overflow-hidden">
                               <div
                                 className={`h-full ${diff >= 2 ? 'bg-red-600' : 'bg-amber-500'}`}
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
+                            {volvoDiff != null && (
+                              <div className="h-1.5 w-full rounded-xs bg-slate-100 overflow-hidden">
+                                <div
+                                  className={`h-full ${
+                                    volvoDiff <= 0
+                                      ? 'bg-teal-500'
+                                      : volvoDiff >= 2
+                                        ? 'bg-orange-600'
+                                        : 'bg-orange-400'
+                                  }`}
+                                  style={{ width: `${volvoPct}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
-                          <div
-                            className={`col-span-4 text-right font-mono-num font-semibold whitespace-nowrap ${
-                              diff >= 2 ? 'text-red-700' : 'text-amber-700'
-                            }`}
-                          >
-                            +{fmtRo(diff, 2)} L/100
-                            {liters != null ? ` (+${Math.round(liters).toLocaleString('ro-RO')} L)` : ''}
+                          <div className="text-right font-mono-num tabular-nums leading-tight whitespace-nowrap shrink-0">
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                diff >= 2 ? 'text-red-700' : 'text-amber-700'
+                              }`}
+                            >
+                              G {diff > 0 ? `+${fmtRo(diff, 2)}` : fmtRo(diff, 2)} L/100
+                              {liters != null ? ` (+${Math.round(liters).toLocaleString('ro-RO')} L)` : ''}
+                            </div>
+                            {volvoDiff != null && (
+                              <div
+                                className={`text-[10px] font-semibold ${
+                                  volvoDiff <= 0 ? 'text-teal-700' : 'text-orange-600'
+                                }`}
+                              >
+                                V {volvoDiff > 0 ? `+${fmtRo(volvoDiff, 2)}` : fmtRo(volvoDiff, 2)} L/100
+                              </div>
+                            )}
                           </div>
                         </div>
                       );

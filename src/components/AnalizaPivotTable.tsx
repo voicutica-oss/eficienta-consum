@@ -84,58 +84,61 @@ type PivotColKey =
 const PIVOT_COLUMNS: {
   key: PivotColKey;
   label: string;
+  fullTitle?: string;
   kind: 'set' | 'range';
   decimals?: number;
 }[] = [
-  { key: 'numeSofer', label: 'NUME SOFER', kind: 'set' },
+  { key: 'numeSofer', label: 'Nume Șofer', kind: 'set' },
   { key: 'vehicule', label: 'Vehicule', kind: 'set' },
-  { key: 'economiePct', label: 'Modul de conducere Economie (%)', kind: 'range', decimals: 2 },
-  { key: 'anticipare', label: 'Anticipare și frânare', kind: 'range', decimals: 2 },
-  { key: 'franari100km', label: 'FRANARI 100/KM', kind: 'range', decimals: 2 },
-  { key: 'croazieraPct', label: 'Control viteză de croazieră (%)', kind: 'range', decimals: 2 },
+  { key: 'economiePct', label: 'Economie (%)', fullTitle: 'Modul de conducere Economie (%)', kind: 'range', decimals: 2 },
+  { key: 'anticipare', label: 'Anticipare', fullTitle: 'Anticipare și frânare', kind: 'range', decimals: 2 },
+  { key: 'franari100km', label: 'Frânări / 100 km', fullTitle: 'FRANARI 100/KM', kind: 'range', decimals: 2 },
+  { key: 'croazieraPct', label: 'Croazieră (%)', fullTitle: 'Control viteză de croazieră (%)', kind: 'range', decimals: 2 },
   {
     key: 'rulareLiberaPct',
-    label: 'distanță în rulare liberă (%)',
+    label: 'Rulare liberă (%)',
+    fullTitle: 'Distanță în rulare liberă (%)',
     kind: 'range',
     decimals: 2,
   },
   { key: 'condusKm', label: 'Condus (km)', kind: 'range', decimals: 0 },
-  { key: 'difVolvoGits', label: 'diferenta consum volvo/gits', kind: 'range', decimals: 2 },
-  { key: 'mediaPlinGits', label: 'MEDIA PONDERATA PLIN GITS', kind: 'range', decimals: 2 },
-  { key: 'mediaVolvo', label: 'MEDIA PONDERATA VOLVO', kind: 'range', decimals: 2 },
+  { key: 'difVolvoGits', label: 'Dif. Volvo/GITS', fullTitle: 'Diferență consum Volvo / GITS', kind: 'range', decimals: 2 },
+  { key: 'mediaPlinGits', label: 'Medie Plin GITS', fullTitle: 'Media Ponderată Plin GITS', kind: 'range', decimals: 2 },
+  { key: 'mediaVolvo', label: 'Medie Volvo', fullTitle: 'Media Ponderată Volvo', kind: 'range', decimals: 2 },
   {
     key: 'mediaSarcinaMotor',
-    label: 'MEDIA PONDERATA SARCINA MOTOR',
+    label: 'Sarcină motor (%)',
+    fullTitle: 'Media Ponderată Sarcină Motor',
     kind: 'range',
     decimals: 2,
   },
-  { key: 'mediaGolGits', label: 'MEDIA PONDERATA GOL GITS', kind: 'range', decimals: 2 },
-  { key: 'consumNormatPonderat', label: 'CONSUM NORMAT PONDERAT', kind: 'range', decimals: 2 },
-  { key: 'mediaRalanti', label: 'Media Ponderata Ralanti', kind: 'range', decimals: 2 },
+  { key: 'mediaGolGits', label: 'Medie Gol GITS', fullTitle: 'Media Ponderată Gol GITS', kind: 'range', decimals: 2 },
+  { key: 'consumNormatPonderat', label: 'Consum Normat', fullTitle: 'Consum Normat Ponderat', kind: 'range', decimals: 2 },
+  { key: 'mediaRalanti', label: 'Medie Ralanti', fullTitle: 'Media Ponderată Ralanti', kind: 'range', decimals: 2 },
   { key: 'scorGeneral', label: 'Scor General', kind: 'range', decimals: 1 },
-  { key: 'tonajMediu', label: 'tonaj mediu', kind: 'range', decimals: 2 },
-  { key: 'scorPonderat', label: 'scor ponderat', kind: 'range', decimals: 1 },
+  { key: 'tonajMediu', label: 'Tonaj mediu', kind: 'range', decimals: 2 },
+  { key: 'scorPonderat', label: 'Scor ponderat', kind: 'range', decimals: 1 },
 ];
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  numeSofer: 124,
-  vehicule: 82,
-  economiePct: 86,
-  anticipare: 84,
-  franari100km: 80,
-  croazieraPct: 88,
-  rulareLiberaPct: 86,
-  condusKm: 80,
-  difVolvoGits: 86,
-  mediaPlinGits: 88,
-  mediaVolvo: 84,
-  mediaSarcinaMotor: 92,
-  mediaGolGits: 86,
-  consumNormatPonderat: 90,
-  mediaRalanti: 84,
-  scorGeneral: 74,
-  tonajMediu: 74,
-  scorPonderat: 78,
+  numeSofer: 158,
+  vehicule: 112,
+  economiePct: 122,
+  anticipare: 110,
+  franari100km: 138,
+  croazieraPct: 124,
+  rulareLiberaPct: 140,
+  condusKm: 130,
+  difVolvoGits: 134,
+  mediaPlinGits: 136,
+  mediaVolvo: 120,
+  mediaSarcinaMotor: 138,
+  mediaGolGits: 134,
+  consumNormatPonderat: 136,
+  mediaRalanti: 126,
+  scorGeneral: 122,
+  tonajMediu: 118,
+  scorPonderat: 126,
 };
 
 function weightedAvg(
@@ -247,9 +250,9 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   const [expandedDrivers, setExpandedDrivers] = useState<Set<string>>(new Set());
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_pivot_v2',
+    'cf_cols_pivot_v3',
     DEFAULT_WIDTHS,
-    40
+    56
   );
   const totalPivotTableWidth = PIVOT_COLUMNS.reduce((sum, c) => sum + getWidth(c.key), 0);
 
@@ -506,37 +509,37 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
       <>
         <td
           style={cellStyle('economiePct')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(ecoStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(ecoStatus)}`}
         >
           {fmtRo(m.economiePct, 2)}
         </td>
         <td
           style={cellStyle('anticipare')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(antStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(antStatus)}`}
         >
           {fmtRo(m.anticipare, 2)}
         </td>
         <td
           style={cellStyle('franari100km')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(franStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(franStatus)}`}
         >
           {fmtRo(m.franari100km, 2)}
         </td>
         <td
           style={cellStyle('croazieraPct')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(croazStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(croazStatus)}`}
         >
           {fmtRo(m.croazieraPct, 2)}
         </td>
         <td
           style={cellStyle('rulareLiberaPct')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(rulareStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(rulareStatus)}`}
         >
           {fmtRo(m.rulareLiberaPct, 2)}
         </td>
         <td
           style={cellStyle('condusKm')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${
             isChild ? 'text-slate-700' : 'font-semibold text-slate-900'
           }`}
         >
@@ -544,37 +547,37 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
         </td>
         <td
           style={cellStyle('difVolvoGits')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(difStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(difStatus)}`}
         >
           {fmtRo(m.difVolvoGits, 2)}
         </td>
         <td
           style={cellStyle('mediaPlinGits')}
-          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
+          className="border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top"
         >
           {fmtRo(m.mediaPlinGits, 2)}
         </td>
         <td
           style={cellStyle('mediaVolvo')}
-          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
+          className="border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top"
         >
           {fmtRo(m.mediaVolvo, 2)}
         </td>
         <td
           style={cellStyle('mediaSarcinaMotor')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(sarcStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(sarcStatus)}`}
         >
           {fmtRo(m.mediaSarcinaMotor, 2)}
         </td>
         <td
           style={cellStyle('mediaGolGits')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(golStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(golStatus)}`}
         >
           {fmtRo(m.mediaGolGits, 2)}
         </td>
         <td
           style={cellStyle('consumNormatPonderat')}
-          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num text-slate-600 whitespace-nowrap align-top"
+          className="border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums text-slate-600 whitespace-nowrap overflow-hidden align-top"
         >
           {isSold && m.consumNormatPonderat == null
             ? 'Vândută'
@@ -582,25 +585,25 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
         </td>
         <td
           style={cellStyle('mediaRalanti')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(ralStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(ralStatus)}`}
         >
           {fmtRo(m.mediaRalanti, 2)}
         </td>
         <td
           style={cellStyle('scorGeneral')}
-          className={`border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(scGenStatus)}`}
+          className={`border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(scGenStatus)}`}
         >
           {fmtRo(m.scorGeneral, 1)}
         </td>
         <td
           style={cellStyle('tonajMediu')}
-          className="border-b border-r border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top"
+          className="border-b border-r border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top"
         >
           {fmtRo(m.tonajMediu, 2)}
         </td>
         <td
           style={cellStyle('scorPonderat')}
-          className={`border-b border-slate-200 px-1.5 py-2 text-right font-mono-num whitespace-nowrap align-top ${evalClass(scPondStatus)}`}
+          className={`border-b border-slate-200 px-2 py-2 text-right font-mono-num tabular-nums whitespace-nowrap overflow-hidden align-top ${evalClass(scPondStatus)}`}
         >
           {fmtRo(m.scorPonderat, 1)}
         </td>
@@ -612,8 +615,8 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
     <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
       {/* Title & Expand/Reset toolbar */}
       <div className="border-b border-slate-100 px-5 py-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+        <div className="min-w-0">
+          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
             Parametri Șoferi &amp; Vehicule
           </h3>
           <p className="text-xs text-slate-500">
@@ -751,7 +754,8 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                   <th
                     key={col.key}
                     style={{ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }}
-                    className={`relative border-b border-r border-slate-300 px-1.5 py-1.5 align-top text-[11px] font-bold whitespace-normal break-words ${
+                    title={col.fullTitle || col.label}
+                    className={`relative border-b border-r border-slate-300 px-2 py-2 align-middle text-[11px] font-bold whitespace-nowrap ${
                       isIdentity
                         ? 'bg-slate-200 text-slate-900'
                         : 'bg-slate-700 text-white'
@@ -764,6 +768,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
                         kind={col.kind}
                         align={idx <= 1 ? 'left' : 'right'}
                         tone={isIdentity ? 'light' : 'dark'}
+                        singleLine
                         uniqueValues={
                           col.key === 'numeSofer'
                             ? uniqueSets.numeSofer

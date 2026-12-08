@@ -87,18 +87,18 @@ const STRING_COLS = new Set<keyof GitsRecord>(['a', 'b', 'c', 'dp', 'ds']);
 const PAGE_SIZE = 100;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
-  a: 96,
-  b: 122,
-  c: 114,
-  dp: 84,
-  ds: 84,
-  km: 76,
-  l: 78,
-  full: 76,
-  emp: 76,
-  t: 78,
-  calcDept: 148,
-  act: 40,
+  a: 132,
+  b: 138,
+  c: 132,
+  dp: 112,
+  ds: 112,
+  km: 108,
+  l: 124,
+  full: 110,
+  emp: 110,
+  t: 138,
+  calcDept: 168,
+  act: 42,
 };
 
 export const GitsTableView: React.FC<GitsTableViewProps> = ({
@@ -133,12 +133,12 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   );
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_gits_v3',
+    'cf_cols_gits_v4',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
-    28
+    36
   );
   const rowNumW = getWidth('_rowNum', 36);
-  const calcDeptW = showCalcDeptCol ? getWidth('calcDept', 148) : 0;
+  const calcDeptW = showCalcDeptCol ? getWidth('calcDept', 168) : 0;
   const actW = getWidth('act', 40);
   const totalTableWidth =
     rowNumW + calcDeptW + actW + GITS_KEYS.reduce((sum, key) => sum + getWidth(key), 0);
@@ -1052,7 +1052,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                           maxWidth: `${w}px`,
                           ...(i === 0 ? { left: `${rowNumW}px` } : {}),
                         }}
-                        className={`relative border-r border-b border-slate-300 bg-slate-200 px-1.5 py-1.5 align-top font-sans text-[11px] font-bold text-slate-900 whitespace-normal break-words ${
+                        className={`relative border-r border-b border-slate-300 bg-slate-200 px-2 py-2 align-middle font-sans text-[11px] font-bold text-slate-900 whitespace-nowrap ${
                           i === 0 ? 'sticky z-40' : ''
                         }`}
                       >
@@ -1062,6 +1062,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                             colKey={key}
                             kind={isStr ? 'set' : 'range'}
                             align={isStr ? 'left' : 'right'}
+                            singleLine
                             uniqueValues={isStr ? uniqueSets[key] : undefined}
                             activeFilter={colFilters[key]}
                             onChangeFilter={handleColFilter}
@@ -1080,11 +1081,13 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                   {showCalcDeptCol && (
                     <th
                       style={{ width: `${calcDeptW}px`, minWidth: `${calcDeptW}px`, maxWidth: `${calcDeptW}px` }}
-                      className="relative border-r border-b border-slate-300 bg-slate-200 px-1.5 py-1.5 align-top text-left font-sans text-[11px] font-bold text-slate-900 whitespace-normal break-words leading-tight"
+                      className="relative border-r border-b border-slate-300 bg-slate-200 px-2 py-2 align-middle text-left font-sans text-[11px] font-bold text-slate-900 whitespace-nowrap"
                     >
-                      <span className="block pr-2">CONSUM / DEPT. CALCUL</span>
+                      <span className="block pr-2 truncate" title="CONSUM / DEPT. CALCUL">
+                        CONSUM / DEPT. CALCUL
+                      </span>
                       <ColumnResizeHandle
-                        onStartResize={(x) => startResize('calcDept', x, 148)}
+                        onStartResize={(x) => startResize('calcDept', x, 168)}
                         onReset={() => resetWidth('calcDept')}
                       />
                     </th>

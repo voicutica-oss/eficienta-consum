@@ -27,7 +27,9 @@ interface SidebarProps {
   gitsCount: number;
   volvoCount: number;
   trucksCount: number;
+  activeTrucksCount?: number;
   driversCount: number;
+  totalDriversCount?: number;
   issues: ValidationIssues;
   settings: AnalysisSettings;
   onUpdateSettings: (next: AnalysisSettings) => void;
@@ -46,7 +48,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   gitsCount,
   volvoCount,
   trucksCount,
+  activeTrucksCount,
   driversCount,
+  totalDriversCount,
   issues,
   settings,
   onUpdateSettings,
@@ -116,7 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'camioane',
       label: 'CAMIOANE',
       subtitle: 'Normat, an & dept.',
-      count: `${trucksCount}`,
+      count: activeTrucksCount != null ? `${trucksCount}/${activeTrucksCount}` : `${trucksCount}`,
       alertCount: truckIssueCount,
       icon: <Truck className="h-4 w-4 shrink-0" />,
     },
@@ -124,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'soferi',
       label: 'SOFERI',
       subtitle: 'Departamente șoferi',
-      count: `${driversCount}`,
+      count: totalDriversCount != null ? `${totalDriversCount}/${driversCount}` : `${driversCount}`,
       alertCount: driverIssueCount,
       icon: <Users className="h-4 w-4 shrink-0" />,
     },

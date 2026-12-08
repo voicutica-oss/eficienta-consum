@@ -1365,6 +1365,7 @@ export function computeMonthlyConsumptionTrend(
     normRules?: NormRulesConfig;
     dept?: DriverDeptMap;
     deptHistory?: DriverDeptHistoryMap;
+    volvo?: VolvoRawRow[];
   }
 ): MonthlyTrendPoint[] {
   const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
@@ -1377,8 +1378,22 @@ export function computeMonthlyConsumptionTrend(
     buckets.set(mk, list);
   }
 
-  const keys = Array.from(buckets.keys()).sort();
+  const volvoBuckets = new Map<string, VolvoRawRow[]>();
+  if (options?.volvo && options.volvo.length > 0) {
+    for (const v of options.volvo) {
+      if (!v.monthKey) continue;
+      const list = volvoBuckets.get(v.monthKey) || [];
+      list.push(v);
+      volvoBuckets.set(v.monthKey, list);
+    }
+  }
+
+  const keySet = new Set<string>([...buckets.keys(), ...volvoBuckets.keys()]);
+  const keys = Array.from(keySet).sort();
   const points: MonthlyTrendPoint[] = [];
+
+  const allGitsIndex =
+    volvoBuckets.size > 0 && gits.length > 0 ? buildGitsPlateIndex(gits) : null;
 
   for (let i = 0; i < keys.length; i++) {
     const monthKey = keys[i];
@@ -1413,6 +1428,42 @@ export function computeMonthlyConsumptionTrend(
     }
     const avgGol = empDen > 0 ? empNum / empDen : null;
 
+    let volvoKm = 0;
+    let volvoLitri = 0;
+    let volvoPlinNum = 0;
+    let volvoPlinDen = 0;
+    let volvoGolNum = 0;
+    let volvoGolDen = 0;
+    const vList = volvoBuckets.get(monthKey) || [];
+    if (vList.length > 0) {
+      const monthGitsIndex = list.length > 0 ? buildGitsPlateIndex(list) : allGitsIndex;
+      const baseState: AppStorageState = {
+        gits: list.length > 0 ? list : gits,
+        volvo: vList,
+        fleet: options?.fleet || {},
+        dept: options?.dept || {},
+        deptHistory: options?.deptHistory,
+        normRules: options?.normRules,
+      };
+      for (const v of vList) {
+        const c = compWithIndex(v, baseState, monthGitsIndex, tonnageCoeff, 0);
+        const kmV = v.d ?? 0;
+        volvoKm += kmV;
+        const rowL = v.l ?? 0;
+        if (kmV > 0 && rowL > 0) {
+          volvoLitri += (kmV * rowL) / 100;
+          volvoPlinNum += rowL * kmV;
+          volvoPlinDen += kmV;
+        } else if (v.litriVolvoAbs != null && v.litriVolvoAbs > 0) {
+          volvoLitri += v.litriVolvoAbs;
+        }
+        if (kmV > 0 && c.W != null && c.W > 0) {
+          volvoGolNum += c.W * kmV;
+          volvoGolDen += kmV;
+        }
+      }
+    }
+
     const prev = points[i - 1];
     const deltaPlinPct =
       prev && prev.avgPlin && avgPlin != null
@@ -1437,6 +1488,10 @@ export function computeMonthlyConsumptionTrend(
       deltaPlinPct,
       deltaGolPct,
       deltaGolL100,
+      volvoKm: Math.round(volvoKm),
+      volvoLitri: Math.round(volvoLitri),
+      volvoAvgPlin: volvoPlinDen > 0 ? volvoPlinNum / volvoPlinDen : null,
+      volvoAvgGol: volvoGolDen > 0 ? volvoGolNum / volvoGolDen : null,
     });
   }
 
@@ -1469,6 +1524,12 @@ export function computeDriverMonthlyEvolution(
     normDen: number;
     tonNum: number;
     tonDen: number;
+    volvoKm: number;
+    volvoLitri: number;
+    volvoGolNum: number;
+    volvoGolDen: number;
+    volvoPlinNum: number;
+    volvoPlinDen: number;
     deptWeights: Record<string, number>;
   }
 
@@ -1484,30 +1545,24 @@ export function computeDriverMonthlyEvolution(
     normDen: 0,
     tonNum: 0,
     tonDen: 0,
+    volvoKm: 0,
+    volvoLitri: 0,
+    volvoGolNum: 0,
+    volvoGolDen: 0,
+    volvoPlinNum: 0,
+    volvoPlinDen: 0,
     deptWeights: {},
   });
 
   const driverMonthMap = new Map<string, Map<string, Bucket>>();
   const displayNames = new Map<string, string>();
   const driverDeptWeights = new Map<string, Record<string, number>>();
+  const gitsByMonth = new Map<string, GitsRecord[]>();
 
-  for (const g of state.gits) {
-    const mk = parseTripMonthKey(g.dp, g.ds);
-    if (!mk) continue;
-    const rawDriver = (g.b || '').trim();
-    const dKey = norm(rawDriver);
-    if (!dKey) continue;
-    if (normalizedTruckFilter !== 'ALL') {
-      const pl = plate(g.a);
-      const tDept = normalizeDeptName(pl ? state.fleet[pl]?.d : '');
-      if (tDept !== normalizedTruckFilter) continue;
+  const ensureBucket = (dKey: string, mk: string, rawName: string): Bucket => {
+    if (!displayNames.has(dKey) && rawName) {
+      displayNames.set(dKey, rawName);
     }
-
-    monthKeySet.add(mk);
-    if (!displayNames.has(dKey)) {
-      displayNames.set(dKey, rawDriver);
-    }
-
     let mMap = driverMonthMap.get(dKey);
     if (!mMap) {
       mMap = new Map<string, Bucket>();
@@ -1518,6 +1573,27 @@ export function computeDriverMonthlyEvolution(
       b = makeBucket();
       mMap.set(mk, b);
     }
+    return b;
+  };
+
+  for (const g of state.gits) {
+    const mk = parseTripMonthKey(g.dp, g.ds);
+    if (!mk) continue;
+    const mArr = gitsByMonth.get(mk) || [];
+    mArr.push(g);
+    gitsByMonth.set(mk, mArr);
+
+    const rawDriver = (g.b || '').trim();
+    const dKey = norm(rawDriver);
+    if (!dKey) continue;
+    if (normalizedTruckFilter !== 'ALL') {
+      const pl = plate(g.a);
+      const tDept = normalizeDeptName(pl ? state.fleet[pl]?.d : '');
+      if (tDept !== normalizedTruckFilter) continue;
+    }
+
+    monthKeySet.add(mk);
+    const b = ensureBucket(dKey, mk, rawDriver);
 
     const km = g.km > 0 ? g.km : 0;
     const w = km > 0 ? km : 1;
@@ -1563,6 +1639,58 @@ export function computeDriverMonthlyEvolution(
     driverDeptWeights.set(dKey, dw);
   }
 
+  // Attribute monthly Volvo Connect telemetry to drivers
+  const allGitsIndex = state.gits.length > 0 ? buildGitsPlateIndex(state.gits) : null;
+  const gitsIndexByMonth = new Map<string, Map<string, IndexedGitsRecord[]>>();
+  for (const v of state.volvo) {
+    const mk = v.monthKey;
+    if (!mk) continue;
+    const swappedName = swap(v.b).trim();
+    const dKey = norm(swappedName);
+    if (!dKey) continue;
+    const pl = plate(v.c);
+    const tDept = normalizeDeptName(pl ? state.fleet[pl]?.d : '');
+    if (normalizedTruckFilter !== 'ALL' && tDept !== normalizedTruckFilter) {
+      continue;
+    }
+
+    monthKeySet.add(mk);
+    const b = ensureBucket(dKey, mk, swappedName);
+
+    let mIndex = gitsIndexByMonth.get(mk);
+    if (!mIndex) {
+      const mGits = gitsByMonth.get(mk);
+      mIndex = mGits && mGits.length > 0 ? buildGitsPlateIndex(mGits) : allGitsIndex || new Map();
+      gitsIndexByMonth.set(mk, mIndex);
+    }
+
+    const c = compWithIndex(v, state, mIndex.size > 0 ? mIndex : allGitsIndex, tonnageCoeff, 0);
+    const kmV = v.d ?? 0;
+    const rowL = v.l ?? 0;
+    b.volvoKm += kmV;
+    if (kmV > 0 && rowL > 0) {
+      b.volvoLitri += (kmV * rowL) / 100;
+      b.volvoPlinNum += rowL * kmV;
+      b.volvoPlinDen += kmV;
+    } else if (v.litriVolvoAbs != null && v.litriVolvoAbs > 0) {
+      b.volvoLitri += v.litriVolvoAbs;
+    }
+    if (kmV > 0 && c.W != null && c.W > 0) {
+      b.volvoGolNum += c.W * kmV;
+      b.volvoGolDen += kmV;
+    }
+
+    const vDept =
+      (!isNonOperationalDept(c.at) ? normalizeDeptName(c.at) : '') ||
+      (!isNonOperationalDept(c.z) ? normalizeDeptName(c.z) : '') ||
+      'EXTERN';
+    const w = kmV > 0 ? kmV : 1;
+    b.deptWeights[vDept] = (b.deptWeights[vDept] || 0) + w;
+    const dw = driverDeptWeights.get(dKey) || {};
+    dw[vDept] = (dw[vDept] || 0) + w;
+    driverDeptWeights.set(dKey, dw);
+  }
+
   const sortedMonthKeys = Array.from(monthKeySet).sort();
   const months = sortedMonthKeys.map((monthKey) => ({
     monthKey,
@@ -1582,6 +1710,11 @@ export function computeDriverMonthlyEvolution(
     let sumPlinDen = 0;
     let sumNormNum = 0;
     let sumNormDen = 0;
+    let sumVolvoKm = 0;
+    let sumVolvoGolNum = 0;
+    let sumVolvoGolDen = 0;
+    let sumVolvoPlinNum = 0;
+    let sumVolvoPlinDen = 0;
 
     let prevGol: number | null = null;
     let firstGol: number | null = null;
@@ -1603,12 +1736,21 @@ export function computeDriverMonthlyEvolution(
       sumNormNum += b.normNum;
       sumNormDen += b.normDen;
 
+      sumVolvoKm += b.volvoKm;
+      sumVolvoGolNum += b.volvoGolNum;
+      sumVolvoGolDen += b.volvoGolDen;
+      sumVolvoPlinNum += b.volvoPlinNum;
+      sumVolvoPlinDen += b.volvoPlinDen;
+
       const avgGol = b.golDen > 0 ? b.golNum / b.golDen : null;
       const avgPlin = b.plinDen > 0 ? b.plinNum / b.plinDen : null;
       const avgNormat = b.normDen > 0 ? b.normNum / b.normDen : null;
       const diffFromNorm =
         avgGol != null && avgNormat != null ? avgGol - avgNormat : null;
       const avgTon = b.tonDen > 0 ? b.tonNum / b.tonDen : null;
+
+      const volvoAvgGol = b.volvoGolDen > 0 ? b.volvoGolNum / b.volvoGolDen : null;
+      const volvoAvgPlin = b.volvoPlinDen > 0 ? b.volvoPlinNum / b.volvoPlinDen : null;
 
       const deltaGolPrev =
         avgGol != null && prevGol != null ? avgGol - prevGol : null;
@@ -1633,6 +1775,10 @@ export function computeDriverMonthlyEvolution(
         diffFromNorm,
         avgTon,
         deltaGolPrev,
+        volvoKm: Math.round(b.volvoKm),
+        volvoLitri: Math.round(b.volvoLitri),
+        volvoAvgGol,
+        volvoAvgPlin,
       };
     }
 
@@ -1647,6 +1793,8 @@ export function computeDriverMonthlyEvolution(
       firstGol != null && latestGol != null && activeMonthsCount > 1
         ? latestGol - firstGol
         : null;
+    const overallVolvoAvgGol = sumVolvoGolDen > 0 ? sumVolvoGolNum / sumVolvoGolDen : null;
+    const overallVolvoAvgPlin = sumVolvoPlinDen > 0 ? sumVolvoPlinNum / sumVolvoPlinDen : null;
 
     // Resolve driver department: prefer explicit state.dept, only fallback when empty/non-operational
     const explicitDept = normalizeDeptName(state.dept[driverKey]);
@@ -1677,22 +1825,35 @@ export function computeDriverMonthlyEvolution(
       latestAvgGol: latestGol,
       latestDeltaGol,
       overallSlopeGol,
+      overallVolvoKm: Math.round(sumVolvoKm),
+      overallVolvoAvgGol,
+      overallVolvoAvgPlin,
       monthsMap,
     });
   }
 
-  drivers.sort((a, b) => b.totalKm - a.totalKm || a.displayName.localeCompare(b.displayName));
+  drivers.sort((a, b) => b.totalKm - a.totalKm || (b.overallVolvoKm ?? 0) - (a.overallVolvoKm ?? 0) || a.displayName.localeCompare(b.displayName));
 
   return { months, drivers };
 }
 
-export function getAvailableGitsYears(gits: GitsRecord[]): number[] {
+export function getAvailableGitsYears(
+  gits: GitsRecord[],
+  volvo?: VolvoRawRow[]
+): number[] {
   const years = new Set<number>();
   for (const g of gits) {
     const mk = parseTripMonthKey(g.dp, g.ds);
     if (!mk) continue;
     const y = Number(mk.slice(0, 4));
     if (Number.isFinite(y)) years.add(y);
+  }
+  if (volvo) {
+    for (const v of volvo) {
+      if (!v.monthKey) continue;
+      const y = Number(v.monthKey.slice(0, 4));
+      if (Number.isFinite(y)) years.add(y);
+    }
   }
   return Array.from(years).sort((a, b) => b - a);
 }
@@ -1725,6 +1886,12 @@ export function computeAnnualReport(
     normDen: number;
     tonNum: number;
     tonDen: number;
+    volvoKm: number;
+    volvoLitri: number;
+    volvoPlinNum: number;
+    volvoPlinDen: number;
+    volvoGolNum: number;
+    volvoGolDen: number;
     trucks: Set<string>;
     drivers: Set<string>;
   }
@@ -1741,6 +1908,12 @@ export function computeAnnualReport(
     normDen: 0,
     tonNum: 0,
     tonDen: 0,
+    volvoKm: 0,
+    volvoLitri: 0,
+    volvoPlinNum: 0,
+    volvoPlinDen: 0,
+    volvoGolNum: 0,
+    volvoGolDen: 0,
     trucks: new Set<string>(),
     drivers: new Set<string>(),
   });
@@ -1766,9 +1939,48 @@ export function computeAnnualReport(
     plinDenTotal: number;
     golNumByDept: Record<string, number>;
     golDenByDept: Record<string, number>;
+    volvoKmTotal: number;
+    volvoKmByDept: Record<string, number>;
+    volvoLitriTotal: number;
+    volvoGolNumTotal: number;
+    volvoGolDenTotal: number;
+    volvoPlinNumTotal: number;
+    volvoPlinDenTotal: number;
+    volvoGolNumByDept: Record<string, number>;
+    volvoGolDenByDept: Record<string, number>;
   }
 
+  const makeMonthBucket = (): MonthBucket => ({
+    kmTotal: 0,
+    kmByDept: {},
+    litriTotal: 0,
+    golNumTotal: 0,
+    golDenTotal: 0,
+    plinNumTotal: 0,
+    plinDenTotal: 0,
+    golNumByDept: {},
+    golDenByDept: {},
+    volvoKmTotal: 0,
+    volvoKmByDept: {},
+    volvoLitriTotal: 0,
+    volvoGolNumTotal: 0,
+    volvoGolDenTotal: 0,
+    volvoPlinNumTotal: 0,
+    volvoPlinDenTotal: 0,
+    volvoGolNumByDept: {},
+    volvoGolDenByDept: {},
+  });
+
   const monthBuckets = new Map<string, MonthBucket>();
+  const ensureMonthBucket = (mk: string): MonthBucket => {
+    let mb = monthBuckets.get(mk);
+    if (!mb) {
+      mb = makeMonthBucket();
+      monthBuckets.set(mk, mb);
+    }
+    return mb;
+  };
+
   const allTrucks = new Set<string>();
   const allDrivers = new Set<string>();
 
@@ -1782,9 +1994,40 @@ export function computeAnnualReport(
   let totalNormNum = 0;
   let totalNormDen = 0;
 
+  let volvoTotalKm = 0;
+  let volvoTotalLitri = 0;
+  let volvoTotalPlinNum = 0;
+  let volvoTotalPlinDen = 0;
+  let volvoTotalGolNum = 0;
+  let volvoTotalGolDen = 0;
+
+  const yearGits: GitsRecord[] = [];
+  const gitsByMonth = new Map<string, GitsRecord[]>();
+  const monthPairWeights = new Map<string, Map<string, Record<string, number>>>();
+  const yearPairWeights = new Map<string, Record<string, number>>();
+
+  const addPairWeight = (
+    target: Map<string, Record<string, number>>,
+    pk: string,
+    d: string,
+    w: number
+  ) => {
+    let rec = target.get(pk);
+    if (!rec) {
+      rec = {};
+      target.set(pk, rec);
+    }
+    rec[d] = (rec[d] || 0) + w;
+  };
+
   for (const g of state.gits) {
     const mk = parseTripMonthKey(g.dp, g.ds);
     if (!mk || !mk.startsWith(prefix)) continue;
+
+    yearGits.push(g);
+    const mArr = gitsByMonth.get(mk) || [];
+    mArr.push(g);
+    gitsByMonth.set(mk, mArr);
 
     const d = resolveGitsTripDept(g, state, comunitateMinDays);
     const km = g.km > 0 ? g.km : 0;
@@ -1792,6 +2035,24 @@ export function computeAnnualReport(
     const pl = plate(g.a);
     const dr = norm(g.b);
     const normVal = resolveTripNormConsumption(g, state, d);
+
+    const pw = km > 0 ? km : 1;
+    let mPwMap = monthPairWeights.get(mk);
+    if (!mPwMap) {
+      mPwMap = new Map<string, Record<string, number>>();
+      monthPairWeights.set(mk, mPwMap);
+    }
+    if (pl && dr) {
+      addPairWeight(mPwMap, `${pl}|${dr}`, d, pw);
+      addPairWeight(yearPairWeights, `${pl}|${dr}`, d, pw);
+    }
+    if (pl && g.c) {
+      const dr2 = norm(g.c);
+      if (dr2) {
+        addPairWeight(mPwMap, `${pl}|${dr2}`, d, pw);
+        addPairWeight(yearPairWeights, `${pl}|${dr2}`, d, pw);
+      }
+    }
 
     totalTrips++;
     totalKm += km;
@@ -1806,22 +2067,7 @@ export function computeAnnualReport(
     if (pl) da.trucks.add(pl);
     if (dr) da.drivers.add(dr);
 
-    let mb = monthBuckets.get(mk);
-    if (!mb) {
-      mb = {
-        kmTotal: 0,
-        kmByDept: {},
-        litriTotal: 0,
-        golNumTotal: 0,
-        golDenTotal: 0,
-        plinNumTotal: 0,
-        plinDenTotal: 0,
-        golNumByDept: {},
-        golDenByDept: {},
-      };
-      monthBuckets.set(mk, mb);
-    }
-
+    const mb = ensureMonthBucket(mk);
     mb.kmTotal += km;
     mb.kmByDept[d] = (mb.kmByDept[d] || 0) + km;
     mb.litriTotal += litri;
@@ -1871,12 +2117,111 @@ export function computeAnnualReport(
     }
   }
 
+  // Aggregate Volvo Connect rows belonging to `year` (via v.monthKey)
+  const yearVolvo = state.volvo.filter((v) => v.monthKey?.startsWith(prefix));
+  if (yearVolvo.length > 0) {
+    const yearGitsIndex = yearGits.length > 0 ? buildGitsPlateIndex(yearGits) : null;
+    const monthGitsIndices = new Map<string, Map<string, IndexedGitsRecord[]>>();
+
+    for (const v of yearVolvo) {
+      const mk = v.monthKey as string;
+      let mIndex = monthGitsIndices.get(mk);
+      if (!mIndex) {
+        const mGits = gitsByMonth.get(mk);
+        mIndex = mGits && mGits.length > 0 ? buildGitsPlateIndex(mGits) : yearGitsIndex || new Map();
+        monthGitsIndices.set(mk, mIndex);
+      }
+      const c = compWithIndex(v, state, mIndex.size > 0 ? mIndex : yearGitsIndex, tonnageCoeff, 0);
+      const kmV = v.d ?? 0;
+      const rowL = v.l ?? 0;
+      const rowLitri =
+        kmV > 0 && rowL > 0
+          ? (kmV * rowL) / 100
+          : v.litriVolvoAbs != null && v.litriVolvoAbs > 0
+            ? v.litriVolvoAbs
+            : 0;
+      const pl = c.pl || plate(v.c);
+      const dr = norm(c.name);
+      if (pl) allTrucks.add(pl);
+      if (dr) allDrivers.add(dr);
+
+      volvoTotalKm += kmV;
+      volvoTotalLitri += rowLitri;
+      if (kmV > 0 && rowL > 0) {
+        volvoTotalPlinNum += rowL * kmV;
+        volvoTotalPlinDen += kmV;
+      }
+      if (kmV > 0 && c.W != null && c.W > 0) {
+        volvoTotalGolNum += c.W * kmV;
+        volvoTotalGolDen += kmV;
+      }
+
+      const mb = ensureMonthBucket(mk);
+      mb.volvoKmTotal += kmV;
+      mb.volvoLitriTotal += rowLitri;
+      if (kmV > 0 && rowL > 0) {
+        mb.volvoPlinNumTotal += rowL * kmV;
+        mb.volvoPlinDenTotal += kmV;
+      }
+      if (kmV > 0 && c.W != null && c.W > 0) {
+        mb.volvoGolNumTotal += c.W * kmV;
+        mb.volvoGolDenTotal += kmV;
+      }
+
+      const pk = `${pl}|${dr}`;
+      const weightsMap =
+        monthPairWeights.get(mk)?.get(pk) || yearPairWeights.get(pk);
+      let totalW = 0;
+      if (weightsMap) {
+        for (const val of Object.values(weightsMap)) totalW += val;
+      }
+
+      const addShare = (d: string, share: number) => {
+        if (share <= 0) return;
+        const da = ensureDeptAcc(d);
+        const wKm = kmV * share;
+        const wLit = rowLitri * share;
+        da.volvoKm += wKm;
+        da.volvoLitri += wLit;
+        if (pl) da.trucks.add(pl);
+        if (dr) da.drivers.add(dr);
+        if (wKm > 0 && rowL > 0) {
+          da.volvoPlinNum += rowL * wKm;
+          da.volvoPlinDen += wKm;
+        }
+        if (wKm > 0 && c.W != null && c.W > 0) {
+          da.volvoGolNum += c.W * wKm;
+          da.volvoGolDen += wKm;
+          mb.volvoGolNumByDept[d] = (mb.volvoGolNumByDept[d] || 0) + c.W * wKm;
+          mb.volvoGolDenByDept[d] = (mb.volvoGolDenByDept[d] || 0) + wKm;
+        }
+        mb.volvoKmByDept[d] = (mb.volvoKmByDept[d] || 0) + wKm;
+      };
+
+      if (weightsMap && totalW > 0) {
+        for (const [d, val] of Object.entries(weightsMap)) {
+          if (val > 0) addShare(d, val / totalW);
+        }
+      } else {
+        const atDate = resolveDriverDeptAtDate(c.name, `${mk}-15`, state.dept, state.deptHistory);
+        const candDriver = !isNonOperationalDept(atDate)
+          ? normalizeDeptName(atDate)
+          : !isNonOperationalDept(c.at)
+            ? normalizeDeptName(c.at)
+            : '';
+        const candTruck = !isNonOperationalDept(c.z) ? normalizeDeptName(c.z) : '';
+        addShare(candDriver || candTruck || 'EXTERN', 1);
+      }
+    }
+  }
+
   const activeDepartments = baseDepts.filter(
     (d) =>
       d === 'EXTERN' ||
       d === 'INTERN' ||
       d === 'COMUNITATE' ||
       deptAcc[d].tripsCount > 0 ||
+      deptAcc[d].volvoKm > 0 ||
       (state.customDepartments || []).includes(d)
   );
 
@@ -1897,6 +2242,10 @@ export function computeAnnualReport(
       avgTon: a.tonDen > 0 ? a.tonNum / a.tonDen : null,
       truckCount: a.trucks.size,
       driverCount: a.drivers.size,
+      volvoKm: Math.round(a.volvoKm),
+      volvoLitri: Math.round(a.volvoLitri),
+      volvoAvgPlin: a.volvoPlinDen > 0 ? a.volvoPlinNum / a.volvoPlinDen : null,
+      volvoAvgGol: a.volvoGolDen > 0 ? a.volvoGolNum / a.volvoGolDen : null,
     };
   }
 
@@ -1911,6 +2260,16 @@ export function computeAnnualReport(
   const cumGolNumDept: Record<string, number> = {};
   const cumGolDenDept: Record<string, number> = {};
 
+  let cumVolvoKmTotal = 0;
+  const cumVolvoKmDept: Record<string, number> = {};
+  let cumVolvoLitriTotal = 0;
+  let cumVolvoGolNum = 0;
+  let cumVolvoGolDen = 0;
+  let cumVolvoPlinNum = 0;
+  let cumVolvoPlinDen = 0;
+  const cumVolvoGolNumDept: Record<string, number> = {};
+  const cumVolvoGolDenDept: Record<string, number> = {};
+
   const months: AnnualMonthPoint[] = sortedMonths.map((monthKey) => {
     const mb = monthBuckets.get(monthKey)!;
     cumKmTotal += mb.kmTotal;
@@ -1920,6 +2279,13 @@ export function computeAnnualReport(
     cumPlinNum += mb.plinNumTotal;
     cumPlinDen += mb.plinDenTotal;
 
+    cumVolvoKmTotal += mb.volvoKmTotal;
+    cumVolvoLitriTotal += mb.volvoLitriTotal;
+    cumVolvoGolNum += mb.volvoGolNumTotal;
+    cumVolvoGolDen += mb.volvoGolDenTotal;
+    cumVolvoPlinNum += mb.volvoPlinNumTotal;
+    cumVolvoPlinDen += mb.volvoPlinDenTotal;
+
     const round2 = (v: number | null) =>
       v != null && Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
 
@@ -1927,6 +2293,11 @@ export function computeAnnualReport(
     const avgGolByDept: Record<string, number | null> = {};
     const cumKmByDept: Record<string, number> = {};
     const cumAvgGolByDept: Record<string, number | null> = {};
+
+    const volvoKmByDept: Record<string, number> = {};
+    const volvoAvgGolByDept: Record<string, number | null> = {};
+    const cumVolvoKmByDept: Record<string, number> = {};
+    const cumVolvoAvgGolByDept: Record<string, number | null> = {};
 
     for (const d of activeDepartments) {
       const mKm = mb.kmByDept[d] || 0;
@@ -1941,6 +2312,20 @@ export function computeAnnualReport(
       cumKmByDept[d] = Math.round(cumKmDept[d]);
       cumAvgGolByDept[d] = round2(
         cumGolDenDept[d] > 0 ? cumGolNumDept[d] / cumGolDenDept[d] : null
+      );
+
+      const mVKm = mb.volvoKmByDept[d] || 0;
+      const mVGolDen = mb.volvoGolDenByDept[d] || 0;
+      const mVGolNum = mb.volvoGolNumByDept[d] || 0;
+      cumVolvoKmDept[d] = (cumVolvoKmDept[d] || 0) + mVKm;
+      cumVolvoGolNumDept[d] = (cumVolvoGolNumDept[d] || 0) + mVGolNum;
+      cumVolvoGolDenDept[d] = (cumVolvoGolDenDept[d] || 0) + mVGolDen;
+
+      volvoKmByDept[d] = Math.round(mVKm);
+      volvoAvgGolByDept[d] = round2(mVGolDen > 0 ? mVGolNum / mVGolDen : null);
+      cumVolvoKmByDept[d] = Math.round(cumVolvoKmDept[d]);
+      cumVolvoAvgGolByDept[d] = round2(
+        cumVolvoGolDenDept[d] > 0 ? cumVolvoGolNumDept[d] / cumVolvoGolDenDept[d] : null
       );
     }
 
@@ -1968,6 +2353,18 @@ export function computeAnnualReport(
       cumAvgGolIntern: cumAvgGolByDept.INTERN ?? null,
       cumAvgGolComunitate: cumAvgGolByDept.COMUNITATE ?? null,
       cumAvgGolByDept,
+      volvoKmTotal: Math.round(mb.volvoKmTotal),
+      volvoKmByDept,
+      volvoLitriTotal: Math.round(mb.volvoLitriTotal),
+      volvoAvgGolMonth: round2(mb.volvoGolDenTotal > 0 ? mb.volvoGolNumTotal / mb.volvoGolDenTotal : null),
+      volvoAvgPlinMonth: round2(mb.volvoPlinDenTotal > 0 ? mb.volvoPlinNumTotal / mb.volvoPlinDenTotal : null),
+      volvoAvgGolByDept,
+      cumVolvoKmTotal: Math.round(cumVolvoKmTotal),
+      cumVolvoKmByDept,
+      cumVolvoLitriTotal: Math.round(cumVolvoLitriTotal),
+      cumVolvoAvgGolTotal: round2(cumVolvoGolDen > 0 ? cumVolvoGolNum / cumVolvoGolDen : null),
+      cumVolvoAvgPlinTotal: round2(cumVolvoPlinDen > 0 ? cumVolvoPlinNum / cumVolvoPlinDen : null),
+      cumVolvoAvgGolByDept,
     };
   });
 
@@ -1979,6 +2376,10 @@ export function computeAnnualReport(
     avgPlin: totalPlinDen > 0 ? totalPlinNum / totalPlinDen : null,
     avgGol: totalGolDen > 0 ? totalGolNum / totalGolDen : null,
     avgNormat: totalNormDen > 0 ? totalNormNum / totalNormDen : null,
+    volvoTotalKm: Math.round(volvoTotalKm),
+    volvoTotalLitri: Math.round(volvoTotalLitri),
+    volvoAvgPlin: volvoTotalPlinDen > 0 ? volvoTotalPlinNum / volvoTotalPlinDen : null,
+    volvoAvgGol: volvoTotalGolDen > 0 ? volvoTotalGolNum / volvoTotalGolDen : null,
     truckCount: allTrucks.size,
     driverCount: allDrivers.size,
     departments: activeDepartments,
