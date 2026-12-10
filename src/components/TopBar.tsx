@@ -19,6 +19,7 @@ const TAB_TITLES: Record<SheetTab, { section: string; page: string }> = {
   evolutie_soferi: { section: 'Analiză șoferi', page: 'Evoluție Șoferi pe Luni' },
   analiza: { section: 'Rezultate', page: 'ANALIZA' },
   analiza2: { section: 'Rezultate', page: 'analiza 2' },
+  costuri: { section: 'Financiar', page: 'Calculator Costuri & Tarif Minim / KM' },
   volvo: { section: 'Date & Calcule', page: 'IMPORT VOLVO (49 coloane A–AW)' },
   gits: { section: 'Date sursă', page: 'GITS' },
   camioane: { section: 'Nomenclator', page: 'CAMIOANE' },

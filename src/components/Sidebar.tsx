@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Calculator,
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
@@ -101,6 +102,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       subtitle: '6 tabele clasament & grafice',
       count: '6 tabele',
       icon: <FileSpreadsheet className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: 'costuri',
+      label: 'Costuri & Tarif/KM',
+      subtitle: 'Calculator flotă Volvo',
+      count: '€/km',
+      icon: <Calculator className="h-4 w-4 shrink-0" />,
     },
     {
       id: 'volvo',

@@ -9,10 +9,11 @@ import {
 } from '../types/fleet';
 import {
   computeAnnualTop3Drivers,
+  expandComunitateTripsByMonth,
   fmtRo,
   getAvailableGitsYears,
+  getEffectiveTripMonthKey,
   normalizeDeptName,
-  parseTripMonthKey,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { UnregisteredDriversSuggestionCard } from './UnregisteredDriversSuggestionCard';
@@ -144,8 +145,12 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   onQuickSaveAllDrivers,
 }) => {
   const availableYears = useMemo(
-    () => getAvailableGitsYears(state.gits),
-    [state.gits]
+    () =>
+      getAvailableGitsYears(state.gits, undefined, {
+        state,
+        comunitateMinDays: settings.comunitateMinDays,
+      }),
+    [state, settings.comunitateMinDays]
   );
   const non2025Years = useMemo(
     () => availableYears.filter((y) => y !== 2025),
@@ -182,12 +187,17 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
   const yearMonthsCount = useMemo(() => {
     const prefix = `${selectedYear}-`;
     const set = new Set<string>();
-    for (const g of state.gits) {
-      const mk = parseTripMonthKey(g.dp, g.ds);
+    const expanded = expandComunitateTripsByMonth(
+      state.gits,
+      state,
+      settings.comunitateMinDays
+    );
+    for (const g of expanded) {
+      const mk = getEffectiveTripMonthKey(g);
       if (mk && mk.startsWith(prefix)) set.add(mk);
     }
     return Math.max(1, set.size);
-  }, [state.gits, selectedYear]);
+  }, [state, selectedYear, settings.comunitateMinDays]);
 
   const isInternDept = normalizeDeptName(deptFilter) === 'INTERN';
   const minKmCtrl = useChartMinKm(yearMonthsCount, isInternDept ? 500 : 10000);

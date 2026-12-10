@@ -149,8 +149,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   onToggleDeptInCharts,
 }) => {
   const availableYears = useMemo(
-    () => getAvailableGitsYears(state.gits, state.volvo),
-    [state.gits, state.volvo]
+    () =>
+      getAvailableGitsYears(state.gits, state.volvo, {
+        state,
+        comunitateMinDays,
+      }),
+    [state, comunitateMinDays]
   );
   const non2025Years = useMemo(
     () => availableYears.filter((y) => y !== 2025),
@@ -240,12 +244,16 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   }, [propDepartments, report.departments]);
 
   const visibleDepartments = useMemo(() => {
-    const base = propDepartments && propDepartments.length > 0 ? propDepartments : report.departments;
+    const base = (propDepartments && propDepartments.length > 0
+      ? propDepartments
+      : report.departments
+    ).filter((d) => !isNonOperationalDept(d));
+    const operationalReportDepts = report.departments.filter((d) => !isNonOperationalDept(d));
     if (deptFilter !== 'ALL') {
-      if (report.departments.includes(deptFilter)) return [deptFilter];
-      return base.includes(deptFilter) ? [deptFilter] : report.departments;
+      if (operationalReportDepts.includes(deptFilter)) return [deptFilter];
+      return base.includes(deptFilter) ? [deptFilter] : operationalReportDepts;
     }
-    return report.departments.filter((d) => isDeptIncludedInCharts(d, chartDepts));
+    return operationalReportDepts.filter((d) => isDeptIncludedInCharts(d, chartDepts));
   }, [propDepartments, report.departments, deptFilter, chartDepts]);
 
   const yearlyComparison = useMemo(() => {
@@ -389,7 +397,13 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             role="group"
             aria-label="Filtru departament Raport Anual"
           >
-            {['ALL', ...(propDepartments && propDepartments.length > 0 ? propDepartments : report.departments)].map((d) => {
+            {[
+              'ALL',
+              ...(propDepartments && propDepartments.length > 0
+                ? propDepartments
+                : report.departments
+              ).filter((d) => !isNonOperationalDept(d)),
+            ].map((d) => {
               const active = deptFilter === d;
               return (
                 <button

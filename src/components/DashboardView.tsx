@@ -30,20 +30,24 @@ import {
   UnregisteredDriverSuggestion,
 } from '../types/fleet';
 import {
+  buildVolvoDeptWeightIndex,
   computeExcessLiters,
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
   filterStateByMonth,
   fmtRo,
   getAllDepartments,
+  getDeptShareFromWeights,
   getDiffFromNorm,
   getRowStatus,
   isAutoExclusionDept,
+  isNonOperationalDept,
   norm,
   normalizeDeptName,
   plate,
   resolveGitsEmptyConsumption,
   resolveGitsTripDept,
+  resolveVolvoRowDeptWeights,
   toggleMonthSelection,
 } from '../utils/fleetEngine';
 import { useResizableColumns } from '../hooks/useResizableColumns';
@@ -52,6 +56,7 @@ import { StatusText } from './StatusText';
 import { DualScrollContainer } from './DualScrollContainer';
 import { MonthlyTrendChart } from './MonthlyTrendChart';
 import { MonthlyTargetChart } from './MonthlyTargetChart';
+import { MonthlySummaryMetricsBar } from './MonthlySummaryMetricsBar';
 import { AnnualReportSection } from './AnnualReportSection';
 import { AnnualTopDriversSection } from './AnnualTopDriversSection';
 import {
@@ -165,27 +170,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const set = new Set<string>(['EXTERN', 'INTERN', 'COMUNITATE']);
     for (const d of getAllDepartments(fullState)) {
       const clean = normalizeDeptName(d);
-      if (clean) set.add(clean);
+      if (clean && !isNonOperationalDept(clean)) set.add(clean);
     }
     for (const d of departments) {
       const clean = normalizeDeptName(d);
-      if (clean) set.add(clean);
+      if (clean && !isNonOperationalDept(clean)) set.add(clean);
     }
     for (const r of analizaRows) {
       const clean = normalizeDeptName(r.departament);
-      if (clean) set.add(clean);
+      if (clean && !isNonOperationalDept(clean)) set.add(clean);
     }
     return Array.from(set);
   }, [fullState, departments, analizaRows]);
 
-  const rowMatchesDept = (row: ComputedVolvoRow, targetDept: string): boolean => {
-    if (!targetDept || targetDept === 'ALL') return true;
-    const cleanTarget = normalizeDeptName(targetDept);
-    const dk = norm(row.c.name);
-    const registered = normalizeDeptName((dk ? fullState.dept?.[dk] : '') || row.c.at);
-    const effectiveDriverDept = registered || normalizeDeptName(row.c.dep || row.c.z);
-    return effectiveDriverDept === cleanTarget;
-  };
+  const volvoDeptWeightIndex = useMemo(
+    () => buildVolvoDeptWeightIndex(gits, fullState, settings.comunitateMinDays),
+    [gits, fullState, settings.comunitateMinDays]
+  );
 
   const deptGits = useMemo(() => {
     if (globalDeptFilter === 'ALL') return gits;
@@ -194,10 +195,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     );
   }, [gits, globalDeptFilter, fullState, settings.comunitateMinDays]);
 
-  const deptComputedVolvo = useMemo(() => {
-    if (globalDeptFilter === 'ALL') return computedVolvo;
-    return computedVolvo.filter((row) => rowMatchesDept(row, globalDeptFilter));
-  }, [computedVolvo, globalDeptFilter, fullState.dept]);
+  const deptVolvoEntries = useMemo(() => {
+    return computedVolvo
+      .map((row) => {
+        const weights = resolveVolvoRowDeptWeights(row, volvoDeptWeightIndex, fullState);
+        const { share, dominantDept } = getDeptShareFromWeights(weights, globalDeptFilter);
+        return { row, share, dominantDept };
+      })
+      .filter((entry) => entry.share > 0);
+  }, [computedVolvo, globalDeptFilter, volvoDeptWeightIndex, fullState]);
+
+  const deptComputedVolvo = useMemo(
+    () => deptVolvoEntries.map((e) => e.row),
+    [deptVolvoEntries]
+  );
+
+  const deptScaledVolvoRows = useMemo(
+    () =>
+      deptVolvoEntries.map(({ row, share }) =>
+        share >= 0.9999
+          ? row.r
+          : {
+              ...row.r,
+              d: row.r.d != null ? row.r.d * share : row.r.d,
+              litriVolvoAbs:
+                row.r.litriVolvoAbs != null ? row.r.litriVolvoAbs * share : row.r.litriVolvoAbs,
+            }
+      ),
+    [deptVolvoEntries]
+  );
 
   const deptAnalizaRows = useMemo(() => {
     if (globalDeptFilter === 'ALL') return analizaRows;
@@ -214,7 +240,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       deptHistory: fullState.deptHistory,
       tonnageCoeff: settings.tonnageCoeff,
       normRules: fullState.normRules,
-      volvo: deptComputedVolvo.map((x) => x.r),
+      volvo: deptScaledVolvoRows,
+      liquidatedDrivers,
+      excludedDrivers: fullState.excludedDrivers,
+      comunitateMinDays: settings.comunitateMinDays,
     });
   }, [
     globalDeptFilter,
@@ -224,11 +253,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     fullState.dept,
     fullState.deptHistory,
     settings.tonnageCoeff,
+    settings.comunitateMinDays,
     fullState.normRules,
-    deptComputedVolvo,
+    deptScaledVolvoRows,
+    liquidatedDrivers,
+    fullState.excludedDrivers,
   ]);
 
-  // Exclude liquidated, explicitly excluded & EXCLUS-dept drivers from active list display, while keeping ALL historical data in totals & analizaRows
+  // Exclude liquidated, explicitly excluded & auto-excluded-dept drivers from active list display, while keeping ALL historical data in totals & analizaRows
   const isDriverInactive = (nameKey: string): boolean =>
     Boolean(
       liquidatedDrivers[nameKey] ||
@@ -236,10 +268,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         isAutoExclusionDept(fullState.dept?.[nameKey])
     );
 
-  const activeComputedVolvo = useMemo(
+  const activeVolvoEntries = useMemo(
     () =>
-      deptComputedVolvo.filter((row) => !isDriverInactive(norm(row.c.name))),
-    [deptComputedVolvo, liquidatedDrivers, fullState.excludedDrivers, fullState.dept]
+      deptVolvoEntries.filter(({ row }) => !isDriverInactive(norm(row.c.name))),
+    [deptVolvoEntries, liquidatedDrivers, fullState.excludedDrivers, fullState.dept]
   );
 
   const kpis = useMemo(() => {
@@ -325,19 +357,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let totalLitersExcess = 0;
 
     // Historical fleet totals include ALL rows (including liquidated & excluded drivers)
-    for (const row of deptComputedVolvo) {
+    for (const { row, share } of deptVolvoEntries) {
       if (row.c.pl) {
         recordTruck(row.c.pl, uniqueVolvoTrucks);
       }
       recordDriver(row.c.name);
-      const kmV = row.r.d ?? 0;
+      const kmV = (row.r.d ?? 0) * share;
       totalKmVolvoDirect += kmV;
       if (kmV > 0 && (row.r.l ?? 0) > 0) {
         totalLitriVolvoEst += (kmV * (row.r.l as number)) / 100;
         volvoPlinNum += (row.r.l as number) * kmV;
         volvoPlinDen += kmV;
       } else if (row.r.litriVolvoAbs != null && row.r.litriVolvoAbs > 0) {
-        totalLitriVolvoEst += row.r.litriVolvoAbs;
+        totalLitriVolvoEst += row.r.litriVolvoAbs * share;
       }
       if (kmV > 0 && row.c.W != null && row.c.W > 0) {
         volvoGolNum += row.c.W * kmV;
@@ -353,7 +385,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
 
       const diff = getDiffFromNorm(row);
-      const liters = computeExcessLiters(diff, row.r.d);
+      const liters = computeExcessLiters(diff, kmV);
       const st = getRowStatus(row, settings.overLimitThreshold);
       if (st === 'Economie') {
         countEconomie++;
@@ -373,18 +405,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       string,
       { diffWeightedSum: number; weightSum: number; dept: string }
     >();
-    for (const row of activeComputedVolvo) {
+    for (const { row, share, dominantDept } of activeVolvoEntries) {
       const nKey = norm(row.c.name);
       if (!nKey) continue;
       uniqueActiveDrivers.add(nKey);
 
       const diff = getDiffFromNorm(row);
       if (diff == null) continue;
-      const w = (row.r.d ?? 0) > 0 ? (row.r.d as number) : (row.c.km ?? 0) > 0 ? (row.c.km as number) : 1;
+      const kmV = (row.r.d ?? 0) * share;
+      const w =
+        kmV > 0
+          ? kmV
+          : (row.c.km ?? 0) * share > 0
+            ? (row.c.km as number) * share
+            : share;
+      const resolvedDept =
+        globalDeptFilter !== 'ALL' ? globalDeptFilter : dominantDept || row.c.dep || '—';
       const prev = driverAgg.get(nKey) || {
         diffWeightedSum: 0,
         weightSum: 0,
-        dept: row.c.dep || '—',
+        dept: resolvedDept,
       };
       prev.diffWeightedSum += diff * w;
       prev.weightSum += w;
@@ -451,14 +491,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       deptOverBreakdown,
     };
   }, [
-    deptComputedVolvo,
-    activeComputedVolvo,
+    deptVolvoEntries,
+    activeVolvoEntries,
     deptAnalizaRows,
     deptGits,
     fleet,
     liquidatedDrivers,
     fullState.excludedDrivers,
     fullState.dept,
+    globalDeptFilter,
     settings.overLimitThreshold,
     settings.tonnageCoeff,
     settings.comunitateMinDays,
@@ -468,9 +509,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const defaultTargetGol = useMemo(() => {
     let sum = 0;
     let weight = 0;
-    for (const row of deptComputedVolvo) {
+    for (const { row, share } of deptVolvoEntries) {
       if (row.c.V != null && row.c.V > 0) {
-        const w = (row.r.d ?? 0) > 0 ? (row.r.d as number) : 1;
+        const kmV = (row.r.d ?? 0) * share;
+        const w = kmV > 0 ? kmV : share;
         sum += row.c.V * w;
         weight += w;
       }
@@ -480,16 +522,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .filter(
         (t) =>
           !t.vanduta &&
+          !t.exclusDinCalcul &&
+          !isAutoExclusionDept(t.d) &&
           t.n != null &&
           t.n > 0 &&
-          (globalDeptFilter === 'ALL' || normalizeDeptName(t.d) === globalDeptFilter)
+          (globalDeptFilter === 'ALL' ||
+            globalDeptFilter === 'COMUNITATE' ||
+            normalizeDeptName(t.d) === globalDeptFilter)
       )
       .map((t) => t.n as number);
     if (norms.length > 0) {
       return norms.reduce((a, b) => a + b, 0) / norms.length;
     }
     return null;
-  }, [deptComputedVolvo, fleet, globalDeptFilter]);
+  }, [deptVolvoEntries, fleet, globalDeptFilter]);
 
   const maxDeptKm = useMemo(
     () =>
@@ -506,24 +552,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const { filteredRows, deptStatusCounts } = useMemo(() => {
-    const withMeta = allActiveVolvoForTable.map((row) => {
-      const diff = getDiffFromNorm(row);
-      return {
-        row,
-        diff,
-        liters: computeExcessLiters(diff, row.r.d),
-        status: getRowStatus(row, settings.overLimitThreshold),
-        isSold: Boolean(fleet[row.c.pl]?.vanduta),
-      };
-    });
-
+    const cleanDriverDept =
+      deptFilter === 'ALL' ? 'ALL' : normalizeDeptName(deptFilter);
     const cleanTruckDept =
       truckDeptFilter === 'ALL' ? 'ALL' : normalizeDeptName(truckDeptFilter);
-    const byDept = withMeta.filter(
-      (x) =>
-        rowMatchesDept(x.row, deptFilter) &&
-        (cleanTruckDept === 'ALL' || normalizeDeptName(x.row.c.z) === cleanTruckDept)
-    );
+
+    const byDept = allActiveVolvoForTable
+      .map((row) => {
+        const weights = resolveVolvoRowDeptWeights(row, volvoDeptWeightIndex, fullState);
+        const { share, dominantDept } = getDeptShareFromWeights(weights, cleanDriverDept);
+        if (share <= 0) return null;
+        if (cleanTruckDept !== 'ALL') {
+          const matchesMaster = normalizeDeptName(row.c.z) === cleanTruckDept;
+          const matchesPlateGits =
+            (volvoDeptWeightIndex.plateWeights.get(row.c.pl)?.[cleanTruckDept] ?? 0) > 0;
+          if (!matchesMaster && !matchesPlateGits) return null;
+        }
+        const rowKm = (row.r.d ?? 0) * share;
+        const diff = getDiffFromNorm(row);
+        return {
+          row,
+          rowKm,
+          displayDept:
+            cleanDriverDept !== 'ALL'
+              ? cleanDriverDept
+              : dominantDept || row.c.dep,
+          diff,
+          liters: computeExcessLiters(diff, rowKm),
+          status: getRowStatus(row, settings.overLimitThreshold),
+          isSold: Boolean(fleet[row.c.pl]?.vanduta),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
 
     const counts = {
       ALL: byDept.length,
@@ -538,17 +598,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     return {
-      filteredRows: list.sort((a, b) => (b.row.r.d ?? 0) - (a.row.r.d ?? 0)),
+      filteredRows: list.sort((a, b) => b.rowKm - a.rowKm),
       deptStatusCounts: counts,
     };
   }, [
     allActiveVolvoForTable,
+    volvoDeptWeightIndex,
+    fullState,
     fleet,
     settings.overLimitThreshold,
     statusFilter,
     deptFilter,
     truckDeptFilter,
-    fullState.dept,
   ]);
 
   const isDefaultSettings =
@@ -569,8 +630,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       : `${selectedMonths.length} luni selectate`;
 
   const effectivePeriodState = useMemo(
-    () => periodState ?? filterStateByMonth(fullState, selectedMonths, include2025),
-    [periodState, fullState, selectedMonths, include2025]
+    () =>
+      periodState ??
+      filterStateByMonth(
+        fullState,
+        selectedMonths,
+        include2025,
+        settings.comunitateMinDays
+      ),
+    [periodState, fullState, selectedMonths, include2025, settings.comunitateMinDays]
   );
 
   const handleExportDashboardPdf = async () => {
@@ -843,6 +911,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div ref={captureContainerRef} className="space-y-4">
         {computedVolvo.length === 0 ? (
           <div className="space-y-5">
+            {deptMonthlyTrend.length > 0 && (
+              <MonthlySummaryMetricsBar
+                data={deptMonthlyTrend}
+                minKmPerMonth={globalDeptFilter === 'INTERN' ? 500 : 10000}
+              />
+            )}
             {!hideCharts && deptMonthlyTrend.length > 0 && (
               <div className="space-y-4">
                 <MonthlyTargetChart
@@ -971,7 +1045,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                   <span className="font-sans text-slate-500">Volvo ({kpis.truckCountVolvo} cam.):</span>
                   <span className="font-semibold text-slate-800 tabular-nums">
-                    {kpis.totalKmVolvo.toLocaleString('ro-RO')} km
+                    {Math.round(kpis.totalKmVolvo).toLocaleString('ro-RO')} km
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
@@ -1080,6 +1154,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           </div>
+
+          {deptMonthlyTrend.length > 0 && (
+            <MonthlySummaryMetricsBar
+              data={deptMonthlyTrend}
+              minKmPerMonth={globalDeptFilter === 'INTERN' ? 500 : 10000}
+            />
+          )}
 
           {/* Recharts Monthly Evolution vs Target & Compact Monthly Cards */}
           {!hideCharts && (
@@ -1359,7 +1440,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.slice(0, 150).map(({ row, diff, liters, status, isSold }) => {
+                  {filteredRows.slice(0, 150).map(({ row, rowKm, displayDept, diff, liters, status, isSold }) => {
                     const soferW = getWidth('sofer');
                     const camW = getWidth('camion');
                     const deptW = getWidth('dept');
@@ -1393,13 +1474,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         style={{ width: `${deptW}px`, minWidth: `${deptW}px`, maxWidth: `${deptW}px` }}
                         className="border-b border-slate-100 px-2 py-2 text-slate-600 whitespace-normal break-words leading-tight align-top"
                       >
-                        {row.c.dep}
+                        {displayDept}
                       </td>
                       <td
                         style={{ width: `${kmW}px`, minWidth: `${kmW}px`, maxWidth: `${kmW}px` }}
                         className="border-b border-slate-100 px-2 py-2 text-right font-mono-num text-slate-800 whitespace-nowrap align-top"
                       >
-                        {Math.round(row.r.d ?? 0).toLocaleString('ro-RO')}
+                        {Math.round(rowKm).toLocaleString('ro-RO')}
                       </td>
                       <td
                         style={{ width: `${wCol}px`, minWidth: `${wCol}px`, maxWidth: `${wCol}px` }}

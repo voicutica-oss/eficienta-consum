@@ -57,6 +57,7 @@ interface GitsTableViewProps {
   mismatchCount?: number;
   onOpenMismatchModal?: () => void;
   onUpdateTripCalcDept?: (indexOrIndices: number | number[], calcDept: string | undefined) => void;
+  onUpdateTripTara?: (index: number, tara: string | undefined) => void;
   onApplyTripDeptScope?: (
     indexOrIndices: number | number[],
     targetDept: string,
@@ -82,8 +83,8 @@ interface PendingTripDeptScope {
   effectiveDate: string;
 }
 
-const GITS_KEYS: (keyof GitsRecord)[] = ['a', 'b', 'c', 'dp', 'ds', 'km', 'l', 'full', 'emp', 't'];
-const STRING_COLS = new Set<keyof GitsRecord>(['a', 'b', 'c', 'dp', 'ds']);
+const GITS_KEYS: (keyof GitsRecord)[] = ['a', 'b', 'c', 'dp', 'ds', 'km', 'l', 'full', 'emp', 't', 'tara'];
+const STRING_COLS = new Set<keyof GitsRecord>(['a', 'b', 'c', 'dp', 'ds', 'tara']);
 const PAGE_SIZE = 100;
 
 const DEFAULT_WIDTHS: Record<string, number> = {
@@ -97,6 +98,7 @@ const DEFAULT_WIDTHS: Record<string, number> = {
   full: 110,
   emp: 110,
   t: 138,
+  tara: 124,
   calcDept: 168,
   act: 42,
 };
@@ -109,6 +111,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   mismatchCount = 0,
   onOpenMismatchModal,
   onUpdateTripCalcDept,
+  onUpdateTripTara,
   onApplyTripDeptScope,
   searchQuery,
   onAddTrip,
@@ -125,6 +128,13 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   const [viewMode, setViewMode] = useState<'flat' | 'grouped'>('flat');
   const [expandedDrivers, setExpandedDrivers] = useState<Record<string, boolean>>({});
   const [pendingScope, setPendingScope] = useState<PendingTripDeptScope | null>(null);
+  const [editingTaraIdx, setEditingTaraIdx] = useState<number | null>(null);
+  const [editingTaraVal, setEditingTaraVal] = useState('');
+
+  const hasTaraColumn = useMemo(
+    () => gits.some((row) => row.tara !== undefined),
+    [gits]
+  );
 
   const showCalcDeptCol = Boolean(resolveState && onUpdateTripCalcDept);
   const operationalDepartments = useMemo(
@@ -133,7 +143,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   );
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_gits_v4',
+    'cf_cols_gits_v5',
     { _rowNum: 36, ...DEFAULT_WIDTHS },
     36
   );
@@ -154,6 +164,8 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
     full: '',
     emp: '',
     t: '',
+    tara: '',
+    taraBlankComunitate: false,
     calcDept: '',
   });
 
@@ -175,7 +187,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   const filtered = useMemo(() => {
     const q = norm(searchQuery);
     const out = indexedRows.filter(({ row }) => {
-      if (q && !norm(`${row.a} ${row.b} ${row.c}`).includes(q)) return false;
+      if (q && !norm(`${row.a} ${row.b} ${row.c} ${row.tara ?? ''}`).includes(q)) return false;
       for (const [k, flt] of Object.entries(colFilters)) {
         const val = row[k as keyof GitsRecord];
         if (!matchColumnFilter(val, flt)) return false;
@@ -359,6 +371,9 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
   const submitAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTrip.a.trim() || !newTrip.b.trim()) return;
+    const taraTrim = newTrip.tara.trim();
+    const includeTaraField =
+      hasTaraColumn || newTrip.taraBlankComunitate || taraTrim !== '';
     onAddTrip({
       a: newTrip.a.trim().toUpperCase(),
       b: newTrip.b.trim(),
@@ -370,6 +385,9 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       full: parseNum(newTrip.full),
       emp: parseNum(newTrip.emp),
       t: parseNum(newTrip.t) || 0,
+      ...(includeTaraField
+        ? { tara: newTrip.taraBlankComunitate ? '' : taraTrim }
+        : {}),
       ...(newTrip.calcDept ? { calcDept: newTrip.calcDept } : {}),
     });
     setNewTrip({
@@ -383,6 +401,8 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       full: '',
       emp: '',
       t: '',
+      tara: '',
+      taraBlankComunitate: false,
       calcDept: '',
     });
     setShowAddForm(false);
@@ -543,17 +563,41 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
             onChange={(e) => setNewTrip((p) => ({ ...p, emp: e.target.value }))}
             className="rounded-md border border-slate-200 px-2.5 py-1.5"
           />
-          <div className="flex items-center gap-2">
+          <input
+            placeholder="Tonaj"
+            inputMode="decimal"
+            value={newTrip.t}
+            onChange={(e) => setNewTrip((p) => ({ ...p, t: e.target.value }))}
+            className="rounded-md border border-slate-200 px-2.5 py-1.5"
+          />
+          <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center gap-2">
             <input
-              placeholder="Tonaj"
-              inputMode="decimal"
-              value={newTrip.t}
-              onChange={(e) => setNewTrip((p) => ({ ...p, t: e.target.value }))}
-              className="w-full rounded-md border border-slate-200 px-2.5 py-1.5"
+              placeholder="Țară (ex: DE, IT — lasă gol pt. Comunitate)"
+              value={newTrip.taraBlankComunitate ? '' : newTrip.tara}
+              disabled={newTrip.taraBlankComunitate}
+              onChange={(e) => setNewTrip((p) => ({ ...p, tara: e.target.value }))}
+              className="flex-1 min-w-[200px] rounded-md border border-slate-200 px-2.5 py-1.5 disabled:bg-slate-100"
             />
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={newTrip.taraBlankComunitate}
+                onChange={(e) =>
+                  setNewTrip((p) => ({
+                    ...p,
+                    taraBlankComunitate: e.target.checked,
+                    tara: e.target.checked ? '' : p.tara,
+                  }))
+                }
+                className="rounded border-slate-300 text-emerald-700"
+              />
+              <span>Țară goală = Comunitate (împărțit pe luni)</span>
+            </label>
+          </div>
+          <div className="flex items-center justify-end gap-2">
             <button
               type="submit"
-              className="rounded-xl bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800 transition-colors shrink-0"
+              className="rounded-xl bg-slate-900 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800 transition-colors shrink-0"
             >
               Salvează
             </button>
@@ -762,6 +806,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                             <th className="px-2.5 py-2 text-right font-bold">Plin</th>
                             <th className="px-2.5 py-2 text-right font-bold">Gol</th>
                             <th className="px-2.5 py-2 text-right font-bold">Tonaj</th>
+                            <th className="px-2.5 py-2 text-left font-bold">Țară</th>
                             {showCalcDeptCol && (
                               <th className="px-2.5 py-2 text-left font-bold">
                                 CONSUM / DEPT. CALCUL
@@ -807,6 +852,21 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap">
                                   {fmtCell(row.t)}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-left font-sans whitespace-nowrap">
+                                  {row.tara !== undefined ? (
+                                    row.tara.trim() !== '' ? (
+                                      <span className="text-slate-800 font-medium">{row.tara}</span>
+                                    ) : resolvedDept === 'COMUNITATE' ? (
+                                      <span className="rounded bg-violet-50 border border-violet-200 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">
+                                        Gol → Comunitate
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">Gol</span>
+                                    )
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
                                 </td>
                                 {showCalcDeptCol && resolveState && onUpdateTripCalcDept && (
                                   <td
@@ -1147,6 +1207,75 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                         const val = row[key];
                         const isNum = typeof val === 'number';
                         const w = getWidth(key);
+
+                        if (key === 'tara') {
+                          const isEditing = editingTaraIdx === originalIndex;
+                          const taraStr = row.tara !== undefined ? row.tara.trim() : undefined;
+                          return (
+                            <td
+                              key={key}
+                              style={{
+                                width: `${w}px`,
+                                minWidth: `${w}px`,
+                                maxWidth: `${w}px`,
+                              }}
+                              onClick={() => {
+                                if (!onUpdateTripTara || isEditing) return;
+                                setEditingTaraIdx(originalIndex);
+                                setEditingTaraVal(row.tara ?? '');
+                              }}
+                              title={
+                                onUpdateTripTara
+                                  ? 'Click pentru a edita Țara (gol = Comunitate dacă e cursă Extern/Comunitate)'
+                                  : undefined
+                              }
+                              className={`border-r border-b border-slate-200 px-1.5 py-1 align-top leading-tight text-left font-sans ${
+                                onUpdateTripTara ? 'cursor-pointer hover:bg-slate-50' : 'bg-white'
+                              } ${
+                                taraStr === '' && resolvedDept === 'COMUNITATE'
+                                  ? 'bg-violet-50/60'
+                                  : 'bg-white'
+                              }`}
+                            >
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={editingTaraVal}
+                                  placeholder="gol = Comunitate"
+                                  onChange={(e) => setEditingTaraVal(e.target.value)}
+                                  onBlur={() => {
+                                    onUpdateTripTara?.(originalIndex, editingTaraVal.trim());
+                                    setEditingTaraIdx(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      onUpdateTripTara?.(originalIndex, editingTaraVal.trim());
+                                      setEditingTaraIdx(null);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingTaraIdx(null);
+                                    }
+                                  }}
+                                  className="w-full rounded border border-slate-400 bg-white px-1 py-0.5 text-[11px] font-sans focus:outline-none"
+                                />
+                              ) : taraStr !== undefined ? (
+                                taraStr !== '' ? (
+                                  <span className="text-slate-800">{taraStr}</span>
+                                ) : resolvedDept === 'COMUNITATE' ? (
+                                  <span className="inline-block rounded bg-violet-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-violet-900">
+                                    Gol → Comunitate
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">Gol</span>
+                                )
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                          );
+                        }
+
                         return (
                           <td
                             key={key}

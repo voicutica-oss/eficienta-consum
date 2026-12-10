@@ -1024,7 +1024,9 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
             {[
               { key: 'ALL', label: `Toate (${allPlates.length})` },
               { key: 'INCOMPLETE', label: `Incomplete (${stats.incomplete})` },
-              ...departments.map((d) => ({ key: d, label: d })),
+              ...departments
+                .filter((d) => !isAutoExclusionDept(d))
+                .map((d) => ({ key: d, label: d })),
               { key: 'ALT_CONSUM', label: `Alt consum (${stats.altConsumCount})` },
               { key: 'EXCLUS', label: `Excluse (${stats.excludedCount})` },
               { key: 'SOLD', label: `Vândute (${stats.sold})` },
@@ -1265,7 +1267,7 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
                       className={`border-r border-b border-slate-200 p-0 ${incField(meta.d)}`}
                     >
                       <select
-                        value={meta.d || ''}
+                        value={isAutoExclusionDept(meta.d) ? EXCLUSION_DEPARTMENT : meta.d || ''}
                         onChange={(e) => onUpdateTruck(p, 'd', e.target.value)}
                         className="w-full bg-transparent px-2 py-2 font-medium focus:outline-2 focus:outline-slate-600"
                       >

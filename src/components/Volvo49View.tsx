@@ -140,6 +140,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
         const pl = plate(g.a);
         if (!pl) continue;
         const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+        if (isNonOperationalDept(td)) continue;
         const w = g.km > 0 ? g.km : 1;
         addWeight(plateGitsDeptWeights, pl, td, w);
         const drB = norm(g.b);
@@ -241,14 +242,14 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
     const seen = new Set<string>(list);
     const customPresent = new Set<string>();
     for (const d of departments) {
-      if (!seen.has(d)) customPresent.add(d);
+      if (!seen.has(d) && !isNonOperationalDept(d)) customPresent.add(d);
     }
     for (const d of Object.keys(volvoTruckStats.deptCounts)) {
-      if (!seen.has(d)) customPresent.add(d);
+      if (!seen.has(d) && !isNonOperationalDept(d)) customPresent.add(d);
     }
     for (const row of monthlyTruckRows) {
       for (const d of Object.keys(row.deptCounts || {})) {
-        if (!seen.has(d)) customPresent.add(d);
+        if (!seen.has(d) && !isNonOperationalDept(d)) customPresent.add(d);
       }
     }
     return [...list, ...Array.from(customPresent).sort()];

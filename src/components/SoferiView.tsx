@@ -238,9 +238,10 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
     const base = viewMode === 'active' ? activeDrivers : liquidatedList;
     const q = search.trim().toLowerCase();
     return base.filter((k) => {
-      const d = dept[k] || 'EXTERN';
+      const rawDept = dept[k] || '';
+      const d = isAutoExclusionDept(rawDept) ? EXCLUSION_DEPARTMENT : rawDept || 'EXTERN';
       if (deptFilter === 'EXCLUS') {
-        if (!excludedDrivers[k] && !isAutoExclusionDept(d)) return false;
+        if (!excludedDrivers[k] && !isAutoExclusionDept(rawDept)) return false;
       } else if (deptFilter !== 'ALL' && d !== deptFilter) {
         return false;
       }
@@ -713,7 +714,7 @@ export const SoferiView: React.FC<SoferiViewProps> = ({
                         }`}
                       >
                         <select
-                          value={dVal}
+                          value={isAutoExclusionDept(dVal) ? EXCLUSION_DEPARTMENT : dVal}
                           onChange={(e) => {
                             const newDept = e.target.value;
                             if (!newDept || newDept === dVal) return;

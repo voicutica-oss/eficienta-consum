@@ -317,6 +317,7 @@ export function buildGitsWorkbook(trips: GitsRecord[]): XLSX.WorkBook {
       round2(g.full),
       round2(g.emp),
       round2(g.t),
+      g.tara ?? '',
     ]),
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -919,6 +920,7 @@ export function exportGitsToPdf(trips: GitsRecord[]): void {
         'Consum plin',
         'Consum gol',
         'Tonaj',
+        'Tara',
       ],
     ],
     body: trips.map((g) => [
@@ -932,6 +934,7 @@ export function exportGitsToPdf(trips: GitsRecord[]): void {
       fmt2(g.full),
       fmt2(g.emp),
       fmt2(g.t),
+      pdfSafe(g.tara ?? ''),
     ]),
     styles: { fontSize: 7.5, cellPadding: 1.6 },
     headStyles: { fillColor: [51, 65, 85], textColor: [255, 255, 255] },

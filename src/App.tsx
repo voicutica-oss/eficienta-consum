@@ -86,6 +86,7 @@ import { DashboardView } from './components/DashboardView';
 import { DriverEvolutionView } from './components/DriverEvolutionView';
 import { AnalizaSummaryView } from './components/AnalizaSummaryView';
 import { Analiza2RankingsView } from './components/Analiza2RankingsView';
+import { CostCalculatorView } from './components/CostCalculatorView';
 import { Volvo49View } from './components/Volvo49View';
 import { GitsTableView } from './components/GitsTableView';
 import { CamioaneView } from './components/CamioaneView';
@@ -396,10 +397,10 @@ export default function App() {
               Object.keys(candidate.fleet || {}).length > 0
                 ? deriveNormRulesFromFleet(candidate.fleet, baseRules, 'missing_only').normRules
                 : baseRules;
-            const syncedCustom =
-              Object.keys(candidate.fleet || {}).length > 0
-                ? syncCustomDepartmentsFromFleet(candidate.fleet, candidate.customDepartments || [])
-                : candidate.customDepartments || [];
+            const syncedCustom = syncCustomDepartmentsFromFleet(
+              candidate.fleet || {},
+              candidate.customDepartments || []
+            );
             const hydrated: AppStorageState = {
               ...candidate,
               volvo: sanitizeVolvoRecords(candidate.volvo || []),
@@ -568,8 +569,12 @@ export default function App() {
   }, [isEffectiveDemo, isAuthenticated, notify]);
 
   const availableMonths = useMemo(
-    () => getAvailableGitsMonths(calcState.gits, calcState.volvo),
-    [calcState.gits, calcState.volvo]
+    () =>
+      getAvailableGitsMonths(calcState.gits, calcState.volvo, {
+        state: calcState,
+        comunitateMinDays: settings.comunitateMinDays,
+      }),
+    [calcState, settings.comunitateMinDays]
   );
   const activePeriodMonths = useMemo(
     () => getPeriodActiveMonths(availableMonths, selectedMonths, include2025),
@@ -589,8 +594,14 @@ export default function App() {
     selectedMonths.some((m) => m.startsWith('2025-'));
 
   const monthFilteredState = useMemo(
-    () => filterStateByMonth(calcState, selectedMonths, include2025),
-    [calcState, selectedMonths, include2025]
+    () =>
+      filterStateByMonth(
+        calcState,
+        selectedMonths,
+        include2025,
+        settings.comunitateMinDays
+      ),
+    [calcState, selectedMonths, include2025, settings.comunitateMinDays]
   );
 
   const monthlyTrend = useMemo(
@@ -600,7 +611,11 @@ export default function App() {
           calcState.gits,
           selectedMonths,
           include2025 || explicit2025Selected,
-          true
+          true,
+          {
+            state: calcState,
+            comunitateMinDays: settings.comunitateMinDays,
+          }
         ),
         {
           fleet: calcState.fleet,
@@ -609,18 +624,18 @@ export default function App() {
           tonnageCoeff: settings.tonnageCoeff,
           normRules: calcState.normRules,
           volvo: monthFilteredState.volvo,
+          liquidatedDrivers: calcState.liquidatedDrivers,
+          excludedDrivers: calcState.excludedDrivers,
+          comunitateMinDays: settings.comunitateMinDays,
         }
       ),
     [
-      calcState.gits,
+      calcState,
       selectedMonths,
       include2025,
       explicit2025Selected,
-      calcState.fleet,
-      calcState.dept,
-      calcState.deptHistory,
       settings.tonnageCoeff,
-      calcState.normRules,
+      settings.comunitateMinDays,
       monthFilteredState.volvo,
     ]
   );
@@ -648,23 +663,43 @@ export default function App() {
       computeAllVolvoRows(
         monthFilteredState,
         settings.tonnageCoeff,
-        settings.minKmScor
+        settings.minKmScor,
+        settings.comunitateMinDays
       ),
-    [monthFilteredState, settings.tonnageCoeff, settings.minKmScor]
+    [
+      monthFilteredState,
+      settings.tonnageCoeff,
+      settings.minKmScor,
+      settings.comunitateMinDays,
+    ]
   );
   const allVolvoRows = useMemo(
     () =>
-      activeTab === 'volvo'
-        ? computeAllVolvoRows(calcState, settings.tonnageCoeff, settings.minKmScor)
+      activeTab === 'volvo' || activeTab === 'costuri'
+        ? computeAllVolvoRows(
+            calcState,
+            settings.tonnageCoeff,
+            settings.minKmScor,
+            settings.comunitateMinDays
+          )
         : [],
-    [activeTab, calcState, settings.tonnageCoeff, settings.minKmScor]
+    [
+      activeTab,
+      calcState,
+      settings.tonnageCoeff,
+      settings.minKmScor,
+      settings.comunitateMinDays,
+    ]
   );
   const volvoPeriodGits = useMemo(
     () =>
       activeTab === 'volvo'
-        ? filterGitsRecordsByMonths(calcState.gits, ['ALL'], include2025, true)
+        ? filterGitsRecordsByMonths(calcState.gits, ['ALL'], include2025, true, {
+            state: calcState,
+            comunitateMinDays: settings.comunitateMinDays,
+          })
         : [],
-    [activeTab, calcState.gits, include2025]
+    [activeTab, calcState, include2025, settings.comunitateMinDays]
   );
   const analizaRows = useMemo(
     () =>
@@ -804,6 +839,15 @@ export default function App() {
       } else if (activeTab === 'analiza2') {
         const chartsEl = container?.querySelector<HTMLElement>('[data-analiza2-charts]') ?? null;
         await exportAnaliza2ToPdf(analiza2Pairs, analiza2DeptFilter, chartsEl);
+      } else if (activeTab === 'costuri') {
+        if (!container) return;
+        const blocks = collectPdfBlocks(container);
+        await exportDomSectionsToPdf({
+          blocks,
+          title: 'Calculator Costuri & Tarif Minim / KM — Flotă Volvo',
+          subtitle: `Perioada de referință: ${periodSubtitle}`,
+          filename: `Calculator_Costuri_Volvo_${dateStr}.pdf`,
+        });
       } else if (activeTab === 'volvo') {
         const monthlyRows = computeMonthlyTruckBreakdown(
           {
@@ -1968,7 +2012,12 @@ export default function App() {
     (rawName: string) => {
       if (!guardRealDataMutation()) return;
       const clean = normalizeDeptName(rawName);
-      if (!clean || clean === 'ALT_CONSUM' || clean === 'ALT CONSUM') {
+      if (
+        !clean ||
+        clean === 'ALT_CONSUM' ||
+        clean === 'ALT CONSUM' ||
+        isAutoExclusionDept(clean)
+      ) {
         notify('Introdu un nume valid de departament.');
         return;
       }
@@ -2117,6 +2166,33 @@ export default function App() {
           : count === 1
             ? 'Calculul consumului pentru cursă a revenit la modul automat.'
             : `Calculul consumului pentru ${count} curse a revenit la modul automat.`
+      );
+    },
+    [guardRealDataMutation, updateState, notify]
+  );
+
+  const handleUpdateGitsTripTara = useCallback(
+    (index: number, tara: string | undefined) => {
+      if (!guardRealDataMutation()) return;
+      const clean = tara !== undefined ? tara.trim() : undefined;
+      updateState((prev) => ({
+        ...prev,
+        gits: prev.gits.map((row, idx) => {
+          if (idx !== index) return row;
+          if (clean === undefined) {
+            const copy = { ...row };
+            delete copy.tara;
+            return copy;
+          }
+          return { ...row, tara: clean };
+        }),
+      }));
+      notify(
+        clean === ''
+          ? 'Țara a fost lăsată goală — cursa va fi calculată la COMUNITATE (împărțită pe luni).'
+          : clean
+            ? `Țara cursei a fost actualizată: ${clean}.`
+            : 'Coloana Țară a fost resetată pentru această cursă.'
       );
     },
     [guardRealDataMutation, updateState, notify]
@@ -2601,6 +2677,26 @@ export default function App() {
                   />
                 )}
 
+                {activeTab === 'costuri' && (
+                  <CostCalculatorView
+                    analizaRows={analizaRows}
+                    monthlyTrend={monthlyTrend}
+                    fullState={calcState}
+                    tonnageCoeff={settings.tonnageCoeff}
+                    comunitateMinDays={settings.comunitateMinDays}
+                    liquidatedDrivers={activeState.liquidatedDrivers || {}}
+                    excludedDrivers={activeState.excludedDrivers || {}}
+                    volvoRows={computedVolvo}
+                    allVolvoRows={allVolvoRows}
+                    availableMonths={availableMonths}
+                    selectedMonths={selectedMonths}
+                    onChangeMonths={setSelectedMonths}
+                    include2025={include2025}
+                    onToggleInclude2025={setInclude2025}
+                    departments={allDepartments}
+                  />
+                )}
+
                 {activeTab === 'volvo' && (
                   <Volvo49View
                     rows={allVolvoRows}
@@ -2627,6 +2723,7 @@ export default function App() {
                     mismatchCount={mismatchTripsCount}
                     onOpenMismatchModal={handleOpenMismatchPrompts}
                     onUpdateTripCalcDept={handleUpdateGitsTripCalcDept}
+                    onUpdateTripTara={handleUpdateGitsTripTara}
                     onApplyTripDeptScope={handleApplyGitsTripDeptScope}
                     searchQuery={deferredSearchQuery}
                     onAddTrip={handleAddGitsTrip}
@@ -2792,13 +2889,10 @@ export default function App() {
                             ? deriveNormRulesFromFleet(restored.fleet, baseRules, 'missing_only')
                                 .normRules
                             : baseRules;
-                        const syncedCustom =
-                          Object.keys(restored.fleet || {}).length > 0
-                            ? syncCustomDepartmentsFromFleet(
-                                restored.fleet,
-                                restored.customDepartments || []
-                              )
-                            : restored.customDepartments || [];
+                        const syncedCustom = syncCustomDepartmentsFromFleet(
+                          restored.fleet || {},
+                          restored.customDepartments || []
+                        );
                         const normalized: AppStorageState = {
                           ...restored,
                           normRules: syncedRules,
@@ -2847,13 +2941,10 @@ export default function App() {
             Object.keys(restored.fleet || {}).length > 0
               ? deriveNormRulesFromFleet(restored.fleet, baseRules, 'missing_only').normRules
               : baseRules;
-          const syncedCustom =
-            Object.keys(restored.fleet || {}).length > 0
-              ? syncCustomDepartmentsFromFleet(
-                  restored.fleet,
-                  restored.customDepartments || []
-                )
-              : restored.customDepartments || [];
+          const syncedCustom = syncCustomDepartmentsFromFleet(
+            restored.fleet || {},
+            restored.customDepartments || []
+          );
           const normalized: AppStorageState = {
             ...restored,
             normRules: syncedRules,

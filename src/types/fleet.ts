@@ -3,6 +3,7 @@ export type SheetTab =
   | 'evolutie_soferi'
   | 'analiza'
   | 'analiza2'
+  | 'costuri'
   | 'volvo'
   | 'gits'
   | 'camioane'
@@ -10,6 +11,33 @@ export type SheetTab =
   | 'import';
 
 export type RowStatus = 'Economie' | 'Normal' | 'Depășire' | 'Fără normă';
+
+export interface CostCalculatorConfig {
+  activeTrucks: number;
+  activeDrivers: number;
+  avgKmPerTruckMonth: number;
+  avgConsumptionL100: number;
+  dieselPriceNetEur: number;
+  adBluePerKmEur: number;
+  tollPerKmEur: number;
+  leasingYears: number;
+  leasingPct: number;
+  leasingTractorEurMonth: number;
+  leasingTrailerEurMonth: number;
+  rcaEurYear: number;
+  cascoEurYear: number;
+  cmrEurYear: number;
+  driverSalaryEurMonth: number;
+  driverDiurnaEurMonth: number;
+  tesaTotalEurMonth: number;
+  volvoServiceEurMonth: number;
+  tiresEurMonth: number;
+  otherFixedEurMonth: number;
+  emptyKmPct: number;
+  targetMarginPct: number;
+  includeFeb2027Excise: boolean;
+  include2028Ets2: boolean;
+}
 
 export interface AnalysisSettings {
   tonnageCoeff: number;
@@ -54,6 +82,10 @@ export interface MonthlyTrendPoint {
   volvoLitri?: number;
   volvoAvgPlin?: number | null;
   volvoAvgGol?: number | null;
+  truckCount?: number;
+  activeTruckCount?: number;
+  driverCount?: number;
+  activeDriverCount?: number;
 }
 
 export interface DriverMonthlyPoint {
@@ -292,7 +324,10 @@ export interface GitsRecord {
   full: number | null; // Consum plin
   emp: number | null; // Consum gol
   t: number; // Tonaj mediu / km
+  tara?: string; // Tara destinatie (gol = Comunitate cand coloana Tara exista in GITS)
   calcDept?: string; // Departament consum ales explicit pentru aceasta cursa (ex. INTERN / EXTERN)
+  calcMonthKey?: string; // Runtime slice YYYY-MM pentru curse Comunitate impartite pe luni
+  splitFraction?: number; // Proportia zilelor din luna respectiva fata de total zile pe foaie
 }
 
 export interface VolvoRawRow {

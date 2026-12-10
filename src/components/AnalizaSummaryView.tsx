@@ -13,15 +13,18 @@ import {
   MonthlyTrendPoint,
 } from '../types/fleet';
 import {
+  buildVolvoDeptWeightIndex,
   computeMonthlyConsumptionTrend,
   DEFAULT_SETTINGS,
   fmtRo,
+  getDeptShareFromWeights,
   isAutoExclusionDept,
   isDeptIncludedInCharts,
   isNonOperationalDept,
   norm,
   normalizeDeptName,
   resolveGitsTripDept,
+  resolveVolvoRowDeptWeights,
   toggleMonthSelection,
 } from '../utils/fleetEngine';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
@@ -29,6 +32,7 @@ import { useResizableColumns } from '../hooks/useResizableColumns';
 import { ColumnResizeHandle } from './ColumnResizeHandle';
 import { AnalizaPivotTable } from './AnalizaPivotTable';
 import { MonthlyTrendChart } from './MonthlyTrendChart';
+import { MonthlySummaryMetricsBar } from './MonthlySummaryMetricsBar';
 import { useChartMinKm } from '../hooks/useChartMinKm';
 import { ChartMinKmControl } from './ChartMinKmControl';
 
@@ -147,12 +151,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     if (departments) {
       for (const d of departments) {
         const clean = normalizeDeptName(d);
-        if (clean) set.add(clean);
+        if (clean && !isNonOperationalDept(clean)) set.add(clean);
       }
     }
     for (const r of rows) {
       const clean = normalizeDeptName(r.departament);
-      if (clean) set.add(clean);
+      if (clean && !isNonOperationalDept(clean)) set.add(clean);
     }
     return Array.from(set);
   }, [departments, rows]);
@@ -180,16 +184,46 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     return rows.filter((r) => normalizeDeptName(r.departament) === deptFilter);
   }, [rows, deptFilter]);
 
-  const filteredVolvoRows = useMemo(() => {
-    if (deptFilter === 'ALL') return volvoRows;
-    const cleanTarget = normalizeDeptName(deptFilter);
-    return volvoRows.filter((row) => {
-      const dk = norm(row.c.name);
-      const registered = normalizeDeptName((dk ? dept?.[dk] : '') || row.c.at);
-      const effectiveDept = registered || normalizeDeptName(row.c.dep || row.c.z);
-      return effectiveDept === cleanTarget;
-    });
-  }, [volvoRows, deptFilter, dept]);
+  const volvoDeptWeightIndex = useMemo(
+    () => buildVolvoDeptWeightIndex(activeGits, stateForResolve, comunitateMinDays),
+    [activeGits, stateForResolve, comunitateMinDays]
+  );
+
+  const filteredVolvoEntries = useMemo(
+    () =>
+      volvoRows
+        .map((row) => {
+          const weights = resolveVolvoRowDeptWeights(
+            row,
+            volvoDeptWeightIndex,
+            stateForResolve
+          );
+          const { share, dominantDept } = getDeptShareFromWeights(weights, deptFilter);
+          return { row, share, dominantDept };
+        })
+        .filter((entry) => entry.share > 0),
+    [volvoRows, volvoDeptWeightIndex, stateForResolve, deptFilter]
+  );
+
+  const filteredVolvoRows = useMemo(
+    () => filteredVolvoEntries.map((entry) => entry.row),
+    [filteredVolvoEntries]
+  );
+
+  const filteredScaledVolvoRaw = useMemo(
+    () =>
+      filteredVolvoEntries.map(({ row, share }) =>
+        share >= 0.9999
+          ? row.r
+          : {
+              ...row.r,
+              d: row.r.d != null ? row.r.d * share : row.r.d,
+              litriVolvoAbs:
+                row.r.litriVolvoAbs != null ? row.r.litriVolvoAbs * share : row.r.litriVolvoAbs,
+            }
+      ),
+    [filteredVolvoEntries]
+  );
 
   const isAllMonths = selectedMonths.includes('ALL') || selectedMonths.length === 0;
   const monthLabel = isAllMonths
@@ -215,7 +249,10 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
       deptHistory: fullState?.deptHistory,
       tonnageCoeff,
       normRules: fullState?.normRules,
-      volvo: filteredVolvoRows.map((x) => x.r),
+      volvo: filteredScaledVolvoRaw,
+      liquidatedDrivers,
+      excludedDrivers,
+      comunitateMinDays,
     });
   }, [
     deptFilter,
@@ -228,7 +265,9 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     fullState?.deptHistory,
     tonnageCoeff,
     fullState?.normRules,
-    filteredVolvoRows,
+    filteredScaledVolvoRaw,
+    liquidatedDrivers,
+    excludedDrivers,
   ]);
 
   const hasAnyData = useMemo(
@@ -393,6 +432,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
           if (!k) return false;
           if (liquidatedDrivers[k] || excludedDrivers?.[k]) return false;
           if (dept && !dept[k]) return false;
+          if (isAutoExclusionDept(dept?.[k]) || isAutoExclusionDept(x.c.z)) return false;
           return x.c.sc != null && (x.r.d ?? 0) >= chartKmMinKm.value;
         })
         .sort((a, b) => (b.c.sc ?? 0) - (a.c.sc ?? 0))
@@ -581,6 +621,13 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               <div className="text-xs text-slate-500 whitespace-nowrap truncate">Comunitate &gt; {comunitateMinDays} zile</div>
             </div>
           </div>
+
+          {filteredMonthlyTrend.length > 0 && (
+            <MonthlySummaryMetricsBar
+              data={filteredMonthlyTrend}
+              minKmPerMonth={deptFilter === 'INTERN' ? 500 : 10000}
+            />
+          )}
 
           {/* Exact ANALIZA Table with EXTERN, INTERN, COMUNITATE */}
           <div className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">

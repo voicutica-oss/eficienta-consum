@@ -350,7 +350,7 @@ function buildFormulaExtensionRequests(
   overrideLastDataRow?: number
 ): { requests: Record<string, unknown>[]; lastDataRow: number; formulaColumnsCount: number } {
   const requests: Record<string, unknown>[] = [];
-  const rawCheckWidth = role === 'volvo' ? 16 : role === 'gits' ? 10 : 16;
+  const rawCheckWidth = role === 'volvo' ? 16 : role === 'gits' ? 11 : 16;
 
   let headerIdx0 = -1;
   if (role === 'volvo') headerIdx0 = findHeaderRowIndex(formulaSampleRows, 'VEHICUL');
@@ -531,7 +531,7 @@ export async function extendGoogleSheetFormulasAndPivots(
       inspection.spreadsheetId,
       tab.title,
       8,
-      role === 'gits' ? 'A:J' : 'A:P'
+      role === 'gits' ? 'A:K' : 'A:P'
     );
 
     const ext = buildFormulaExtensionRequests(
@@ -608,6 +608,7 @@ function formatGitsRowValues(g: GitsRecord): (string | number)[] {
     roundNum(g.full),
     roundNum(g.emp),
     roundNum(g.t),
+    g.tara ?? '',
   ];
 }
 
@@ -664,7 +665,7 @@ export async function pushAppStateToGoogleSheet(
       inspection.spreadsheetId,
       tab.title,
       6,
-      'A:J'
+      'A:K'
     );
     const hIdx0 = Math.max(0, findHeaderRowIndex(formulaSampleRows, 'INMATRICULARE'));
     const dataStartRow1 = hIdx0 + 2;
@@ -686,14 +687,14 @@ export async function pushAppStateToGoogleSheet(
       ...realState.gits.map(formatGitsRowValues),
     ];
     valueUpdates.push({
-      range: `${sheetA1}!A${hIdx0 + 1}:J${hIdx0 + rowsToWrite.length}`,
+      range: `${sheetA1}!A${hIdx0 + 1}:K${hIdx0 + rowsToWrite.length}`,
       values: rowsToWrite,
     });
 
-    const prevLast = getLastNonEmptyRow(rawRows, 10);
+    const prevLast = getLastNonEmptyRow(rawRows, 11);
     const newLast = hIdx0 + rowsToWrite.length;
     if (prevLast > newLast) {
-      clearRanges.push(`${sheetA1}!A${newLast + 1}:J${prevLast}`);
+      clearRanges.push(`${sheetA1}!A${newLast + 1}:K${prevLast}`);
     }
     overrideLastRowBySheetId.set(tab.sheetId, Math.max(newLast, dataStartRow1));
     updatedTabs.push(`${tab.title} (${realState.gits.length})`);
