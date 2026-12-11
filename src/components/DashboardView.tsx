@@ -855,6 +855,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
           </label>
 
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.disableComunitateDurationRule)}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  disableComunitateDurationRule: e.target.checked,
+                })
+              }
+              className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-500 accent-slate-900"
+            />
+            <span className="text-slate-600 font-medium whitespace-nowrap">
+              Dezactivează durată
+            </span>
+          </label>
+
           <label className="flex items-center gap-1.5">
             <span className="text-slate-600 font-medium whitespace-nowrap">
               Min KM Scor:

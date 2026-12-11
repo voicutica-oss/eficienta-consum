@@ -57,6 +57,8 @@ interface AnalizaSummaryViewProps {
   onChangeMinKmScor: (val: number) => void;
   comunitateMinDays: number;
   onChangeComunitateMinDays: (val: number) => void;
+  disableComunitateDurationRule?: boolean;
+  onChangeDisableComunitateDurationRule?: (val: boolean) => void;
   tonnageCoeff?: number;
   hideCharts: boolean;
   onToggleHideCharts: () => void;
@@ -124,6 +126,8 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   onChangeMinKmScor,
   comunitateMinDays,
   onChangeComunitateMinDays,
+  disableComunitateDurationRule,
+  onChangeDisableComunitateDurationRule,
   tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
   hideCharts,
   onToggleHideCharts,
@@ -502,6 +506,20 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               aria-label="Zile minime cursă comunitate"
               className="w-14 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-mono-num font-semibold text-slate-900 focus:border-slate-600 focus:bg-white focus:outline-none"
             />
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(disableComunitateDurationRule)}
+              onChange={(e) =>
+                onChangeDisableComunitateDurationRule?.(e.target.checked)
+              }
+              className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-500 accent-slate-900"
+            />
+            <span className="text-slate-600 font-medium whitespace-nowrap">
+              Dezactivează durată
+            </span>
           </label>
 
           <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">

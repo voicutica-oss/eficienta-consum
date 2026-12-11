@@ -45,6 +45,7 @@ export interface AnalysisSettings {
   minKmScor: number;
   minKmAnaliza2: number;
   comunitateMinDays: number;
+  disableComunitateDurationRule?: boolean;
   chartDepts?: Record<string, boolean>;
 }
 

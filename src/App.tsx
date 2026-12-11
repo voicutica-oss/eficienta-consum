@@ -178,6 +178,10 @@ function loadAnalysisSettings(): AnalysisSettings {
         typeof parsed.comunitateMinDays === 'number' && !Number.isNaN(parsed.comunitateMinDays)
           ? parsed.comunitateMinDays
           : DEFAULT_SETTINGS.comunitateMinDays,
+      disableComunitateDurationRule:
+        typeof parsed.disableComunitateDurationRule === 'boolean'
+          ? parsed.disableComunitateDurationRule
+          : DEFAULT_SETTINGS.disableComunitateDurationRule,
       ...(chartDepts ? { chartDepts } : {}),
     };
   } catch {
@@ -2617,6 +2621,10 @@ export default function App() {
                     comunitateMinDays={settings.comunitateMinDays}
                     onChangeComunitateMinDays={(val) =>
                       handleUpdateSettings({ ...settings, comunitateMinDays: val })
+                    }
+                    disableComunitateDurationRule={settings.disableComunitateDurationRule}
+                    onChangeDisableComunitateDurationRule={(val) =>
+                      handleUpdateSettings({ ...settings, disableComunitateDurationRule: val })
                     }
                     tonnageCoeff={settings.tonnageCoeff}
                     hideCharts={hideCharts}

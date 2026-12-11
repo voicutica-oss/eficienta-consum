@@ -48,7 +48,8 @@ export const DEFAULT_SETTINGS: AnalysisSettings = {
   overLimitThreshold: 1.0,
   minKmScor: 500,
   minKmAnaliza2: 10000,
-  comunitateMinDays: 15,
+  comunitateMinDays: 7,
+  disableComunitateDurationRule: false,
 };
 export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
   pin: '1234',
@@ -1213,7 +1214,8 @@ export function resolveDriverDeptAtDate(
 export function resolveGitsTripDept(
   g: GitsRecord,
   state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): string {
   const hasTaraColumn = g.tara !== undefined;
   const rawTaraClean = hasTaraColumn
@@ -1237,9 +1239,11 @@ export function resolveGitsTripDept(
     if (hasTaraColumn) {
       return taraTrimmed === '' ? 'COMUNITATE' : 'EXTERN';
     }
-    const days = getTripDurationDays(g.dp, g.ds);
-    if (days != null && days > comunitateMinDays) {
-      return 'COMUNITATE';
+    if (!disableComunitateDurationRule) {
+      const days = getTripDurationDays(g.dp, g.ds);
+      if (days != null && days > comunitateMinDays) {
+        return 'COMUNITATE';
+      }
     }
     return 'EXTERN';
   }
@@ -1272,9 +1276,11 @@ export function resolveGitsTripDept(
 
   if (base === 'COMUNITATE') return 'COMUNITATE';
 
-  const days = getTripDurationDays(g.dp, g.ds);
-  if (days != null && days > comunitateMinDays) {
-    return 'COMUNITATE';
+  if (!disableComunitateDurationRule) {
+    const days = getTripDurationDays(g.dp, g.ds);
+    if (days != null && days > comunitateMinDays) {
+      return 'COMUNITATE';
+    }
   }
   return 'EXTERN';
 }
@@ -1372,7 +1378,8 @@ export function getEffectiveTripMonthKey(g: GitsRecord): string | null {
 export function expandComunitateTripsByMonth(
   gits: GitsRecord[],
   state?: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): GitsRecord[] {
   if (!state || gits.length === 0) return gits;
 
@@ -1386,7 +1393,12 @@ export function expandComunitateTripsByMonth(
       continue;
     }
 
-    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+    const tripDept = resolveGitsTripDept(
+      g,
+      state,
+      comunitateMinDays,
+      disableComunitateDurationRule
+    );
     if (tripDept !== 'COMUNITATE') {
       out.push(g);
       continue;
