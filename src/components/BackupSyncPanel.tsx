@@ -685,6 +685,9 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
               <span className="font-semibold text-slate-900">{fmtDate(localIdbMeta.savedAt)}</span>{' '}
               ({TRIGGER_LABELS[localIdbMeta.trigger]}) · {localIdbMeta.gitsCount} GITS,{' '}
               {localIdbMeta.volvoCount} Volvo
+              {(localIdbMeta.fuelMonthsCount || 0) > 0
+                ? `, ${localIdbMeta.fuelMonthsCount} prețuri lunare comb.`
+                : ''}
             </span>
           ) : (
             <span className="text-slate-400">

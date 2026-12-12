@@ -15,16 +15,16 @@ interface TopBarProps {
 }
 
 const TAB_TITLES: Record<SheetTab, { section: string; page: string }> = {
-  dashboard: { section: 'Panou principal', page: 'Dashboard Flotă — KPI & Status' },
-  evolutie_soferi: { section: 'Analiză șoferi', page: 'Evoluție Șoferi pe Luni' },
+  dashboard: { section: 'Principal', page: 'Dashboard Flotă' },
+  evolutie_soferi: { section: 'Șoferi', page: 'Evoluție Șoferi' },
   analiza: { section: 'Rezultate', page: 'ANALIZA' },
-  analiza2: { section: 'Rezultate', page: 'analiza 2' },
-  costuri: { section: 'Financiar', page: 'Calculator Costuri & Tarif Minim / KM' },
-  volvo: { section: 'Date & Calcule', page: 'IMPORT VOLVO (49 coloane A–AW)' },
-  gits: { section: 'Date sursă', page: 'GITS' },
-  camioane: { section: 'Nomenclator', page: 'CAMIOANE' },
-  soferi: { section: 'Nomenclator', page: 'SOFERI' },
-  import: { section: 'Configurare', page: 'Import Excel / CSV & Gestionare' },
+  analiza2: { section: 'Rezultate', page: 'Analiza 2' },
+  costuri: { section: 'Financiar', page: 'Costuri & Tarif/KM' },
+  volvo: { section: 'Date', page: 'Import Volvo' },
+  gits: { section: 'Date', page: 'GITS' },
+  camioane: { section: 'Flotă', page: 'Camioane' },
+  soferi: { section: 'Flotă', page: 'Șoferi' },
+  import: { section: 'Setări', page: 'Import & Backup' },
 };
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -58,7 +58,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="text-slate-300 hidden md:inline" aria-hidden="true">
             /
           </span>
-          <h1 className="font-display font-bold tracking-tight text-slate-950 truncate">
+          <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-950 truncate">
             {current.page}
           </h1>
         </div>

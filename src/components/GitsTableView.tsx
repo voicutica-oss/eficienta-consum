@@ -414,11 +414,11 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            Sheet GITS — Curse Brute ({gits.length})
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+            GITS ({gits.length})
           </h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Afișate {filtered.length} curse · Coloane redimensionabile
+          <p className="mt-0.5 text-xs text-slate-500">
+            {filtered.length} curse afișate · coloane redimensionabile
           </p>
         </div>
 

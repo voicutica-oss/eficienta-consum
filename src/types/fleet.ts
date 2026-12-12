@@ -26,6 +26,9 @@ export interface CostCalculatorConfig {
   leasingTrailerEurMonth: number;
   rcaEurYear: number;
   cascoEurYear: number;
+  cascoProgressive?: boolean;
+  cascoDropPctPerYear?: number;
+  cascoMinPct?: number;
   cmrEurYear: number;
   driverSalaryEurMonth: number;
   driverDiurnaEurMonth: number;
@@ -85,6 +88,7 @@ export interface MonthlyTrendPoint {
   volvoAvgGol?: number | null;
   truckCount?: number;
   activeTruckCount?: number;
+  volvoActiveTruckCount?: number;
   driverCount?: number;
   activeDriverCount?: number;
 }
@@ -366,6 +370,13 @@ export type DriverDeptMap = Record<string, string>;
 export type LiquidatedDriverMap = Record<string, boolean>;
 export type ExcludedDriverMap = Record<string, boolean>;
 
+export interface MonthlyFuelPriceEntry {
+  dieselPriceNetEur?: number;
+  adBluePerKmEur?: number;
+}
+/** Keyed by 'YYYY-MM' (fleet-wide month) or 'DEPT::YYYY-MM' (department-specific month override) */
+export type MonthlyFuelPriceMap = Record<string, MonthlyFuelPriceEntry>;
+
 export interface AppStorageState {
   gits: GitsRecord[];
   volvo: VolvoRawRow[];
@@ -376,6 +387,7 @@ export interface AppStorageState {
   excludedDrivers?: ExcludedDriverMap;
   normRules?: NormRulesConfig;
   customDepartments?: string[];
+  monthlyFuelPrices?: MonthlyFuelPriceMap;
 }
 
 export interface CompResult {

@@ -399,11 +399,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-              Evoluție Șoferi pe Luni
+            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+              Evoluție Șoferi
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Urmărește evoluția consumului de la o lună la alta pentru fiecare șofer
+              Evoluție lunară a consumului pe șofer
             </p>
           </div>
 
@@ -440,11 +440,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       {/* Page Header & Filter Controls */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            Evoluție Șoferi pe Luni
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+            Evoluție Șoferi
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {filteredDrivers.length} șoferi (&ge; {minKmCtrl.value.toLocaleString('ro-RO')} km) · {months.length} {months.length === 1 ? 'lună analizată' : 'luni analizate'} · comparație consum gol, plin și normat
+            {filteredDrivers.length} șoferi (&ge; {minKmCtrl.value.toLocaleString('ro-RO')} km) · {months.length} {months.length === 1 ? 'lună' : 'luni'}
           </p>
         </div>
 
@@ -586,11 +586,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <TrendingUp className="h-4 w-4 text-slate-600 shrink-0" />
             <div className="min-w-0">
-              <h3 className="font-display text-sm font-bold text-slate-900 truncate">
-                Profil Șofer — Evoluție Lunară Consum
+              <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 truncate">
+                Profil Șofer
               </h3>
               <p className="text-[11px] text-slate-500">
-                Selectează un șofer din listă sau din tabelul de mai jos pentru analiza detaliată pe luni
+                Selectează un șofer pentru evoluția pe luni
               </p>
             </div>
           </div>
@@ -791,6 +791,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       dot={{ r: months.length === 1 ? 6 : 4, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 1.5 }}
                       activeDot={{ r: 6, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                     <Line
                       type="monotone"
@@ -800,6 +801,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       strokeWidth={2}
                       dot={{ r: months.length === 1 ? 5 : 3, fill: '#334155' }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                     {hasSelectedVolvo && (
                       <>
@@ -812,6 +814,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                           dot={{ r: months.length === 1 ? 5 : 3.5, fill: '#ea580c' }}
                           activeDot={{ r: 6, fill: '#ea580c' }}
                           connectNulls
+                          isAnimationActive={false}
                         />
                         <Line
                           type="monotone"
@@ -822,6 +825,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                           strokeDasharray="4 3"
                           dot={{ r: months.length === 1 ? 4 : 2.5, fill: '#9a3412' }}
                           connectNulls
+                          isAnimationActive={false}
                         />
                       </>
                     )}
@@ -834,6 +838,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       strokeDasharray="5 4"
                       dot={{ r: months.length === 1 ? 5 : 3, fill: '#059669' }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                   </ComposedChart>
                 </ResponsiveContainer>
@@ -868,11 +873,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-slate-600 shrink-0" />
             <div>
-              <h3 className="font-display text-sm font-bold text-slate-900">
-                Comparație Multi-Șofer ({comparedDrivers.length}/6 selectați)
+              <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                Comparație Șoferi ({comparedDrivers.length}/6)
               </h3>
               <p className="text-[11px] text-slate-500">
-                Compară până la 6 șoferi pe același grafic lunar · bifează sau debifează șoferi din tabelul de mai jos
+                Compară până la 6 șoferi pe același grafic
               </p>
             </div>
           </div>
@@ -1023,6 +1028,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                       dot={{ r: months.length === 1 ? 6 : 3.5 }}
                       activeDot={{ r: 6 }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                   ))}
                 </LineChart>
@@ -1036,11 +1042,11 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
       <section className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden">
         <div className="border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="font-display text-sm font-bold text-slate-900">
-              Tabel Evoluție Lunară pe Șoferi (Consum Gol GITS &amp; Variație)
+            <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+              Evoluție Lunară Șoferi
             </h3>
             <p className="text-[11px] text-slate-500">
-              Apasă pe numele șoferului pentru graficul detaliat · bifează în stânga pentru comparația multi-șofer
+              Click pe șofer pentru profil · bifează pentru comparație
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">

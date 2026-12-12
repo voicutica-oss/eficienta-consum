@@ -31,6 +31,7 @@ import { ChartMinKmControl } from './ChartMinKmControl';
 interface AnnualReportSectionProps {
   state: AppStorageState;
   comunitateMinDays: number;
+  disableComunitateDurationRule?: boolean;
   tonnageCoeff?: number;
   departments?: string[];
   externalDeptFilter?: string;
@@ -139,6 +140,7 @@ const CumulativeTooltip: React.FC<{
 export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   state,
   comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule,
   tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
   departments: propDepartments,
   externalDeptFilter,
@@ -153,8 +155,9 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       getAvailableGitsYears(state.gits, state.volvo, {
         state,
         comunitateMinDays,
+        disableComunitateDurationRule,
       }),
-    [state, comunitateMinDays]
+    [state, comunitateMinDays, disableComunitateDurationRule]
   );
   const non2025Years = useMemo(
     () => availableYears.filter((y) => y !== 2025),
@@ -204,8 +207,15 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
   }, [availableYears, selectedYear, defaultPreferredYear, include2025, non2025Years.length]);
 
   const report = useMemo(
-    () => computeAnnualReport(state, selectedYear, comunitateMinDays, tonnageCoeff),
-    [state, selectedYear, comunitateMinDays, tonnageCoeff]
+    () =>
+      computeAnnualReport(
+        state,
+        selectedYear,
+        comunitateMinDays,
+        tonnageCoeff,
+        disableComunitateDurationRule
+      ),
+    [state, selectedYear, comunitateMinDays, tonnageCoeff, disableComunitateDurationRule]
   );
 
   const minKmCtrl = useChartMinKm(Math.max(1, report.months.length));
@@ -265,7 +275,13 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
     const allDeptsSet = new Set<string>();
     const rows = ascYears
       .map((y) => {
-        const rep = computeAnnualReport(state, y, comunitateMinDays, tonnageCoeff);
+        const rep = computeAnnualReport(
+          state,
+          y,
+          comunitateMinDays,
+          tonnageCoeff,
+          disableComunitateDurationRule
+        );
         const yearPerMonthMin = Math.round(
           (minKmCtrl.value / Math.max(1, minKmCtrl.monthCount)) * Math.max(1, rep.months.length)
         );
@@ -367,12 +383,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div>
             <h3 className="font-display text-sm font-bold text-slate-900">
               {periodLabel
-                ? `Raport Perioadă (${periodLabel}) & Comparație Flote`
-                : `Raport Anual — Cumulat ${report.year} & Comparație Flote`}
+                ? `Raport (${periodLabel})`
+                : `Raport Anual ${report.year}`}
             </h3>
             <p className="text-[11px] text-slate-500">
-              {periodLabel ? `Perioada selectată: ${periodLabel}` : `Agregare pe întreg anul ${report.year}`} ({report.months.length}{' '}
-              {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse GITS · Comunitate &gt; {comunitateMinDays} zile)
+              {report.months.length}{' '}
+              {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse GITS · Comunitate &gt; {comunitateMinDays} zile
             </p>
           </div>
         </div>
@@ -599,10 +615,10 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-slate-900">
-                Trend Cumulativ Anual — Kilometraj &amp; Consum Mediu Cumulativ
+                Cumulat Anual — KM &amp; Consum Gol
               </h4>
               <p className="text-[11px] text-slate-500">
-                Evoluția cumulativă a kilometrilor pe flote (stânga) și media cumulată a consumului Gol L/100 (dreapta)
+                KM pe flote (stânga) · consum mediu Gol cumulat (dreapta)
               </p>
             </div>
             <button
@@ -673,6 +689,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         fill={style.stroke}
                         fillOpacity={0.75}
                         barSize={44}
+                        isAnimationActive={false}
                       />
                     );
                   }
@@ -687,6 +704,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       stroke={style.stroke}
                       fill={style.stroke}
                       fillOpacity={0.22}
+                      isAnimationActive={false}
                     />
                   );
                 })}
@@ -707,6 +725,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   strokeWidth={2.5}
                   dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: '#0f172a' }}
                   connectNulls
+                  isAnimationActive={false}
                 />
                 {hasVolvoMonthlyAnnual && (
                   <Line
@@ -727,6 +746,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     strokeDasharray="5 3"
                     dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: '#ea580c' }}
                     connectNulls
+                    isAnimationActive={false}
                   />
                 )}
               </ComposedChart>
@@ -739,10 +759,10 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-slate-900">
-                Comparație Cumulativă Consum Gol — {visibleDepartments.join(' vs. ')}
+                Consum Gol Cumulat — {visibleDepartments.join(' vs. ')}
               </h4>
               <p className="text-[11px] text-slate-500">
-                Evoluția cumulată a consumului mediu Gol (L/100 km) de la începutul anului {report.year}
+                Media cumulată Gol (L/100 km) în {report.year}
               </p>
             </div>
             <button
@@ -810,6 +830,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       strokeDasharray={d === 'COMUNITATE' ? '6 3' : undefined}
                       dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                       connectNulls
+                      isAnimationActive={false}
                     />,
                   ];
                   if (hasVolvoMonthlyAnnual) {
@@ -825,6 +846,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         strokeDasharray="2 3"
                         dot={{ r: visibleReportMonths.length === 1 ? 5 : 2.5, fill: '#ea580c', stroke: style.stroke }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                     );
                   }
@@ -843,12 +865,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-slate-900">
-                Evoluție Lunară pe Departamente ({report.year}) — Lună cu Lună
+                Evoluție Lunară ({report.year})
               </h4>
               <p className="text-[11px] text-slate-500">
                 {monthlyMetric === 'gol'
-                  ? `Consum mediu Gol (L/100 km) individual pe fiecare lună · ${visibleDepartments.join(', ')}`
-                  : `Kilometraj realizat lunar pe fiecare departament · ${visibleDepartments.join(', ')}`}
+                  ? `Consum Gol (L/100) / lună · ${visibleDepartments.join(', ')}`
+                  : `Kilometraj lunar · ${visibleDepartments.join(', ')}`}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0" data-pdf-hide="true">
@@ -941,6 +963,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         strokeWidth={2.5}
                         dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
                         connectNulls
+                        isAnimationActive={false}
                       />,
                     ];
                     if (hasVolvoMonthlyAnnual) {
@@ -956,6 +979,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                           strokeDasharray="3 3"
                           dot={{ r: visibleReportMonths.length === 1 ? 5 : 2.5, fill: '#ea580c', stroke: style.stroke }}
                           connectNulls
+                          isAnimationActive={false}
                         />
                       );
                     }
@@ -1003,6 +1027,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         name={`KM ${d} GITS`}
                         fill={style.stroke}
                         radius={[4, 4, 0, 0]}
+                        isAnimationActive={false}
                       />,
                     ];
                     if (hasVolvoMonthlyAnnual) {
@@ -1016,6 +1041,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                           stroke={style.stroke}
                           strokeWidth={1}
                           radius={[4, 4, 0, 0]}
+                          isAnimationActive={false}
                         />
                       );
                     }
@@ -1032,12 +1058,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-slate-900">
-                Evoluție Anuală pe Departamente (Comparație pe Ani)
+                Evoluție Anuală ({yearlyComparison.rows.map((r) => r.year).join(' vs ')})
               </h4>
               <p className="text-[11px] text-slate-500">
                 {annualMetric === 'gol'
-                  ? `Consum mediu anual Gol (L/100 km) per departament · ${yearlyComparison.rows.map((r) => r.year).join(', ')}`
-                  : `Kilometraj total anual per departament · ${yearlyComparison.rows.map((r) => r.year).join(', ')}`}
+                  ? 'Consum mediu Gol (L/100) / dept.'
+                  : 'Kilometraj total anual / dept.'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0" data-pdf-hide="true">
@@ -1146,6 +1172,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       name={annualMetric === 'gol' ? `${d} GITS (Gol)` : `KM ${d} GITS`}
                       fill={style.stroke}
                       radius={[4, 4, 0, 0]}
+                      isAnimationActive={false}
                     />,
                   ];
                   if (yearlyComparison.hasVolvo) {
@@ -1159,6 +1186,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         stroke={style.stroke}
                         strokeWidth={1}
                         radius={[4, 4, 0, 0]}
+                        isAnimationActive={false}
                       />
                     );
                   }

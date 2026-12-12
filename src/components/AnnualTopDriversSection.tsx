@@ -250,14 +250,13 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             <Award className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <h3 className="font-display text-sm font-bold text-slate-900">
+            <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
               {periodLabel
-                ? `Top 3 Medalii & Locurile 4–5 (${periodLabel})`
-                : `Top 3 Medalii & Locurile 4–5 (${result.year})`}
+                ? `Top 5 Șoferi (${periodLabel})`
+                : `Top 5 Șoferi (${result.year})`}
             </h3>
             <p className="text-[11px] text-slate-500 font-mono-num">
-              Doar șoferii salvați în ȘOFERI{deptFilter === 'ALL' ? ' (fără INTERN)' : ''} · {result.eligibleCount} eligibili din{' '}
-              {result.totalActiveDriversInYear} șoferi activi (≥{' '}
+              {result.eligibleCount}/{result.totalActiveDriversInYear} eligibili (≥{' '}
               {result.minKmThreshold.toLocaleString('ro-RO')} km · ≥{' '}
               {result.minMonthsThreshold}{' '}
               {result.minMonthsThreshold === 1 ? 'lună' : 'luni'})

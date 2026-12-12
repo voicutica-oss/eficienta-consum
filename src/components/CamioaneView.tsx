@@ -484,11 +484,11 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between">
           <div className="min-w-0">
-            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-              CAMIOANE — Date Tehnice &amp; Norme Automate
+            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+              CAMIOANE
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Configurează consumul normat automat pe an fabricație și departament (EXTERN, INTERN, ALT CONSUM) sau editează individual.
+              Consum normat automat pe an și departament sau editare individuală
             </p>
           </div>
           {statusMessage && (
@@ -745,8 +745,8 @@ export const CamioaneView: React.FC<CamioaneViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-slate-600 shrink-0" />
-                <h3 className="font-display text-sm font-bold text-slate-900">
-                  Consum Normat Automat în funcție de An Fabricație &amp; Departament
+                <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                  Norme Automate (An &amp; Dept.)
                 </h3>
               </div>
               <p className="mt-0.5 text-[11px] text-slate-500">

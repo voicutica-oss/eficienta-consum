@@ -281,7 +281,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               <Target className="h-3.5 w-3.5" />
             </span>
             <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-              Evoluție Consum Lunar vs. Obiectiv{hasVolvoSeries ? ' (GITS & Volvo)' : ''}
+              Consum Lunar vs. Obiectiv{hasVolvoSeries ? ' (GITS / Volvo)' : ''}
               {selectedLabel}
             </h3>
           </div>
@@ -449,6 +449,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       fill="#0284c7"
                       barSize={36}
                       radius={[6, 6, 0, 0]}
+                      isAnimationActive={false}
                     />
                     {hasVolvoSeries && (
                       <Bar
@@ -457,6 +458,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                         fill="#ea580c"
                         barSize={36}
                         radius={[6, 6, 0, 0]}
+                        isAnimationActive={false}
                       />
                     )}
                     <Bar
@@ -465,6 +467,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       fill="#334155"
                       barSize={36}
                       radius={[6, 6, 0, 0]}
+                      isAnimationActive={false}
                     />
                     {hasVolvoSeries && (
                       <Bar
@@ -473,6 +476,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                         fill="#9a3412"
                         barSize={36}
                         radius={[6, 6, 0, 0]}
+                        isAnimationActive={false}
                       />
                     )}
                   </>
@@ -488,6 +492,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       dot={{ r: 3.5, fill: '#0284c7', strokeWidth: 1.5, stroke: '#ffffff' }}
                       activeDot={{ r: 5.5, fill: '#0284c7', stroke: '#ffffff', strokeWidth: 2 }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                     {hasVolvoSeries && (
                       <Line
@@ -499,6 +504,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                         dot={{ r: 3.5, fill: '#ea580c', strokeWidth: 1.5, stroke: '#ffffff' }}
                         activeDot={{ r: 5.5, fill: '#ea580c', stroke: '#ffffff', strokeWidth: 2 }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                     )}
                     <Line
@@ -510,6 +516,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       dot={{ r: 3, fill: '#334155' }}
                       activeDot={{ r: 5 }}
                       connectNulls
+                      isAnimationActive={false}
                     />
                     {hasVolvoSeries && (
                       <Line
@@ -522,6 +529,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                         dot={{ r: 2.5, fill: '#c2410c' }}
                         activeDot={{ r: 4.5 }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                     )}
                   </>
@@ -535,6 +543,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                   strokeDasharray="5 5"
                   dot={false}
                   activeDot={false}
+                  isAnimationActive={false}
                 />
               </ComposedChart>
             </ResponsiveContainer>

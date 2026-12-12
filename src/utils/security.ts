@@ -1,4 +1,5 @@
 import { AppStorageState, SecuritySettings } from '../types/fleet';
+import { sanitizeMonthlyFuelPrices } from './fuelPrices';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -289,5 +290,9 @@ export async function importEncryptedBackup(
   if (!inner?.data || !Array.isArray(inner.data.gits)) {
     throw new Error('Structură de backup invalidă.');
   }
-  return inner.data as AppStorageState;
+  const data = inner.data as AppStorageState;
+  return {
+    ...data,
+    monthlyFuelPrices: sanitizeMonthlyFuelPrices(data.monthlyFuelPrices),
+  };
 }

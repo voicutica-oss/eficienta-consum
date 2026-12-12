@@ -9,6 +9,7 @@ import {
   DriverDeptChangeResolution,
   FleetTruckMeta,
   GitsRecord,
+  MonthlyFuelPriceMap,
   NormRulesConfig,
   PendingImportState,
   PendingImportTarget,
@@ -119,6 +120,9 @@ import {
   googleSheetsSignIn,
   loadSavedGoogleSheetInput,
 } from './utils/googleAuth';
+import { sanitizeMonthlyFuelPrices } from './utils/fuelPrices';
+import { exportEncryptedBackup } from './utils/security';
+import { saveTextFile } from './utils/nativeFileSave';
 
 const HIDE_CHARTS_KEY = 'consumflota_hide_charts_v1';
 const DISMISSED_DEPT_PROMPTS_KEY = 'consumflota_dismissed_dept_prompts_v1';
@@ -290,6 +294,7 @@ export default function App() {
   const [exportingGlobalPdf, setExportingGlobalPdf] = useState(false);
   const [autoBackupMeta, setAutoBackupMeta] = useState<AutoBackupMeta | null>(null);
   const [pcFolderHandle, setPcFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  const [backupRestoreVersion, setBackupRestoreVersion] = useState(0);
 
   const mainContentRef = useRef<HTMLDivElement>(null);
   const latestStateRef = useRef<AppStorageState>(state);
@@ -414,6 +419,10 @@ export default function App() {
                 Object.keys(candidate.deptHistory || {}).length > 0
                   ? candidate.deptHistory
                   : initialLoad.state.deptHistory || {},
+              monthlyFuelPrices:
+                Object.keys(candidate.monthlyFuelPrices || {}).length > 0
+                  ? sanitizeMonthlyFuelPrices(candidate.monthlyFuelPrices)
+                  : sanitizeMonthlyFuelPrices(initialLoad.state.monthlyFuelPrices),
             };
             setState(hydrated);
             latestStateRef.current = hydrated;
@@ -572,13 +581,42 @@ export default function App() {
     return false;
   }, [isEffectiveDemo, isAuthenticated, notify]);
 
+  const handleUpdateMonthlyFuelPrices = useCallback(
+    (updater: (prev: MonthlyFuelPriceMap) => MonthlyFuelPriceMap) => {
+      if (isEffectiveDemo) return;
+      updateState((prev) => ({
+        ...prev,
+        monthlyFuelPrices: sanitizeMonthlyFuelPrices(updater(prev.monthlyFuelPrices || {})),
+      }));
+    },
+    [isEffectiveDemo, updateState]
+  );
+
+  const handleExportEncryptedBackupNow = useCallback(async () => {
+    if (!guardRealDataMutation()) return;
+    try {
+      const encryptedJson = await exportEncryptedBackup(latestStateRef.current, pinRef.current);
+      const filename = `ConsumFlota_Backup_Criptat_${new Date().toISOString().slice(0, 10)}.cfbackup.json`;
+      await saveTextFile(encryptedJson, filename, 'application/json;charset=utf-8');
+      const fuelCount = Object.keys(latestStateRef.current.monthlyFuelPrices || {}).length;
+      notify(
+        fuelCount > 0
+          ? `Backup criptat exportat (${fuelCount} prețuri lunare Motorină & AdBlue incluse).`
+          : 'Backup criptat exportat (.cfbackup.json).'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Eroare la exportul backup-ului.');
+    }
+  }, [guardRealDataMutation, notify]);
+
   const availableMonths = useMemo(
     () =>
       getAvailableGitsMonths(calcState.gits, calcState.volvo, {
         state: calcState,
         comunitateMinDays: settings.comunitateMinDays,
+        disableComunitateDurationRule: settings.disableComunitateDurationRule,
       }),
-    [calcState, settings.comunitateMinDays]
+    [calcState, settings.comunitateMinDays, settings.disableComunitateDurationRule]
   );
   const activePeriodMonths = useMemo(
     () => getPeriodActiveMonths(availableMonths, selectedMonths, include2025),
@@ -603,9 +641,16 @@ export default function App() {
         calcState,
         selectedMonths,
         include2025,
-        settings.comunitateMinDays
+        settings.comunitateMinDays,
+        settings.disableComunitateDurationRule
       ),
-    [calcState, selectedMonths, include2025, settings.comunitateMinDays]
+    [
+      calcState,
+      selectedMonths,
+      include2025,
+      settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
+    ]
   );
 
   const monthlyTrend = useMemo(
@@ -619,6 +664,7 @@ export default function App() {
           {
             state: calcState,
             comunitateMinDays: settings.comunitateMinDays,
+            disableComunitateDurationRule: settings.disableComunitateDurationRule,
           }
         ),
         {
@@ -631,6 +677,7 @@ export default function App() {
           liquidatedDrivers: calcState.liquidatedDrivers,
           excludedDrivers: calcState.excludedDrivers,
           comunitateMinDays: settings.comunitateMinDays,
+          disableComunitateDurationRule: settings.disableComunitateDurationRule,
         }
       ),
     [
@@ -640,6 +687,7 @@ export default function App() {
       explicit2025Selected,
       settings.tonnageCoeff,
       settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
       monthFilteredState.volvo,
     ]
   );
@@ -650,7 +698,8 @@ export default function App() {
             monthFilteredState,
             settings.comunitateMinDays,
             settings.tonnageCoeff,
-            driverEvoTruckDeptFilter
+            driverEvoTruckDeptFilter,
+            settings.disableComunitateDurationRule
           )
         : { months: [], drivers: [] },
     [
@@ -659,6 +708,7 @@ export default function App() {
       settings.comunitateMinDays,
       settings.tonnageCoeff,
       driverEvoTruckDeptFilter,
+      settings.disableComunitateDurationRule,
     ]
   );
 
@@ -668,23 +718,26 @@ export default function App() {
         monthFilteredState,
         settings.tonnageCoeff,
         settings.minKmScor,
-        settings.comunitateMinDays
+        settings.comunitateMinDays,
+        settings.disableComunitateDurationRule
       ),
     [
       monthFilteredState,
       settings.tonnageCoeff,
       settings.minKmScor,
       settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
     ]
   );
   const allVolvoRows = useMemo(
     () =>
-      activeTab === 'volvo' || activeTab === 'costuri'
+      activeTab === 'volvo'
         ? computeAllVolvoRows(
             calcState,
             settings.tonnageCoeff,
             settings.minKmScor,
-            settings.comunitateMinDays
+            settings.comunitateMinDays,
+            settings.disableComunitateDurationRule
           )
         : [],
     [
@@ -693,6 +746,7 @@ export default function App() {
       settings.tonnageCoeff,
       settings.minKmScor,
       settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
     ]
   );
   const volvoPeriodGits = useMemo(
@@ -701,9 +755,16 @@ export default function App() {
         ? filterGitsRecordsByMonths(calcState.gits, ['ALL'], include2025, true, {
             state: calcState,
             comunitateMinDays: settings.comunitateMinDays,
+            disableComunitateDurationRule: settings.disableComunitateDurationRule,
           })
         : [],
-    [activeTab, calcState, include2025, settings.comunitateMinDays]
+    [
+      activeTab,
+      calcState,
+      include2025,
+      settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
+    ]
   );
   const analizaRows = useMemo(
     () =>
@@ -711,13 +772,15 @@ export default function App() {
         computedVolvo,
         monthFilteredState,
         settings.comunitateMinDays,
-        settings.tonnageCoeff
+        settings.tonnageCoeff,
+        settings.disableComunitateDurationRule
       ),
     [
       computedVolvo,
       monthFilteredState,
       settings.comunitateMinDays,
       settings.tonnageCoeff,
+      settings.disableComunitateDurationRule,
     ]
   );
   const unregisteredDrivers = useMemo(
@@ -737,7 +800,8 @@ export default function App() {
             monthFilteredState,
             settings.comunitateMinDays,
             analiza2TruckDeptFilter,
-            settings.tonnageCoeff
+            settings.tonnageCoeff,
+            settings.disableComunitateDurationRule
           )
         : [],
     [
@@ -752,6 +816,7 @@ export default function App() {
       monthFilteredState,
       settings.comunitateMinDays,
       settings.tonnageCoeff,
+      settings.disableComunitateDurationRule,
     ]
   );
   const handleExportBoth = useCallback(() => {
@@ -768,7 +833,8 @@ export default function App() {
             monthFilteredState,
             settings.comunitateMinDays,
             analiza2TruckDeptFilter,
-            settings.tonnageCoeff
+            settings.tonnageCoeff,
+            settings.disableComunitateDurationRule
           );
     exportBothAnalysesToExcel(analizaRows, pairs);
   }, [
@@ -784,6 +850,7 @@ export default function App() {
     monthFilteredState,
     settings.comunitateMinDays,
     settings.tonnageCoeff,
+    settings.disableComunitateDurationRule,
   ]);
 
   const handleExportCurrentPdf = useCallback(async () => {
@@ -861,7 +928,8 @@ export default function App() {
             dept: activeState.dept,
             deptHistory: activeState.deptHistory,
           },
-          settings.comunitateMinDays
+          settings.comunitateMinDays,
+          settings.disableComunitateDurationRule
         );
         exportVolvo49ToPdf(computedVolvo, monthlyRows, allDepartments);
       } else if (activeTab === 'gits') {
@@ -2395,6 +2463,7 @@ export default function App() {
       excludedDrivers: {},
       normRules: DEFAULT_NORM_RULES,
       customDepartments: [],
+      monthlyFuelPrices: {},
     };
     latestStateRef.current = emptyState;
     setState(emptyState);
@@ -2692,16 +2761,21 @@ export default function App() {
                     fullState={calcState}
                     tonnageCoeff={settings.tonnageCoeff}
                     comunitateMinDays={settings.comunitateMinDays}
+                    disableComunitateDurationRule={Boolean(settings.disableComunitateDurationRule)}
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     excludedDrivers={activeState.excludedDrivers || {}}
                     volvoRows={computedVolvo}
-                    allVolvoRows={allVolvoRows}
                     availableMonths={availableMonths}
                     selectedMonths={selectedMonths}
                     onChangeMonths={setSelectedMonths}
                     include2025={include2025}
                     onToggleInclude2025={setInclude2025}
                     departments={allDepartments}
+                    monthlyFuelPrices={activeState.monthlyFuelPrices || {}}
+                    onUpdateMonthlyFuelPrices={handleUpdateMonthlyFuelPrices}
+                    onExportBackup={handleExportEncryptedBackupNow}
+                    isDemoMode={isEffectiveDemo}
+                    backupRestoreVersion={backupRestoreVersion}
                   />
                 )}
 
@@ -2716,6 +2790,7 @@ export default function App() {
                     departments={allDepartments}
                     liquidatedDrivers={activeState.liquidatedDrivers || {}}
                     comunitateMinDays={settings.comunitateMinDays}
+                    disableComunitateDurationRule={Boolean(settings.disableComunitateDurationRule)}
                     searchQuery={deferredSearchQuery}
                     onExportExcel={(filtered) => exportVolvo49ToExcel(filtered)}
                     onGoToImport={() => setActiveTab('import')}
@@ -2903,13 +2978,16 @@ export default function App() {
                         );
                         const normalized: AppStorageState = {
                           ...restored,
+                          volvo: sanitizeVolvoRecords(Array.isArray(restored.volvo) ? restored.volvo : []),
                           normRules: syncedRules,
                           customDepartments: syncedCustom,
                           deptHistory: restored.deptHistory || {},
+                          monthlyFuelPrices: sanitizeMonthlyFuelPrices(restored.monthlyFuelPrices),
                         };
                         dirtySaveRef.current = false;
                         latestStateRef.current = normalized;
                         setState(normalized);
+                        setBackupRestoreVersion((v) => v + 1);
                         persistStateNow(normalized);
                       }}
                       onQueueImport={(target, file) => {
@@ -2955,13 +3033,16 @@ export default function App() {
           );
           const normalized: AppStorageState = {
             ...restored,
+            volvo: sanitizeVolvoRecords(Array.isArray(restored.volvo) ? restored.volvo : []),
             normRules: syncedRules,
             customDepartments: syncedCustom,
             deptHistory: restored.deptHistory || {},
+            monthlyFuelPrices: sanitizeMonthlyFuelPrices(restored.monthlyFuelPrices),
           };
           dirtySaveRef.current = false;
           latestStateRef.current = normalized;
           setState(normalized);
+          setBackupRestoreVersion((v) => v + 1);
           persistStateNow(normalized);
         }}
         onClearLocalData={handleClearLocalData}

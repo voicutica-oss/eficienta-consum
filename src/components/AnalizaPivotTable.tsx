@@ -43,6 +43,7 @@ interface AnalizaPivotTableProps {
   dept?: DriverDeptMap;
   deptHistory?: DriverDeptHistoryMap;
   comunitateMinDays?: number;
+  disableComunitateDurationRule?: boolean;
   periodLabel?: string;
 }
 
@@ -232,6 +233,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   dept = {},
   deptHistory,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule,
   periodLabel,
 }) => {
   // Exclude liquidated drivers from active parameter rows
@@ -270,8 +272,14 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   );
 
   const volvoDeptWeightIndex = useMemo(
-    () => buildVolvoDeptWeightIndex(gits, resolveState, comunitateMinDays),
-    [gits, resolveState, comunitateMinDays]
+    () =>
+      buildVolvoDeptWeightIndex(
+        gits,
+        resolveState,
+        comunitateMinDays,
+        disableComunitateDurationRule
+      ),
+    [gits, resolveState, comunitateMinDays, disableComunitateDurationRule]
   );
 
   const getDriverDeptForRow = (row: ComputedVolvoRow): string => {

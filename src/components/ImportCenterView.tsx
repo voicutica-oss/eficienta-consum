@@ -89,11 +89,11 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
-        <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-          ⚙ Import Excel / CSV &amp; Gestionare Date
+        <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+          Import &amp; Gestionare Date
         </h2>
-        <p className="mt-0.5 text-sm text-slate-500">
-          Poți importa foile separat sau direct din același fișier Excel dacă au exact numele din aplicație (<span className="font-semibold text-slate-700">GITS</span>, <span className="font-semibold text-slate-700">IMPORT VOLVO</span>, <span className="font-semibold text-slate-700">CAMIOANE</span>, <span className="font-semibold text-slate-700">SOFERI</span>).
+        <p className="mt-0.5 text-xs text-slate-500">
+          Importă foile separat sau împreună (<span className="font-semibold text-slate-700">GITS</span>, <span className="font-semibold text-slate-700">IMPORT VOLVO</span>, <span className="font-semibold text-slate-700">CAMIOANE</span>, <span className="font-semibold text-slate-700">SOFERI</span>).
         </p>
       </div>
 
@@ -126,8 +126,8 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
             <Layers className="h-4 w-4" />
           </div>
           <div>
-            <h3 className="font-display text-base font-bold text-slate-900">
-              Import din același fișier Excel (GITS + IMPORT VOLVO · CAMIOANE + SOFERI)
+            <h3 className="font-display text-sm font-bold text-slate-900">
+              Import Multi-Sheet
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Selectează un singur fișier Excel care conține oricare dintre foile denumite exact{' '}
@@ -291,8 +291,8 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
       {/* CAMIOANE & SOFERI Box */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">
-            CAMIOANE &amp; SOFERI (din același fișier sau separat)
+          <h3 className="font-display text-sm font-bold text-slate-900">
+            CAMIOANE &amp; SOFERI
           </h3>
           <p className="text-xs text-slate-500">
             Acum: <span className="font-mono-num font-semibold text-slate-800">{trucksCount} camioane</span> ·{' '}
@@ -364,8 +364,8 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
       {/* Auto-Backup IndexedDB, Local Folder & Google Sheets */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">
-            Backup Local (Telefon / PC) &amp; Sincronizare Live Google Sheets
+          <h3 className="font-display text-sm font-bold text-slate-900">
+            Backup &amp; Google Sheets
           </h3>
           <p className="text-xs text-slate-500">
             Salvează datele reale local pe dispozitiv, conectează foaia Google Sheet (CONSUM NOU) cu auto-extindere rânduri &amp; Pivot și copiază scriptul Apps Script.

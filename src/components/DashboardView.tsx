@@ -184,16 +184,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [fullState, departments, analizaRows]);
 
   const volvoDeptWeightIndex = useMemo(
-    () => buildVolvoDeptWeightIndex(gits, fullState, settings.comunitateMinDays),
-    [gits, fullState, settings.comunitateMinDays]
+    () =>
+      buildVolvoDeptWeightIndex(
+        gits,
+        fullState,
+        settings.comunitateMinDays,
+        settings.disableComunitateDurationRule
+      ),
+    [gits, fullState, settings.comunitateMinDays, settings.disableComunitateDurationRule]
   );
 
   const deptGits = useMemo(() => {
     if (globalDeptFilter === 'ALL') return gits;
     return gits.filter(
-      (g) => resolveGitsTripDept(g, fullState, settings.comunitateMinDays) === globalDeptFilter
+      (g) =>
+        resolveGitsTripDept(
+          g,
+          fullState,
+          settings.comunitateMinDays,
+          settings.disableComunitateDurationRule
+        ) === globalDeptFilter
     );
-  }, [gits, globalDeptFilter, fullState, settings.comunitateMinDays]);
+  }, [
+    gits,
+    globalDeptFilter,
+    fullState,
+    settings.comunitateMinDays,
+    settings.disableComunitateDurationRule,
+  ]);
 
   const deptVolvoEntries = useMemo(() => {
     return computedVolvo
@@ -244,6 +262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       liquidatedDrivers,
       excludedDrivers: fullState.excludedDrivers,
       comunitateMinDays: settings.comunitateMinDays,
+      disableComunitateDurationRule: settings.disableComunitateDurationRule,
     });
   }, [
     globalDeptFilter,
@@ -254,6 +273,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     fullState.deptHistory,
     settings.tonnageCoeff,
     settings.comunitateMinDays,
+    settings.disableComunitateDurationRule,
     fullState.normRules,
     deptScaledVolvoRows,
     liquidatedDrivers,
@@ -636,9 +656,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         fullState,
         selectedMonths,
         include2025,
-        settings.comunitateMinDays
+        settings.comunitateMinDays,
+        settings.disableComunitateDurationRule
       ),
-    [periodState, fullState, selectedMonths, include2025, settings.comunitateMinDays]
+    [
+      periodState,
+      fullState,
+      selectedMonths,
+      include2025,
+      settings.comunitateMinDays,
+      settings.disableComunitateDurationRule,
+    ]
   );
 
   const handleExportDashboardPdf = async () => {
@@ -685,7 +713,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
             Dashboard
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -967,6 +995,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <AnnualReportSection
               state={effectivePeriodState}
               comunitateMinDays={settings.comunitateMinDays}
+              disableComunitateDurationRule={settings.disableComunitateDurationRule}
               tonnageCoeff={settings.tonnageCoeff}
               departments={allDeptOptions}
               externalDeptFilter={globalDeptFilter}
@@ -1202,6 +1231,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <AnnualReportSection
             state={effectivePeriodState}
             comunitateMinDays={settings.comunitateMinDays}
+            disableComunitateDurationRule={settings.disableComunitateDurationRule}
             tonnageCoeff={settings.tonnageCoeff}
             departments={allDeptOptions}
             externalDeptFilter={globalDeptFilter}

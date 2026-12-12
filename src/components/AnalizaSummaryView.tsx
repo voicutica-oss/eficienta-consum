@@ -189,8 +189,14 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   }, [rows, deptFilter]);
 
   const volvoDeptWeightIndex = useMemo(
-    () => buildVolvoDeptWeightIndex(activeGits, stateForResolve, comunitateMinDays),
-    [activeGits, stateForResolve, comunitateMinDays]
+    () =>
+      buildVolvoDeptWeightIndex(
+        activeGits,
+        stateForResolve,
+        comunitateMinDays,
+        disableComunitateDurationRule
+      ),
+    [activeGits, stateForResolve, comunitateMinDays, disableComunitateDurationRule]
   );
 
   const filteredVolvoEntries = useMemo(
@@ -245,7 +251,13 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
   const filteredMonthlyTrend = useMemo(() => {
     if (deptFilter === 'ALL') return monthlyTrend;
     const deptGits = activeGits.filter(
-      (g) => resolveGitsTripDept(g, stateForResolve, comunitateMinDays) === deptFilter
+      (g) =>
+        resolveGitsTripDept(
+          g,
+          stateForResolve,
+          comunitateMinDays,
+          disableComunitateDurationRule
+        ) === deptFilter
     );
     return computeMonthlyConsumptionTrend(deptGits, {
       fleet,
@@ -257,6 +269,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
       liquidatedDrivers,
       excludedDrivers,
       comunitateMinDays,
+      disableComunitateDurationRule,
     });
   }, [
     deptFilter,
@@ -264,6 +277,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     stateForResolve,
     monthlyTrend,
     comunitateMinDays,
+    disableComunitateDurationRule,
     fleet,
     dept,
     fullState?.deptHistory,
@@ -453,12 +467,12 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
             ANALIZA
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {!isAllMonths ? `Perioada: ${monthLabel} · ` : ''}
-            Departamente ({deptFilter === 'ALL' ? 'Toate' : deptFilter} · Comunitate &gt; {comunitateMinDays} zile scăzut din Extern)
+            {!isAllMonths ? `${monthLabel} · ` : ''}
+            {deptFilter === 'ALL' ? 'Toate dept.' : deptFilter} · Comunitate &gt; {comunitateMinDays} zile
           </p>
         </div>
 
@@ -824,6 +838,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               dept={dept}
               deptHistory={fullState?.deptHistory}
               comunitateMinDays={comunitateMinDays}
+              disableComunitateDurationRule={disableComunitateDurationRule}
               periodLabel={!isAllMonths ? monthLabel : undefined}
             />
           )}

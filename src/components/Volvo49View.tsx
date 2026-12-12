@@ -43,6 +43,7 @@ interface Volvo49ViewProps {
   departments: string[];
   liquidatedDrivers: LiquidatedDriverMap;
   comunitateMinDays: number;
+  disableComunitateDurationRule?: boolean;
   searchQuery: string;
   onExportExcel: (filtered: ComputedVolvoRow[]) => void;
   onGoToImport: () => void;
@@ -72,6 +73,7 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
   departments,
   liquidatedDrivers,
   comunitateMinDays,
+  disableComunitateDurationRule = false,
   searchQuery,
   onExportExcel,
   onGoToImport,
@@ -139,7 +141,12 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       for (const g of gitsList) {
         const pl = plate(g.a);
         if (!pl) continue;
-        const td = resolveGitsTripDept(g, stateForResolve, comunitateMinDays);
+        const td = resolveGitsTripDept(
+          g,
+          stateForResolve,
+          comunitateMinDays,
+          disableComunitateDurationRule
+        );
         if (isNonOperationalDept(td)) continue;
         const w = g.km > 0 ? g.km : 1;
         addWeight(plateGitsDeptWeights, pl, td, w);
@@ -220,7 +227,16 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
       soldCount,
       unsoldInVolvo: plateDeptWeights.size - soldCount,
     };
-  }, [rows, periodGits, allGits, fleet, dept, deptHistory, comunitateMinDays]);
+  }, [
+    rows,
+    periodGits,
+    allGits,
+    fleet,
+    dept,
+    deptHistory,
+    comunitateMinDays,
+    disableComunitateDurationRule,
+  ]);
 
   const monthlyTruckRows = useMemo(
     () =>
@@ -232,9 +248,10 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
           dept,
           deptHistory,
         },
-        comunitateMinDays
+        comunitateMinDays,
+        disableComunitateDurationRule
       ),
-    [allGits, fleet, dept, deptHistory, comunitateMinDays]
+    [allGits, fleet, dept, deptHistory, comunitateMinDays, disableComunitateDurationRule]
   );
 
   const activeDeptsForDisplay = useMemo(() => {
@@ -368,11 +385,11 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            IMPORT VOLVO — Toate cele 49 coloane (A–AW)
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+            Import Volvo (49 col.)
           </h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {filteredRows.length} din {rows.length} rânduri · Roșu = șofer/camion negăsit · Galben = date camion incomplete · Coloane redimensionabile
+          <p className="mt-0.5 text-xs text-slate-500">
+            {filteredRows.length} din {rows.length} rânduri · roșu = lipsă asociere · galben = date incomplete
           </p>
         </div>
 
@@ -511,10 +528,10 @@ export const Volvo49View: React.FC<Volvo49ViewProps> = ({
             >
               <div className="min-w-0">
                 <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-                  Situație Camioane pe Luni — Active, Vândute cu Curse, Flote &amp; Pe Parcare
+                  Camioane pe Luni
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Un camion este numărat începând cu luna primei sale curse. Totalul lunar include camioanele vândute care au efectuat curse în luna respectivă.
+                  Active, vândute cu curse, flote și pe parcare
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 shrink-0">

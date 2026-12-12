@@ -52,6 +52,35 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'pwa-disable-hmr-guard',
+        apply: 'serve',
+        enforce: 'post',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html: string): string {
+            if (process.env.DISABLE_HMR !== 'true') {
+              return html;
+            }
+            return html.replace(
+              /<script id="vite-plugin-pwa:register-dev-sw"[^>]*>[\s\S]*?<\/script>\s*/i,
+              ''
+            );
+          },
+        },
+        transform(code: string, id: string) {
+          if (process.env.DISABLE_HMR === 'true' && id.includes('pwa-entry-point-loaded')) {
+            return {
+              code: code.replace(
+                /import\.meta\.hot\.send\([^)]*\);?/g,
+                '/* HMR disabled via DISABLE_HMR=true */'
+              ),
+              map: null,
+            };
+          }
+          return null;
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." still resolve in production builds. Do not remove.
       {

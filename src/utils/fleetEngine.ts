@@ -37,6 +37,7 @@ import {
   ValidationIssues,
   VolvoRawRow,
 } from '../types/fleet';
+import { sanitizeMonthlyFuelPrices } from './fuelPrices';
 
 export const STORAGE_KEY = 'consumflota';
 export const LEGACY_STORAGE_KEY = 'cons';
@@ -64,24 +65,45 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
 export const DEFAULT_DEPARTMENTS = ['EXTERN', 'INTERN', 'COMUNITATE'] as const;
 export const EXCLUSION_DEPARTMENT = 'EXCLUS';
 
+const DEPT_NORM_CACHE = new Map<string, string>();
+const DEPT_CLEAN_CACHE = new Map<string, string>();
+const AUTO_EXCL_DEPT_CACHE = new Map<string, boolean>();
+const NON_OP_DEPT_CACHE = new Map<string, boolean>();
+const DEPT_CACHE_LIMIT = 2048;
+
 export function normalizeDeptName(raw: unknown): string {
-  if (raw == null) return '';
-  return String(raw).trim().replace(/\s+/g, ' ').toUpperCase();
+  if (raw == null || raw === '') return '';
+  const key = typeof raw === 'string' ? raw : String(raw);
+  const cached = DEPT_NORM_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const res = key.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (DEPT_NORM_CACHE.size >= DEPT_CACHE_LIMIT) DEPT_NORM_CACHE.clear();
+  DEPT_NORM_CACHE.set(key, res);
+  return res;
 }
 
 function cleanDeptTokenForMatch(raw: unknown): string {
+  if (raw == null || raw === '') return '';
   const d = normalizeDeptName(raw);
   if (!d) return '';
-  return d
+  const cached = DEPT_CLEAN_CACHE.get(d);
+  if (cached !== undefined) return cached;
+  const res = d
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\./g, '')
     .trim();
+  if (DEPT_CLEAN_CACHE.size >= DEPT_CACHE_LIMIT) DEPT_CLEAN_CACHE.clear();
+  DEPT_CLEAN_CACHE.set(d, res);
+  return res;
 }
 
 export function isAutoExclusionDept(raw: unknown): boolean {
   const clean = cleanDeptTokenForMatch(raw);
   if (!clean) return false;
+  const cached = AUTO_EXCL_DEPT_CACHE.get(clean);
+  if (cached !== undefined) return cached;
+  let res = false;
   if (
     clean === 'EXCLUS' ||
     clean === 'EXCLUS DIN CALCUL' ||
@@ -99,27 +121,35 @@ export function isAutoExclusionDept(raw: unknown): boolean {
     clean === 'INACTIVI' ||
     clean === 'CONCEDIU'
   ) {
-    return true;
+    res = true;
+  } else {
+    const spaced = clean.replace(/[_-]+/g, ' ');
+    res = /\b(BASCUL|BASCULA|BASCULE|BASCULANTA|BASCULANTE|BASCU|CISTERNA|CISTERNE|STAFF|BUS|BUSURI|AUTOBUZ|AUTOBUZE|MICROBUZ|MICROBUZE)\b/i.test(
+      spaced
+    );
   }
-  const spaced = clean.replace(/[_-]+/g, ' ');
-  return /\b(BASCUL|BASCULA|BASCULE|BASCULANTA|BASCULANTE|BASCU|CISTERNA|CISTERNE|STAFF|BUS|BUSURI|AUTOBUZ|AUTOBUZE|MICROBUZ|MICROBUZE)\b/i.test(
-    spaced
-  );
+  if (AUTO_EXCL_DEPT_CACHE.size >= DEPT_CACHE_LIMIT) AUTO_EXCL_DEPT_CACHE.clear();
+  AUTO_EXCL_DEPT_CACHE.set(clean, res);
+  return res;
 }
 
 export function isNonOperationalDept(raw: unknown): boolean {
   const clean = cleanDeptTokenForMatch(raw);
   if (!clean) return true;
-  if (isAutoExclusionDept(clean)) return true;
-  return (
+  const cached = NON_OP_DEPT_CACHE.get(clean);
+  if (cached !== undefined) return cached;
+  const res =
+    isAutoExclusionDept(clean) ||
     clean === 'N/A' ||
     clean === 'NA' ||
     clean === 'N A' ||
     clean === '-' ||
     clean === '—' ||
     clean === 'ALT_CONSUM' ||
-    clean === 'ALT CONSUM'
-  );
+    clean === 'ALT CONSUM';
+  if (NON_OP_DEPT_CACHE.size >= DEPT_CACHE_LIMIT) NON_OP_DEPT_CACHE.clear();
+  NON_OP_DEPT_CACHE.set(clean, res);
+  return res;
 }
 
 export function getAllDepartments(
@@ -543,12 +573,19 @@ export function swap(b: unknown): string {
   return i < 0 ? str : `${str.slice(i + 1)} ${str.slice(0, i)}`;
 }
 
+const FMT_RO_CACHE = new Map<number, Intl.NumberFormat>();
+
 export function fmtRo(x: number | null | undefined, decimals = 1): string {
   if (x === null || x === undefined || Number.isNaN(x)) return '—';
-  return x.toLocaleString('ro-RO', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
+  let formatter = FMT_RO_CACHE.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('ro-RO', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    FMT_RO_CACHE.set(decimals, formatter);
+  }
+  return formatter.format(x);
 }
 
 export function fmtCell(v: unknown): string {
@@ -835,7 +872,8 @@ function compWithIndex(
   gitsByPlate: Map<string, IndexedGitsRecord[]> | null,
   tonnageCoeff = 0.5,
   minKmScor = 500,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): CompResult {
   const a = norm(swap(r.b));
   const pl = plate(r.c);
@@ -886,7 +924,7 @@ function compWithIndex(
     let sum = 0;
     let cnt = 0;
     for (const g of list) {
-      const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+      const tripDept = resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule);
       const val = resolveGitsEmptyConsumption(
         g,
         state.fleet,
@@ -927,7 +965,7 @@ function compWithIndex(
     let nSum = 0;
     let nCnt = 0;
     for (const g of all) {
-      const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+      const tripDept = resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule);
       const tNorm = resolveTripNormConsumption(g, state, tripDept);
       if (tNorm != null && tNorm > 0) {
         if (g.km > 0) {
@@ -1174,6 +1212,11 @@ export function getTripDurationDays(dp: string, ds: string): number | null {
   return Math.round((ms2 - ms1) / 86400000);
 }
 
+const SORTED_TRANSITIONS_CACHE = new WeakMap<
+  NonNullable<DriverDeptHistoryMap[string]>,
+  NonNullable<DriverDeptHistoryMap[string]>
+>();
+
 export function resolveDriverDeptAtDate(
   driverName: string,
   tripDateRaw: string,
@@ -1194,9 +1237,13 @@ export function resolveDriverDeptAtDate(
     const t = transitions[0];
     return (ymd < t.effectiveDate ? t.fromDept : t.toDept) || deptMap[k] || '';
   }
-  const sorted = [...transitions].sort((a, b) =>
-    a.effectiveDate.localeCompare(b.effectiveDate)
-  );
+  let sorted = SORTED_TRANSITIONS_CACHE.get(transitions);
+  if (!sorted) {
+    sorted = [...transitions].sort((a, b) =>
+      a.effectiveDate.localeCompare(b.effectiveDate)
+    );
+    SORTED_TRANSITIONS_CACHE.set(transitions, sorted);
+  }
   if (ymd < sorted[0].effectiveDate) {
     return sorted[0].fromDept || deptMap[k] || '';
   }
@@ -1375,13 +1422,40 @@ export function getEffectiveTripMonthKey(g: GitsRecord): string | null {
   return g.calcMonthKey || parseTripMonthKey(g.dp, g.ds);
 }
 
+interface ExpandComunitateCacheEntry {
+  fleet: FleetTruckMap;
+  dept: DriverDeptMap;
+  deptHistory: DriverDeptHistoryMap | undefined;
+  comunitateMinDays: number;
+  disableComunitateDurationRule: boolean;
+  result: GitsRecord[];
+}
+
+const EXPAND_COMUNITATE_CACHE = new WeakMap<GitsRecord[], ExpandComunitateCacheEntry[]>();
+
 export function expandComunitateTripsByMonth(
   gits: GitsRecord[],
   state?: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
-  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
+  disableComunitateDurationRule = Boolean(DEFAULT_SETTINGS.disableComunitateDurationRule)
 ): GitsRecord[] {
   if (!state || gits.length === 0) return gits;
+  const disableDurationFlag = Boolean(disableComunitateDurationRule);
+
+  const entries = EXPAND_COMUNITATE_CACHE.get(gits);
+  if (entries) {
+    for (const entry of entries) {
+      if (
+        entry.fleet === state.fleet &&
+        entry.dept === state.dept &&
+        entry.deptHistory === state.deptHistory &&
+        entry.comunitateMinDays === comunitateMinDays &&
+        entry.disableComunitateDurationRule === disableDurationFlag
+      ) {
+        return entry.result;
+      }
+    }
+  }
 
   let changed = false;
   const out: GitsRecord[] = [];
@@ -1422,7 +1496,18 @@ export function expandComunitateTripsByMonth(
     }
   }
 
-  return changed ? out : gits;
+  const result = changed ? out : gits;
+  const nextEntries = entries ? [...entries.slice(-5)] : [];
+  nextEntries.push({
+    fleet: state.fleet,
+    dept: state.dept,
+    deptHistory: state.deptHistory,
+    comunitateMinDays,
+    disableComunitateDurationRule: disableDurationFlag,
+    result,
+  });
+  EXPAND_COMUNITATE_CACHE.set(gits, nextEntries);
+  return result;
 }
 
 export function formatMonthRo(monthKey: string, short = false): string {
@@ -1441,6 +1526,7 @@ export function getAvailableGitsMonths(
   resolveContext?: {
     state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>;
     comunitateMinDays?: number;
+    disableComunitateDurationRule?: boolean;
   }
 ): { key: string; label: string }[] {
   const set = new Set<string>();
@@ -1448,7 +1534,8 @@ export function getAvailableGitsMonths(
     ? expandComunitateTripsByMonth(
         gits,
         resolveContext.state,
-        resolveContext.comunitateMinDays
+        resolveContext.comunitateMinDays,
+        resolveContext.disableComunitateDurationRule
       )
     : gits;
   for (const g of workingGits) {
@@ -1507,13 +1594,15 @@ export function filterGitsRecordsByMonths(
   resolveContext?: {
     state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>;
     comunitateMinDays?: number;
+    disableComunitateDurationRule?: boolean;
   }
 ): GitsRecord[] {
   const workingGits = resolveContext
     ? expandComunitateTripsByMonth(
         gits,
         resolveContext.state,
-        resolveContext.comunitateMinDays
+        resolveContext.comunitateMinDays,
+        resolveContext.disableComunitateDurationRule
       )
     : gits;
 
@@ -1544,7 +1633,8 @@ export function filterStateByMonth(
   state: AppStorageState,
   selectedMonths: string | string[],
   include2025 = false,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): AppStorageState {
   const months = Array.isArray(selectedMonths) ? selectedMonths : [selectedMonths];
   const isAll = !months.length || months.includes('ALL');
@@ -1552,6 +1642,7 @@ export function filterStateByMonth(
   const monthlyGits = filterGitsRecordsByMonths(state.gits, months, include2025, true, {
     state,
     comunitateMinDays,
+    disableComunitateDurationRule,
   });
 
   const monthSet = new Set(months);
@@ -1585,6 +1676,7 @@ export function computeMonthlyConsumptionTrend(
     liquidatedDrivers?: LiquidatedDriverMap;
     excludedDrivers?: ExcludedDriverMap;
     comunitateMinDays?: number;
+    disableComunitateDurationRule?: boolean;
   }
 ): MonthlyTrendPoint[] {
   const tonnageCoeff = options?.tonnageCoeff ?? DEFAULT_SETTINGS.tonnageCoeff;
@@ -1597,7 +1689,8 @@ export function computeMonthlyConsumptionTrend(
             dept: options.dept,
             deptHistory: options.deptHistory,
           },
-          options.comunitateMinDays
+          options.comunitateMinDays,
+          options.disableComunitateDurationRule
         )
       : gits;
 
@@ -1637,15 +1730,19 @@ export function computeMonthlyConsumptionTrend(
 
     const trucksAll = new Set<string>();
     const trucksActive = new Set<string>();
+    const volvoTrucksActive = new Set<string>();
     const driversAll = new Set<string>();
     const driversActive = new Set<string>();
 
-    const recordTruck = (pl: string) => {
+    const recordTruck = (pl: string, fromVolvo = false, volvoKmVal = 0) => {
       if (!pl) return;
       trucksAll.add(pl);
       const fl = options?.fleet?.[pl];
       if (!fl?.vanduta && !fl?.exclusDinCalcul && !isAutoExclusionDept(fl?.d)) {
         trucksActive.add(pl);
+        if (fromVolvo && volvoKmVal > 0) {
+          volvoTrucksActive.add(pl);
+        }
       }
     };
 
@@ -1710,10 +1807,18 @@ export function computeMonthlyConsumptionTrend(
         normRules: options?.normRules,
       };
       for (const v of vList) {
-        const c = compWithIndex(v, baseState, monthGitsIndex, tonnageCoeff, 0);
-        recordTruck(c.pl || plate(v.c));
-        recordDriver(c.name || swap(v.b));
+        const c = compWithIndex(
+          v,
+          baseState,
+          monthGitsIndex,
+          tonnageCoeff,
+          0,
+          options?.comunitateMinDays,
+          options?.disableComunitateDurationRule
+        );
         const kmV = v.d ?? 0;
+        recordTruck(c.pl || plate(v.c), true, kmV);
+        recordDriver(c.name || swap(v.b));
         volvoKm += kmV;
         const rowL = v.l ?? 0;
         if (kmV > 0 && rowL > 0) {
@@ -1760,6 +1865,7 @@ export function computeMonthlyConsumptionTrend(
       volvoAvgGol: volvoGolDen > 0 ? volvoGolNum / volvoGolDen : null,
       truckCount: trucksAll.size,
       activeTruckCount: trucksActive.size,
+      volvoActiveTruckCount: volvoTrucksActive.size,
       driverCount: driversAll.size,
       activeDriverCount: driversActive.size,
     });
@@ -1772,7 +1878,8 @@ export function computeDriverMonthlyEvolution(
   state: AppStorageState,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
   tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
-  truckDeptFilter: string = 'ALL'
+  truckDeptFilter: string = 'ALL',
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): {
   months: { monthKey: string; label: string; shortLabel: string }[];
   drivers: DriverEvolutionSummary[];
@@ -1849,7 +1956,8 @@ export function computeDriverMonthlyEvolution(
   const expandedGits = expandComunitateTripsByMonth(
     state.gits,
     state,
-    comunitateMinDays
+    comunitateMinDays,
+    disableComunitateDurationRule
   );
 
   for (const g of expandedGits) {
@@ -1871,7 +1979,12 @@ export function computeDriverMonthlyEvolution(
       if (tDept !== normalizedTruckFilter) continue;
     }
 
-    const tripDept = resolveGitsTripDept(g, state, comunitateMinDays);
+    const tripDept = resolveGitsTripDept(
+      g,
+      state,
+      comunitateMinDays,
+      disableComunitateDurationRule
+    );
     if (isNonOperationalDept(tripDept)) continue;
 
     monthKeySet.add(mk);
@@ -1947,7 +2060,15 @@ export function computeDriverMonthlyEvolution(
       gitsIndexByMonth.set(mk, mIndex);
     }
 
-    const c = compWithIndex(v, state, mIndex.size > 0 ? mIndex : allGitsIndex, tonnageCoeff, 0);
+    const c = compWithIndex(
+      v,
+      state,
+      mIndex.size > 0 ? mIndex : allGitsIndex,
+      tonnageCoeff,
+      0,
+      comunitateMinDays,
+      disableComunitateDurationRule
+    );
     const kmV = v.d ?? 0;
     const rowL = v.l ?? 0;
     b.volvoKm += kmV;
@@ -2126,6 +2247,7 @@ export function getAvailableGitsYears(
   resolveContext?: {
     state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>;
     comunitateMinDays?: number;
+    disableComunitateDurationRule?: boolean;
   }
 ): number[] {
   const years = new Set<number>();
@@ -2133,7 +2255,8 @@ export function getAvailableGitsYears(
     ? expandComunitateTripsByMonth(
         gits,
         resolveContext.state,
-        resolveContext.comunitateMinDays
+        resolveContext.comunitateMinDays,
+        resolveContext.disableComunitateDurationRule
       )
     : gits;
   for (const g of workingGits) {
@@ -2156,7 +2279,8 @@ export function computeAnnualReport(
   state: AppStorageState,
   year: number,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
-  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): AnnualReportData {
   const prefix = `${year}-`;
   const baseDepts: string[] = [...DEFAULT_DEPARTMENTS];
@@ -2317,7 +2441,8 @@ export function computeAnnualReport(
   const expandedYearGits = expandComunitateTripsByMonth(
     state.gits,
     state,
-    comunitateMinDays
+    comunitateMinDays,
+    disableComunitateDurationRule
   );
 
   for (const g of expandedYearGits) {
@@ -2329,7 +2454,7 @@ export function computeAnnualReport(
     mArr.push(g);
     gitsByMonth.set(mk, mArr);
 
-    const d = resolveGitsTripDept(g, state, comunitateMinDays);
+    const d = resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule);
     if (isNonOperationalDept(d)) continue;
     const km = g.km > 0 ? g.km : 0;
     const litri = g.l > 0 ? g.l : 0;
@@ -2423,7 +2548,12 @@ export function computeAnnualReport(
   const yearVolvo = state.volvo.filter((v) => v.monthKey?.startsWith(prefix));
   if (yearVolvo.length > 0) {
     const yearGitsIndex = yearGits.length > 0 ? buildGitsPlateIndex(yearGits) : null;
-    const yearWeightIndex = buildVolvoDeptWeightIndex(yearGits, state, comunitateMinDays);
+    const yearWeightIndex = buildVolvoDeptWeightIndex(
+      yearGits,
+      state,
+      comunitateMinDays,
+      disableComunitateDurationRule
+    );
     const monthGitsIndices = new Map<string, Map<string, IndexedGitsRecord[]>>();
 
     for (const v of yearVolvo) {
@@ -2440,7 +2570,8 @@ export function computeAnnualReport(
         mIndex.size > 0 ? mIndex : yearGitsIndex,
         tonnageCoeff,
         0,
-        comunitateMinDays
+        comunitateMinDays,
+        disableComunitateDurationRule
       );
       const kmV = v.d ?? 0;
       const rowL = v.l ?? 0;
@@ -3421,14 +3552,16 @@ export function computeAnnualTop3Drivers(
 
 export function computeMonthlyTruckBreakdown(
   state: AppStorageState,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): MonthlyTruckCountRow[] {
   const firstTripMonthByPlate = new Map<string, string>();
   const monthPlateWeights = new Map<string, Map<string, Record<string, number>>>();
   const expandedGits = expandComunitateTripsByMonth(
     state.gits,
     state,
-    comunitateMinDays
+    comunitateMinDays,
+    disableComunitateDurationRule
   );
 
   for (const g of expandedGits) {
@@ -3437,7 +3570,7 @@ export function computeMonthlyTruckBreakdown(
     if (!mk || !pl) continue;
     const meta = state.fleet[pl];
     if (meta?.exclusDinCalcul || isAutoExclusionDept(meta?.d)) continue;
-    const d = resolveGitsTripDept(g, state, comunitateMinDays);
+    const d = resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule);
     if (isNonOperationalDept(d)) continue;
 
     const existingFirst = firstTripMonthByPlate.get(pl);
@@ -3527,12 +3660,21 @@ export function computeAllVolvoRows(
   state: AppStorageState,
   tonnageCoeff = 0.5,
   minKmScor = 500,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): ComputedVolvoRow[] {
   const gitsByPlate = buildGitsPlateIndex(state.gits);
 
   const base = state.volvo.map((r, idx) => {
-    const c = compWithIndex(r, state, gitsByPlate, tonnageCoeff, minKmScor, comunitateMinDays);
+    const c = compWithIndex(
+      r,
+      state,
+      gitsByPlate,
+      tonnageCoeff,
+      minKmScor,
+      comunitateMinDays,
+      disableComunitateDurationRule
+    );
     const D = r.d ?? 0;
     const AC = c.sc;
     const AV = D < 200 || AC == null ? null : AC * D;
@@ -3694,7 +3836,8 @@ function accumulateWeight(
 export function buildVolvoDeptWeightIndex(
   gits: GitsRecord[],
   state: Pick<AppStorageState, 'fleet' | 'dept' | 'deptHistory'>,
-  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays
+  comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): VolvoDeptWeightIndex {
   const monthPairWeights = new Map<string, Record<string, number>>();
   const pairWeights = new Map<string, Record<string, number>>();
@@ -3703,10 +3846,15 @@ export function buildVolvoDeptWeightIndex(
   const monthPlateWeights = new Map<string, Record<string, number>>();
   const plateWeights = new Map<string, Record<string, number>>();
 
-  const workingGits = expandComunitateTripsByMonth(gits, state, comunitateMinDays);
+  const workingGits = expandComunitateTripsByMonth(
+    gits,
+    state,
+    comunitateMinDays,
+    disableComunitateDurationRule
+  );
 
   for (const g of workingGits) {
-    const d = resolveGitsTripDept(g, state, comunitateMinDays);
+    const d = resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule);
     if (!d || isNonOperationalDept(d)) continue;
     const pl = plate(g.a);
     const drB = norm(g.b);
@@ -3758,10 +3906,10 @@ export function resolveVolvoRowDeptWeights(
 
   const candidates = [
     mk && pl && dr ? weightIndex.monthPairWeights.get(`${mk}|${pl}|${dr}`) : undefined,
-    pl && dr ? weightIndex.pairWeights.get(`${pl}|${dr}`) : undefined,
     mk && dr ? weightIndex.monthDriverWeights.get(`${mk}|${dr}`) : undefined,
-    dr ? weightIndex.driverWeights.get(dr) : undefined,
     mk && pl ? weightIndex.monthPlateWeights.get(`${mk}|${pl}`) : undefined,
+    pl && dr ? weightIndex.pairWeights.get(`${pl}|${dr}`) : undefined,
+    dr ? weightIndex.driverWeights.get(dr) : undefined,
     pl ? weightIndex.plateWeights.get(pl) : undefined,
   ];
 
@@ -3826,7 +3974,8 @@ export function computeAnalizaSummary(
   rows: ComputedVolvoRow[],
   state?: AppStorageState,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
-  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): AnalizaDeptRow[] {
   const depts: DeptBucketKey[] = state
     ? getAllDepartments(state)
@@ -3906,15 +4055,22 @@ export function computeAnalizaSummary(
   };
 
   const gitsList = state?.gits
-    ? expandComunitateTripsByMonth(state.gits, state, comunitateMinDays)
+    ? expandComunitateTripsByMonth(
+        state.gits,
+        state,
+        comunitateMinDays,
+        disableComunitateDurationRule
+      )
     : [];
 
   const weightIndex = state
-    ? buildVolvoDeptWeightIndex(gitsList, state, comunitateMinDays)
-    : buildVolvoDeptWeightIndex([], { fleet: {}, dept: {} }, comunitateMinDays);
+    ? buildVolvoDeptWeightIndex(gitsList, state, comunitateMinDays, disableComunitateDurationRule)
+    : buildVolvoDeptWeightIndex([], { fleet: {}, dept: {} }, comunitateMinDays, disableComunitateDurationRule);
 
   for (const g of gitsList) {
-    const d = state ? resolveGitsTripDept(g, state, comunitateMinDays) : 'EXTERN';
+    const d = state
+      ? resolveGitsTripDept(g, state, comunitateMinDays, disableComunitateDurationRule)
+      : 'EXTERN';
     if (isNonOperationalDept(d)) continue;
     const b = ensureDept(d);
     if (!b) continue;
@@ -4093,7 +4249,8 @@ export function computeAnaliza2Pairs(
   state?: Pick<AppStorageState, 'gits' | 'fleet' | 'dept' | 'deptHistory' | 'normRules'>,
   comunitateMinDays = DEFAULT_SETTINGS.comunitateMinDays,
   truckDeptFilter: string = 'ALL',
-  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff
+  tonnageCoeff = DEFAULT_SETTINGS.tonnageCoeff,
+  disableComunitateDurationRule = DEFAULT_SETTINGS.disableComunitateDurationRule
 ): Analiza2Pair[] {
   const normalizedDriverFilter = driverDeptFilter
     ? normalizeDeptName(driverDeptFilter) || 'ALL'
@@ -4124,7 +4281,8 @@ export function computeAnaliza2Pairs(
   const weightIndex = buildVolvoDeptWeightIndex(
     state?.gits || [],
     resolveStateForWeights,
-    comunitateMinDays
+    comunitateMinDays,
+    disableComunitateDurationRule
   );
 
   interface DriverMutableAcc {
@@ -4248,7 +4406,8 @@ export function computeAnaliza2Pairs(
     const workingGits = expandComunitateTripsByMonth(
       state.gits,
       fullStateForResolve,
-      comunitateMinDays
+      comunitateMinDays,
+      disableComunitateDurationRule
     );
 
     for (const g of workingGits) {
@@ -4256,7 +4415,12 @@ export function computeAnaliza2Pairs(
       const fl = pl ? state.fleet?.[pl] : undefined;
       if (fl && (fl.exclusDinCalcul || isAutoExclusionDept(fl.d))) continue;
       const truckDeptClean = normalizeDeptName(fl?.d);
-      const tripDept = resolveGitsTripDept(g, fullStateForResolve, comunitateMinDays);
+      const tripDept = resolveGitsTripDept(
+        g,
+        fullStateForResolve,
+        comunitateMinDays,
+        disableComunitateDurationRule
+      );
       if (isNonOperationalDept(tripDept)) continue;
 
       if (
@@ -4684,18 +4848,105 @@ function loadMirroredNormRules(): NormRulesConfig {
   return DEFAULT_NORM_RULES;
 }
 
+const VOLVO_SUMMARY_LABELS = new Set([
+  'TOTAL',
+  'TOTAL GENERAL',
+  'TOTALURI',
+  'SUMA',
+  'SUMAR',
+  'REZUMAT',
+  'MEDIA',
+  'MEDIE',
+  'SUBTOTAL',
+  'GENERAL',
+  'TOATE',
+  'VEHICUL',
+  'VEHICULE',
+  'CAMION',
+  'CAMIOANE',
+]);
+
+function isVolvoSummaryOrHeaderRow(bRaw: unknown, cRaw: unknown): boolean {
+  const nc = norm(String(cRaw ?? ''));
+  if (!nc) return true;
+  if (
+    VOLVO_SUMMARY_LABELS.has(nc) ||
+    nc.startsWith('TOTAL ') ||
+    nc.startsWith('SUBTOTAL ') ||
+    nc.startsWith('GENERAL ') ||
+    nc.includes('VEHICUL') ||
+    nc.includes('INMATRICULARE')
+  ) {
+    return true;
+  }
+  const nb = norm(String(bRaw ?? ''));
+  if (
+    nb &&
+    (VOLVO_SUMMARY_LABELS.has(nb) ||
+      nb.startsWith('TOTAL ') ||
+      nb.startsWith('SUBTOTAL '))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getVolvoTelemetrySignature(v: VolvoRawRow): string {
+  return [
+    norm(v.b),
+    plate(v.c),
+    v.d ?? '',
+    v.e ?? '',
+    v.f ?? '',
+    v.g ?? '',
+    v.h ?? '',
+    v.i ?? '',
+    v.j ?? '',
+    v.k ?? '',
+    v.l ?? '',
+    v.m ?? '',
+    v.n ?? '',
+    v.o ?? '',
+    v.p ?? '',
+  ].join('|');
+}
+
 export function sanitizeVolvoRecords(records: VolvoRawRow[]): VolvoRawRow[] {
-  return records.map((v) => {
+  const cleaned: VolvoRawRow[] = [];
+  const taggedSignatures = new Set<string>();
+
+  for (const v of records) {
+    if (!v || isVolvoSummaryOrHeaderRow(v.b, v.c)) continue;
     const km = v.d ?? 0;
     const l100 = v.l ?? 0;
-    if (km > 0 && l100 > 0) {
-      return {
-        ...v,
-        litriVolvoAbs: Math.round(((km * l100) / 100) * 10) / 10,
-      };
+    const nextRow: VolvoRawRow =
+      km > 0 && l100 > 0
+        ? {
+            ...v,
+            litriVolvoAbs: Math.round(((km * l100) / 100) * 10) / 10,
+          }
+        : v;
+    if (nextRow.monthKey && (nextRow.d ?? 0) > 0) {
+      taggedSignatures.add(getVolvoTelemetrySignature(nextRow));
     }
-    return v;
-  });
+    cleaned.push(nextRow);
+  }
+
+  const deduped: VolvoRawRow[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const v of cleaned) {
+    const telSig = getVolvoTelemetrySignature(v);
+    if (!v.monthKey && (v.d ?? 0) > 0 && taggedSignatures.has(telSig)) {
+      continue;
+    }
+    const fullKey = `${v.monthKey || ''}|${telSig}`;
+    if (seenKeys.has(fullKey)) continue;
+    seenKeys.add(fullKey);
+    deduped.push(v);
+  }
+
+  return deduped;
 }
 
 export function saveMirroredNormRules(rulesConfig: NormRulesConfig): void {
@@ -4718,6 +4969,7 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
     excludedDrivers: {},
     normRules: mirroredRules,
     customDepartments: [],
+    monthlyFuelPrices: {},
   };
   try {
     const rawPrimary = localStorage.getItem(STORAGE_KEY);
@@ -4770,6 +5022,7 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
               : {},
           normRules: syncedRules,
           customDepartments: syncedCustom,
+          monthlyFuelPrices: sanitizeMonthlyFuelPrices(parsed.monthlyFuelPrices),
         },
         hadStoredKey: true,
       };
@@ -5424,17 +5677,19 @@ function importVolvoFromRows(
   const nextFleet: FleetTruckMap = { ...currentState.fleet };
   const nextDept: DriverDeptMap = { ...currentState.dept };
 
-  const getVolvoDedupeKey = (
-    b: string,
-    cPlate: string,
-    month: string | undefined,
-    dKm: number | null,
-    lCons: number | null
-  ) => [norm(b), plate(cPlate), month || '', dKm ?? '', lCons ?? ''].join('|');
+  const getVolvoDedupeKey = (v: VolvoRawRow, month: string | undefined) =>
+    `${month || ''}|${getVolvoTelemetrySignature(v)}`;
 
   const seen = new Set(
-    nextVolvo.map((k) => getVolvoDedupeKey(k.b, k.c, k.monthKey, k.d, k.l))
+    nextVolvo.map((k) => getVolvoDedupeKey(k, k.monthKey))
   );
+  const untaggedIndexBySig = new Map<string, number>();
+  nextVolvo.forEach((k, idx) => {
+    if (!k.monthKey && (k.d ?? 0) > 0) {
+      const sig = getVolvoTelemetrySignature(k);
+      if (!untaggedIndexBySig.has(sig)) untaggedIndexBySig.set(sig, idx);
+    }
+  });
   const id = Date.now();
   let add = 0;
   let dup = 0;
@@ -5457,6 +5712,7 @@ function importVolvoFromRows(
 
   for (const r of rows.slice(h + 1)) {
     if (!r || !r[c] || parseNum(r[c + 1]) == null) continue;
+    if (isVolvoSummaryOrHeaderRow(r[c - 1], r[c])) continue;
     const valQ =
       colLuna >= 0 && r[colLuna] !== undefined && r[colLuna] !== null && String(r[colLuna]).trim() !== ''
         ? r[colLuna]
@@ -5502,12 +5758,35 @@ function importVolvoFromRows(
     const calcLitri = kmD > 0 && l100L > 0 ? (kmD * l100L) / 100 : null;
     o.litriVolvoAbs = calcLitri != null ? Math.round(calcLitri * 10) / 10 : null;
 
-    const rowKey = getVolvoDedupeKey(o.b, o.c, effectiveMonthKey || sheetName, o.d, o.l);
+    const telSig = getVolvoTelemetrySignature(o);
+    const rowKey = getVolvoDedupeKey(o, effectiveMonthKey);
     if (seen.has(rowKey)) {
       dup++;
       continue;
     }
+    if (!effectiveMonthKey && kmD > 0) {
+      // Check if an identical tagged row already exists so an untagged re-import never doubles KM
+      const taggedAlreadyExists = nextVolvo.some(
+        (existing) => Boolean(existing.monthKey) && getVolvoTelemetrySignature(existing) === telSig
+      );
+      if (taggedAlreadyExists) {
+        dup++;
+        continue;
+      }
+    }
+    if (effectiveMonthKey && kmD > 0 && untaggedIndexBySig.has(telSig)) {
+      const legacyIdx = untaggedIndexBySig.get(telSig)!;
+      const legacyRow = nextVolvo[legacyIdx];
+      nextVolvo[legacyIdx] = { ...legacyRow, monthKey: effectiveMonthKey };
+      seen.add(rowKey);
+      untaggedIndexBySig.delete(telSig);
+      dup++;
+      continue;
+    }
     seen.add(rowKey);
+    if (!effectiveMonthKey && kmD > 0 && !untaggedIndexBySig.has(telSig)) {
+      untaggedIndexBySig.set(telSig, nextVolvo.length);
+    }
     nextVolvo.push(o);
     add++;
 
@@ -6259,13 +6538,22 @@ export async function inspectWorkbookImport(
         if (g.c) incomingDrivers.add(norm(g.c));
       }
     }
-    if (nName === 'IMPORT VOLVO' || nName === 'VOLVO' || findHeaderRow(rows, 'VEHICUL') >= 0) {
+    if (
+      nName !== 'GITS' &&
+      !nName.includes('GITS') &&
+      nName !== 'CAMIOANE' &&
+      nName !== 'MASINI' &&
+      nName !== 'SOFERI' &&
+      nName !== 'NORME' &&
+      nName !== 'NORME AUTOMATE' &&
+      (nName === 'IMPORT VOLVO' || nName === 'VOLVO' || findHeaderRow(rows, 'VEHICUL') >= 0)
+    ) {
       const hIdx = findHeaderRow(rows, 'VEHICUL');
       const H = (rows[hIdx >= 0 ? hIdx : 0] || []).map(norm);
       const c = H.findIndex((x) => x.includes('VEHICUL'));
       if (c >= 0) {
         for (const r of rows.slice((hIdx >= 0 ? hIdx : 0) + 1)) {
-          if (r && r[c]) {
+          if (r && r[c] && !isVolvoSummaryOrHeaderRow(r[c - 1], r[c])) {
             incomingPlates.add(plate(r[c]));
             if (r[c - 1]) incomingDrivers.add(norm(swap(String(r[c - 1]))));
           }
@@ -6728,14 +7016,23 @@ export async function importWorkbookMulti(
   if (selectedTargets.includes('volvo')) {
     const volvoSheets: string[] = [];
     for (const name of wb.SheetNames) {
-      const rows = toRows(name);
+      const nName = norm(name);
       if (
-        findHeaderRow(rows, 'VEHICUL') >= 0 ||
-        findHeaderRow(rows, 'CAMION') >= 0 ||
-        findHeaderRow(rows, 'SOFER') >= 0 ||
-        findHeaderRow(rows, 'CONDUS') >= 0 ||
-        findHeaderRow(rows, 'KM') >= 0
+        nName === 'GITS' ||
+        nName.includes('GITS') ||
+        nName === 'CAMIOANE' ||
+        nName === 'MASINI' ||
+        nName === 'SOFERI' ||
+        nName === 'NORME' ||
+        nName === 'NORME AUTOMATE'
       ) {
+        continue;
+      }
+      const rows = toRows(name);
+      if (findHeaderRow(rows, 'INMATRICULARE') >= 0 && findHeaderRow(rows, 'VEHICUL') < 0) {
+        continue;
+      }
+      if (findHeaderRow(rows, 'VEHICUL') >= 0) {
         volvoSheets.push(name);
       }
     }

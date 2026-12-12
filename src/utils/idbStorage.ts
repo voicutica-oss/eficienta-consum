@@ -1,4 +1,5 @@
 import { AppStorageState } from '../types/fleet';
+import { sanitizeMonthlyFuelPrices } from './fuelPrices';
 
 const DB_NAME = 'consumflota_db_v1';
 const DB_VERSION = 2;
@@ -20,6 +21,7 @@ export interface AutoBackupMeta {
   volvoCount: number;
   trucksCount: number;
   driversCount: number;
+  fuelMonthsCount?: number;
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -85,6 +87,7 @@ function sanitizeLoadedState(val: unknown): AppStorageState | null {
     customDepartments: Array.isArray(v.customDepartments)
       ? v.customDepartments.filter((x): x is string => typeof x === 'string')
       : [],
+    monthlyFuelPrices: sanitizeMonthlyFuelPrices(v.monthlyFuelPrices),
   };
 }
 
@@ -141,6 +144,7 @@ export async function saveAutoBackupToIdb(
       volvoCount: realState.volvo.length,
       trucksCount: Object.keys(realState.fleet).length,
       driversCount: Object.keys(realState.dept).length,
+      fuelMonthsCount: Object.keys(realState.monthlyFuelPrices || {}).length,
     };
     const db = await openDb();
     return await new Promise<AutoBackupMeta | null>((resolve) => {

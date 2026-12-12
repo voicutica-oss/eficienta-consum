@@ -416,12 +416,12 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
       {/* Header & Exports */}
       <div className="flex flex-col gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
-            analiza 2
+          <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
+            Analiza 2
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {!isAllMonths ? `Perioada: ${monthLabel} · ` : ''}
-            Clasamente Top 3 pe grupe de ani · Orice departament · Coloane redimensionabile
+            {!isAllMonths ? `${monthLabel} · ` : ''}
+            Clasamente pe grupe de ani
           </p>
         </div>
 
@@ -580,7 +580,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-                      {hasBestVolvo ? 'Top Buni (GITS vs. Volvo vs. Normat)' : 'Top Buni (GITS vs. Normat)'}
+                      {hasBestVolvo ? 'Top Buni (GITS / Volvo / Normat)' : 'Top Buni (GITS / Normat)'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {hasBestVolvo
@@ -714,7 +714,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-                      {hasOverVolvo ? 'Top Depășiri (GITS vs. Volvo)' : 'Top Depășiri vs. Normat'}
+                      {hasOverVolvo ? 'Top Depășiri (GITS / Volvo)' : 'Top Depășiri vs. Normat'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {hasOverVolvo

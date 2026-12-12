@@ -82,12 +82,12 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
       <div className="border-b border-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-            {hasVolvoData ? 'Consum Lunar — GITS vs. Volvo' : 'Consum Lunar (GITS)'}
+            {hasVolvoData ? 'Consum Lunar (GITS / Volvo)' : 'Consum Lunar'}
           </h3>
           <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
             {hasVolvoData
-              ? 'GITS: Plin (închis) / Gol (albastru) · Volvo: Plin (maro) / Gol (portocaliu)'
-              : 'Plin (închis) vs. Gol (albastru) · L/100 km'}
+              ? 'GITS: Plin / Gol · Volvo: Plin / Gol (L/100)'
+              : 'Plin vs. Gol (L/100)'}
           </span>
         </div>
 
