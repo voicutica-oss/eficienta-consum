@@ -21,7 +21,7 @@ export default defineConfig(() => {
           name: 'Eficienta Condus',
           short_name: 'Eficienta Condus',
           description:
-            'Aplicație pentru analiza automată a consumului de combustibil (Analiză și Analiză 2) cu import din GITS și Volvo și export în Excel sau PDF.',
+            'Aplicație pentru analiza automată a consumului de combustibil (Analiză și Analiză 2) cu import din Foi Parcurs și Telematică și export în Excel sau PDF.',
           theme_color: '#334155',
           background_color: '#ffffff',
           display: 'standalone',
@@ -103,6 +103,11 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    build: {
+      sourcemap: false,
+      minify: 'esbuild' as const,
+      target: 'es2020',
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

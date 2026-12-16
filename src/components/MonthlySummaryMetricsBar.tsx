@@ -157,13 +157,13 @@ export const MonthlySummaryMetricsBar: React.FC<MonthlySummaryMetricsBarProps> =
           <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
             {Math.round(summary.avgKmGits).toLocaleString('ro-RO')}{' '}
             <span className="text-xs font-sans font-normal text-slate-500">
-              km {summary.hasVolvoKm ? 'GITS' : ''}
+              km {summary.hasVolvoKm ? 'Foi Parcurs' : ''}
             </span>
           </div>
           <div className="mt-0.5 text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
             {summary.hasVolvoKm ? (
               <span className="text-orange-700 font-medium">
-                Volvo: {Math.round(summary.avgKmVolvo).toLocaleString('ro-RO')} km / lună
+                Telematică: {Math.round(summary.avgKmVolvo).toLocaleString('ro-RO')} km / lună
               </span>
             ) : (
               <span>{fmtRo(summary.avgTrips, 0)} curse / lună</span>
@@ -184,12 +184,12 @@ export const MonthlySummaryMetricsBar: React.FC<MonthlySummaryMetricsBarProps> =
               </div>
               <div className="mt-0.5 space-y-0.5 text-[11px] font-mono-num tabular-nums">
                 <div className="text-slate-500 whitespace-nowrap truncate">
-                  GITS Plin: {fmtRo(summary.minGits.point.avgPlin, 2)} ·{' '}
+                  Foi Parcurs Plin: {fmtRo(summary.minGits.point.avgPlin, 2)} ·{' '}
                   {summary.minGits.point.totalKm.toLocaleString('ro-RO')} km
                 </div>
                 {summary.minVolvo && (
                   <div className="text-orange-700 font-medium whitespace-nowrap truncate">
-                    Volvo: {summary.minVolvo.point.shortLabel} · {fmtRo(summary.minVolvo.val, 2)} L/100
+                    Telematică: {summary.minVolvo.point.shortLabel} · {fmtRo(summary.minVolvo.val, 2)} L/100
                   </div>
                 )}
               </div>
@@ -201,7 +201,7 @@ export const MonthlySummaryMetricsBar: React.FC<MonthlySummaryMetricsBarProps> =
                 <span className="text-[11px] font-sans font-normal text-slate-500">L/100</span>
               </div>
               <div className="mt-0.5 text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
-                Volvo Gol · {(summary.minVolvo.point.volvoKm ?? 0).toLocaleString('ro-RO')} km
+                Telematică Gol · {(summary.minVolvo.point.volvoKm ?? 0).toLocaleString('ro-RO')} km
               </div>
             </>
           ) : (
@@ -222,12 +222,12 @@ export const MonthlySummaryMetricsBar: React.FC<MonthlySummaryMetricsBarProps> =
               </div>
               <div className="mt-0.5 space-y-0.5 text-[11px] font-mono-num tabular-nums">
                 <div className="text-slate-500 whitespace-nowrap truncate">
-                  GITS Plin: {fmtRo(summary.maxGits.point.avgPlin, 2)} ·{' '}
+                  Foi Parcurs Plin: {fmtRo(summary.maxGits.point.avgPlin, 2)} ·{' '}
                   {summary.maxGits.point.totalKm.toLocaleString('ro-RO')} km
                 </div>
                 {summary.maxVolvo && (
                   <div className="text-orange-700 font-medium whitespace-nowrap truncate">
-                    Volvo: {summary.maxVolvo.point.shortLabel} · {fmtRo(summary.maxVolvo.val, 2)} L/100
+                    Telematică: {summary.maxVolvo.point.shortLabel} · {fmtRo(summary.maxVolvo.val, 2)} L/100
                   </div>
                 )}
               </div>
@@ -239,7 +239,7 @@ export const MonthlySummaryMetricsBar: React.FC<MonthlySummaryMetricsBarProps> =
                 <span className="text-[11px] font-sans font-normal text-slate-500">L/100</span>
               </div>
               <div className="mt-0.5 text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate tabular-nums">
-                Volvo Gol · {(summary.maxVolvo.point.volvoKm ?? 0).toLocaleString('ro-RO')} km
+                Telematică Gol · {(summary.maxVolvo.point.volvoKm ?? 0).toLocaleString('ro-RO')} km
               </div>
             </>
           ) : (

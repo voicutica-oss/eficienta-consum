@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AnalysisSettings, SecuritySettings, SheetTab, ValidationIssues } from '../types/fleet';
 import { DEFAULT_SETTINGS } from '../utils/fleetEngine';
+import { AppFooter } from './AppFooter';
 
 interface SidebarProps {
   activeTab: SheetTab;
@@ -99,27 +100,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'analiza2',
       label: 'analiza 2',
-      subtitle: '6 tabele clasament & grafice',
-      count: '6 tabele',
+      subtitle: 'Top buni & depășiți',
+      count: 'Top',
       icon: <FileSpreadsheet className="h-4 w-4 shrink-0" />,
     },
     {
       id: 'costuri',
       label: 'Costuri & Tarif/KM',
-      subtitle: 'Calculator flotă Volvo',
+      subtitle: 'Calculator flotă',
       count: '€/km',
       icon: <Calculator className="h-4 w-4 shrink-0" />,
     },
     {
       id: 'volvo',
-      label: 'IMPORT VOLVO',
+      label: 'Telematică',
       subtitle: '49 coloane (A–AW)',
       count: volvoCount > 0 ? `${volvoCount} rând.` : 'Gol',
       icon: <Upload className="h-4 w-4 shrink-0" />,
     },
     {
       id: 'gits',
-      label: 'GITS',
+      label: 'Foi Parcurs',
       subtitle: 'Curse brute',
       count: `${gitsCount} curse`,
       icon: <Table2 className="h-4 w-4 shrink-0" />,
@@ -355,11 +356,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div className="border-t border-slate-200/70 pt-2.5 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span>Rânduri Volvo</span>
+            <span>Rânduri Telematică</span>
             <span className="font-mono-num font-semibold text-slate-900">{volvoCount}</span>
           </div>
           <div className="flex items-center justify-between text-[11px]">
-            <span>Curse GITS</span>
+            <span>Curse Foi Parcurs</span>
             <span className="font-mono-num font-semibold text-slate-900">{gitsCount}</span>
           </div>
 
@@ -397,6 +398,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate">{isAuthenticated ? 'Blochează' : 'Autentifică'}</span>
               </button>
             </div>
+            <AppFooter compact className="mt-2.5" />
           </div>
         </div>
       </div>

@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Code,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   RefreshCw,
@@ -66,6 +69,9 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
   const [lockEnabled, setLockEnabled] = useState(security.lockEnabled);
   const [autoLockMinutes, setAutoLockMinutes] = useState(security.autoLockMinutes);
   const [privacyModeActive, setPrivacyModeActive] = useState(security.privacyModeActive);
+  const [codeProtectionEnabled, setCodeProtectionEnabled] = useState(security.codeProtectionEnabled ?? true);
+  const [codeProtectionPassword, setCodeProtectionPassword] = useState(security.codeProtectionPassword || 'DMY2026!');
+  const [showCodePass, setShowCodePass] = useState(false);
 
   const [liveTotp, setLiveTotp] = useState('');
   const [secRemaining, setSecRemaining] = useState(30);
@@ -82,6 +88,8 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
     setLockEnabled(security.lockEnabled);
     setAutoLockMinutes(security.autoLockMinutes);
     setPrivacyModeActive(security.privacyModeActive);
+    setCodeProtectionEnabled(security.codeProtectionEnabled ?? true);
+    setCodeProtectionPassword(security.codeProtectionPassword || 'DMY2026!');
     setArmClearData(false);
   }, [open, security]);
 
@@ -118,8 +126,10 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
       lockEnabled,
       autoLockMinutes,
       privacyModeActive,
+      codeProtectionEnabled,
+      codeProtectionPassword: codeProtectionPassword.trim() || 'DMY2026!',
     });
-    onNotify('Setările de securitate și 2FA au fost salvate.');
+    onNotify('Setările de securitate, 2FA și protecție cod au fost salvate.');
     onClose();
   };
 
@@ -348,7 +358,71 @@ export const SecuritySettingsModal: React.FC<SecuritySettingsModalProps> = ({
             )}
           </div>
 
-          {/* 4. Auto-Backup IndexedDB (10m) & Local PC Folder */}
+          {/* 4. Protecție Cod Sursă & Parolă Dezvoltator (DMY SMART) */}
+          <div className="rounded-xl border border-amber-300/80 bg-amber-50/40 p-3.5 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 shrink-0">
+                  <Code className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <span>Protecție Cod &amp; Anti-Inspectare</span>
+                    <span className="rounded bg-amber-200/80 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
+                      DMY SMART
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Blochează F12, click-dreapta și uneltele de inspectare pentru a preveni citirea sau copierea codului sursă.
+                  </div>
+                </div>
+              </div>
+              <label className="flex items-center gap-1.5 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={codeProtectionEnabled}
+                  onChange={(e) => setCodeProtectionEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded accent-amber-600"
+                />
+                <span className="text-xs font-semibold text-slate-800">
+                  {codeProtectionEnabled ? 'Activ' : 'Inactiv'}
+                </span>
+              </label>
+            </div>
+
+            {codeProtectionEnabled && (
+              <div className="rounded-lg border border-amber-200/70 bg-white p-3 space-y-2">
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-800 flex items-center justify-between">
+                    <span>Parolă Dezvoltator (pentru deblocare inspectare cod)</span>
+                    <span className="text-[10px] font-normal text-slate-500">Doar programatorul autorizat</span>
+                  </span>
+                  <div className="relative">
+                    <input
+                      type={showCodePass ? 'text' : 'password'}
+                      value={codeProtectionPassword}
+                      onChange={(e) => setCodeProtectionPassword(e.target.value)}
+                      placeholder="DMY2026!"
+                      className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 pr-9 font-mono text-xs font-bold text-slate-900 focus:border-amber-600 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCodePass(!showCodePass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      title={showCodePass ? 'Ascunde parola' : 'Arată parola'}
+                    >
+                      {showCodePass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </label>
+                <p className="text-[10.5px] text-slate-500 leading-tight">
+                  Dacă un programator încearcă să acceseze sursele (F12, Inspect Element sau Ctrl+U), ecranul se blochează și solicită această parolă.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 5. Auto-Backup IndexedDB (10m) & Local PC Folder */}
           <BackupSyncPanel
             realState={realState}
             pin={pin}

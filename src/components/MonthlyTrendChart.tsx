@@ -64,9 +64,9 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
     try {
       await exportSingleElementToPdf({
         element: sectionRef.current,
-        title: hasVolvoData ? 'Consum Lunar — GITS vs. Volvo' : 'Consum Lunar (GITS)',
+        title: hasVolvoData ? 'Consum Lunar — Foi Parcurs vs. Telematică' : 'Consum Lunar (Foi Parcurs)',
         subtitle: `${visibleData.length} luni afișate · Min ${minKmCtrl.value.toLocaleString('ro-RO')} km (${minKmCtrl.monthCount} luni) · Plin vs. Gol (L/100 km)`,
-        filename: `Consum_Lunar_GITS_Volvo_${new Date().toISOString().slice(0, 10)}.pdf`,
+        filename: `Consum_Lunar_Foi_Parcurs_Telematica_${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } finally {
       setExportingPdf(false);
@@ -82,11 +82,11 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
       <div className="border-b border-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-            {hasVolvoData ? 'Consum Lunar (GITS / Volvo)' : 'Consum Lunar'}
+            {hasVolvoData ? 'Consum Lunar (Foi Parcurs / Telematică)' : 'Consum Lunar'}
           </h3>
           <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
             {hasVolvoData
-              ? 'GITS: Plin / Gol · Volvo: Plin / Gol (L/100)'
+              ? 'Foi Parcurs: Plin / Gol · Telematică: Plin / Gol (L/100)'
               : 'Plin vs. Gol (L/100)'}
           </span>
         </div>
@@ -201,7 +201,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                     )}
                   </div>
 
-                  {/* Compact Mini Bar Pairs: GITS vs Volvo */}
+                  {/* Compact Mini Bar Pairs: Foi Parcurs vs Telematică */}
                   <div className="mt-2 flex h-14 items-end gap-1 border-b border-slate-200/80 pb-1 w-full">
                     <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
                       <span className="font-mono-num text-[8.5px] font-semibold text-slate-700 leading-none mb-0.5 tabular-nums">
@@ -210,7 +210,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                       <div
                         className="w-full rounded-t-sm bg-slate-800 transition-all"
                         style={{ height: m.avgPlin != null ? `${plinH}%` : '4px' }}
-                        title={`GITS Plin: ${fmtRo(m.avgPlin, 2)} L/100`}
+                        title={`Foi Parcurs Plin: ${fmtRo(m.avgPlin, 2)} L/100`}
                       />
                     </div>
                     <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
@@ -220,7 +220,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                       <div
                         className="w-full rounded-t-sm bg-sky-500 transition-all"
                         style={{ height: m.avgGol != null ? `${golH}%` : '4px' }}
-                        title={`GITS Gol: ${fmtRo(m.avgGol, 2)} L/100`}
+                        title={`Foi Parcurs Gol: ${fmtRo(m.avgGol, 2)} L/100`}
                       />
                     </div>
                     {hasVolvoData && (
@@ -232,7 +232,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                           <div
                             className="w-full rounded-t-sm bg-amber-800 transition-all"
                             style={{ height: m.volvoAvgPlin != null ? `${vPlinH}%` : '4px', opacity: m.volvoAvgPlin != null ? 1 : 0.2 }}
-                            title={`Volvo Plin: ${fmtRo(m.volvoAvgPlin, 2)} L/100`}
+                            title={`Telematică Plin: ${fmtRo(m.volvoAvgPlin, 2)} L/100`}
                           />
                         </div>
                         <div className="flex flex-1 flex-col items-center justify-end h-full min-w-0">
@@ -242,7 +242,7 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
                           <div
                             className="w-full rounded-t-sm bg-orange-500 transition-all"
                             style={{ height: m.volvoAvgGol != null ? `${vGolH}%` : '4px', opacity: m.volvoAvgGol != null ? 1 : 0.2 }}
-                            title={`Volvo Gol: ${fmtRo(m.volvoAvgGol, 2)} L/100`}
+                            title={`Telematică Gol: ${fmtRo(m.volvoAvgGol, 2)} L/100`}
                           />
                         </div>
                       </>
@@ -251,12 +251,12 @@ export const MonthlyTrendChart: React.FC<MonthlyTrendChartProps> = ({
 
                   <div className="mt-1.5 space-y-0.5 text-[10px] font-mono-num text-slate-600 w-full tabular-nums">
                     <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                      <span>G: {m.tripsCount} cur.</span>
+                      <span>FP: {m.tripsCount} cur.</span>
                       <span className="truncate">{m.totalKm.toLocaleString('ro-RO')} km</span>
                     </div>
                     {hasMonthVolvo && (
                       <div className="flex items-center justify-between gap-1 text-orange-700 whitespace-nowrap">
-                        <span>V:</span>
+                        <span>T:</span>
                         <span className="truncate">{(m.volvoKm ?? 0).toLocaleString('ro-RO')} km</span>
                       </div>
                     )}

@@ -15,6 +15,8 @@ import {
 import {
   Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -22,8 +24,12 @@ import {
   FileText,
   Fuel,
   Layers,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Trash2,
+  TrendingUp,
+  Wallet,
 } from 'lucide-react';
 import {
   AnalizaDeptRow,
@@ -33,6 +39,8 @@ import {
   ExcludedDriverMap,
   FleetTruckMeta,
   LiquidatedDriverMap,
+  MonthlyFinancialEntry,
+  MonthlyFinancialMap,
   MonthlyFuelPriceEntry,
   MonthlyFuelPriceMap,
   MonthlyTrendPoint,
@@ -53,7 +61,7 @@ import {
   swap,
   toggleMonthSelection,
 } from '../utils/fleetEngine';
-import { sanitizeMonthlyFuelPrices } from '../utils/fuelPrices';
+import { sanitizeMonthlyFinancials, sanitizeMonthlyFuelPrices } from '../utils/fuelPrices';
 import { exportSingleElementToPdf } from '../utils/pdfExport';
 import { MonthMultiSelect } from './MonthMultiSelect';
 
@@ -77,6 +85,10 @@ interface CostCalculatorViewProps {
   onUpdateMonthlyFuelPrices?: (
     updater: (prev: MonthlyFuelPriceMap) => MonthlyFuelPriceMap
   ) => void;
+  monthlyFinancials?: MonthlyFinancialMap;
+  onUpdateMonthlyFinancials?: (
+    updater: (prev: MonthlyFinancialMap) => MonthlyFinancialMap
+  ) => void;
   onExportBackup?: () => Promise<void> | void;
   isDemoMode?: boolean;
   backupRestoreVersion?: number;
@@ -91,6 +103,13 @@ const MANUAL_LEASING_STORAGE_KEY = 'cf_cost_manual_leasing_v1';
 const AGGREGATE_ALL_STORAGE_KEY = 'cf_cost_aggregate_all_depts_v1';
 const HIDE_CALC_STORAGE_KEY = 'cf_cost_hide_editors_v1';
 const KM_MODE_STORAGE_KEY = 'cf_cost_km_mode_v2';
+const CORE_FINANCIAL_DEPTS = [
+  'EXTERN',
+  'COMUNITATE',
+  'INTERN',
+  'CASA DE EXPEDITIE INTERN',
+  'CASA DE EXPEDITIE EXTERN',
+] as const;
 
 interface SegmentLiveTelemetry {
   activeTrucks: number;
@@ -942,6 +961,110 @@ const CompactTableInput: React.FC<CompactTableInputProps> = ({
   );
 };
 
+const RO_MONTHS_SHORT = [
+  'Ian',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mai',
+  'Iun',
+  'Iul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Noi',
+  'Dec',
+];
+
+const RO_MONTHS_LONG = [
+  'Ianuarie',
+  'Februarie',
+  'Martie',
+  'Aprilie',
+  'Mai',
+  'Iunie',
+  'Iulie',
+  'August',
+  'Septembrie',
+  'Octombrie',
+  'Noiembrie',
+  'Decembrie',
+];
+
+function formatMonthKeyShortRo(mk: string): string {
+  const m = mk.match(/^(\d{4})-(\d{2})$/);
+  if (!m) return mk;
+  const idx = parseInt(m[2], 10) - 1;
+  const label = RO_MONTHS_SHORT[idx] || m[2];
+  return `${label} ${m[1].slice(2)}`;
+}
+
+function formatMonthKeyLongRo(mk: string): string {
+  const m = mk.match(/^(\d{4})-(\d{2})$/);
+  if (!m) return mk;
+  const idx = parseInt(m[2], 10) - 1;
+  const label = RO_MONTHS_LONG[idx] || m[2];
+  return `${label} ${m[1]}`;
+}
+
+interface OptionalEuroInputProps {
+  value: number | undefined;
+  onChange: (val: number | undefined) => void;
+  ariaLabel: string;
+  accentClass?: string;
+}
+
+const OptionalEuroInput: React.FC<OptionalEuroInputProps> = ({
+  value,
+  onChange,
+  ariaLabel,
+  accentClass = 'focus:border-emerald-700',
+}) => {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  const displayVal = focused
+    ? draft
+    : value !== undefined && Number.isFinite(value)
+      ? String(value)
+      : '';
+
+  return (
+    <input
+      type="number"
+      aria-label={ariaLabel}
+      step={100}
+      min={0}
+      placeholder="0"
+      value={displayVal}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(value !== undefined && Number.isFinite(value) ? String(value) : '');
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = draft.trim();
+        if (trimmed === '') {
+          onChange(undefined);
+        }
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() === '') {
+          onChange(undefined);
+          return;
+        }
+        if (raw === '-' || raw.endsWith('.')) return;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed)) return;
+        onChange(Math.max(0, Math.round(parsed * 100) / 100));
+      }}
+      className={`w-28 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1 text-right font-mono-num text-xs font-semibold text-slate-900 placeholder:text-slate-300 tabular-nums focus:bg-white focus:outline-none ${accentClass}`}
+    />
+  );
+};
+
 interface MonthlyCostRow {
   monthKey: string;
   label: string;
@@ -984,6 +1107,8 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
   departments,
   monthlyFuelPrices,
   onUpdateMonthlyFuelPrices,
+  monthlyFinancials,
+  onUpdateMonthlyFinancials,
   onExportBackup,
   isDemoMode = false,
   backupRestoreVersion = 0,
@@ -1019,6 +1144,16 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
     loadSavedConfigs()
   );
   const [demoFuelPrices, setDemoFuelPrices] = useState<MonthlyFuelPriceMap>({});
+  const [demoFinancials, setDemoFinancials] = useState<MonthlyFinancialMap>({});
+  const [selectedFinDepts, setSelectedFinDepts] = useState<string[]>(['ALL']);
+  const [selectedFinMonths, setSelectedFinMonths] = useState<string[]>(['ALL']);
+  const [showFinDeptBreakdown, setShowFinDeptBreakdown] = useState<boolean>(false);
+  const [expandedFinMonths, setExpandedFinMonths] = useState<Record<string, boolean>>({});
+  const [newFinancialMonthKey, setNewFinancialMonthKey] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [customAddedMonths, setCustomAddedMonths] = useState<string[]>([]);
   const [monthlyFuelApplyScope, setMonthlyFuelApplyScope] = useState<'ALL_DEPTS' | 'CURRENT_DEPT'>(
     'ALL_DEPTS'
   );
@@ -1043,6 +1178,11 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
   const effectiveMonthlyFuelPrices = useMemo<MonthlyFuelPriceMap>(
     () => sanitizeMonthlyFuelPrices(isDemoMode ? demoFuelPrices : monthlyFuelPrices),
     [isDemoMode, demoFuelPrices, monthlyFuelPrices]
+  );
+
+  const effectiveMonthlyFinancials = useMemo<MonthlyFinancialMap>(
+    () => sanitizeMonthlyFinancials(isDemoMode ? demoFinancials : monthlyFinancials),
+    [isDemoMode, demoFinancials, monthlyFinancials]
   );
 
   useEffect(() => {
@@ -2537,6 +2677,326 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
     [isAllPeriod, selectedMonths, globalLeasingYears, activePlatesByScopeAndMonth, fullState.fleet]
   );
 
+  // Monthly Revenues & Expenses (Venituri & Cheltuieli Lunare) — multi-select departments & months
+  const financialDepartments = useMemo<string[]>(() => {
+    const extras = operationalDepartments.filter(
+      (d) => !(CORE_FINANCIAL_DEPTS as readonly string[]).includes(d)
+    );
+    const list: string[] = [...CORE_FINANCIAL_DEPTS, ...extras];
+    const hasLegacyCasa = Object.keys(effectiveMonthlyFinancials).some((k) =>
+      k.startsWith('CASA DE EXPEDITIE::')
+    );
+    if (hasLegacyCasa && !list.includes('CASA DE EXPEDITIE')) {
+      list.push('CASA DE EXPEDITIE');
+    }
+    return list;
+  }, [operationalDepartments, effectiveMonthlyFinancials]);
+
+  const isFinAllDepts =
+    selectedFinDepts.includes('ALL') ||
+    selectedFinDepts.length === 0 ||
+    selectedFinDepts.length >= financialDepartments.length;
+
+  const activeFinDepts = useMemo<string[]>(() => {
+    if (isFinAllDepts) return financialDepartments;
+    const valid = selectedFinDepts.filter((d) => financialDepartments.includes(d));
+    return valid.length > 0 ? valid : financialDepartments;
+  }, [isFinAllDepts, selectedFinDepts, financialDepartments]);
+
+  const isFinAllMonths = selectedFinMonths.includes('ALL') || selectedFinMonths.length === 0;
+
+  const handleToggleFinDept = (deptName: string) => {
+    if (deptName === 'ALL') {
+      setSelectedFinDepts(['ALL']);
+      return;
+    }
+    setSelectedFinDepts((prev) => {
+      const wasAll =
+        prev.includes('ALL') || prev.length === 0 || prev.length >= financialDepartments.length;
+      if (wasAll) {
+        return [deptName];
+      }
+      if (prev.includes(deptName)) {
+        const next = prev.filter((d) => d !== deptName);
+        return next.length === 0 ? ['ALL'] : next;
+      }
+      const next = [...prev, deptName];
+      return next.length >= financialDepartments.length ? ['ALL'] : next;
+    });
+  };
+
+  const handleToggleFinMonth = (monthKey: string) => {
+    setSelectedFinMonths((prev) => toggleMonthSelection(prev, monthKey));
+  };
+
+  const updateMonthlyFinancialEntry = (
+    monthKey: string,
+    patch: Partial<MonthlyFinancialEntry>,
+    targetDept: string
+  ) => {
+    const key = targetDept === 'ALL' ? monthKey : `${targetDept}::${monthKey}`;
+    const applyUpdate = (prev: MonthlyFinancialMap): MonthlyFinancialMap => {
+      const next: MonthlyFinancialMap = { ...prev };
+      const cur: MonthlyFinancialEntry = { ...(next[key] || {}) };
+      if ('revenueEur' in patch) {
+        if (patch.revenueEur === undefined) delete cur.revenueEur;
+        else cur.revenueEur = Math.max(0, Math.round(patch.revenueEur * 100) / 100);
+      }
+      if ('expenseEur' in patch) {
+        if (patch.expenseEur === undefined) delete cur.expenseEur;
+        else cur.expenseEur = Math.max(0, Math.round(patch.expenseEur * 100) / 100);
+      }
+      if ('note' in patch) {
+        const trimmed = (patch.note || '').trim();
+        if (!trimmed) delete cur.note;
+        else cur.note = trimmed.slice(0, 140);
+      }
+      if (
+        cur.revenueEur === undefined &&
+        cur.expenseEur === undefined &&
+        cur.note === undefined
+      ) {
+        delete next[key];
+      } else {
+        next[key] = cur;
+      }
+      return sanitizeMonthlyFinancials(next);
+    };
+
+    if (isDemoMode || !onUpdateMonthlyFinancials) {
+      setDemoFinancials((prev) => applyUpdate(prev));
+    } else {
+      onUpdateMonthlyFinancials(applyUpdate);
+    }
+  };
+
+  const resetMonthlyFinancialEntry = (monthKey: string, targetDept: string) => {
+    const key = targetDept === 'ALL' ? monthKey : `${targetDept}::${monthKey}`;
+    const applyClear = (prev: MonthlyFinancialMap): MonthlyFinancialMap => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    };
+    if (isDemoMode || !onUpdateMonthlyFinancials) {
+      setDemoFinancials((prev) => applyClear(prev));
+    } else {
+      onUpdateMonthlyFinancials(applyClear);
+    }
+  };
+
+  const handleAddFinancialMonth = () => {
+    const mk = newFinancialMonthKey.trim();
+    if (!/^\d{4}-\d{2}$/.test(mk)) return;
+    setCustomAddedMonths((prev) => (prev.includes(mk) ? prev : [...prev, mk]));
+    if (!isFinAllMonths && !selectedFinMonths.includes(mk)) {
+      setSelectedFinMonths((prev) => [...prev, mk].sort());
+    }
+  };
+
+  const monthlyFinancialOverview = useMemo(() => {
+    const monthSet = new Set<string>();
+    for (const c of monthlyBreakdown.availableChips) {
+      monthSet.add(c.monthKey);
+    }
+    for (const mk of customAddedMonths) {
+      if (/^\d{4}-\d{2}$/.test(mk)) monthSet.add(mk);
+    }
+    for (const k of Object.keys(effectiveMonthlyFinancials)) {
+      const directMatch = k.match(/^(\d{4}-\d{2})$/);
+      const scopedMatch = k.match(/^.+::(\d{4}-\d{2})$/);
+      const mk = directMatch?.[1] || scopedMatch?.[1];
+      if (mk) monthSet.add(mk);
+    }
+    if (monthSet.size === 0) {
+      const now = new Date();
+      const y = now.getFullYear();
+      for (let m = 1; m <= 12; m += 1) {
+        monthSet.add(`${y}-${String(m).padStart(2, '0')}`);
+      }
+    }
+
+    const sortedMonthKeys = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+    const availableFinMonthChips = sortedMonthKeys.map((mk) => ({
+      monthKey: mk,
+      label: formatMonthKeyLongRo(mk),
+      shortLabel: formatMonthKeyShortRo(mk),
+    }));
+
+    const visibleMonthKeys = isFinAllMonths
+      ? sortedMonthKeys
+      : sortedMonthKeys.filter((mk) => selectedFinMonths.includes(mk));
+
+    const getDeptMonthTelemetryCost = (
+      deptName: string,
+      mk: string
+    ): { totalKm: number; calculatedCostEur: number | null } => {
+      if (deptName.startsWith('CASA DE EXPEDITIE')) {
+        return { totalKm: 0, calculatedCostEur: null };
+      }
+      const deptPt = (allMonthsTrendByScope[deptName] || []).find((m) => m.monthKey === mk);
+      if (!deptPt) return { totalKm: 0, calculatedCostEur: null };
+      const dLive = telemetryFromTrendPoints([deptPt], deptName, analizaRows);
+      const dAnnual = annualLiveByScope[deptName] || dLive;
+      const dCfg = buildEffectiveConfig(deptName, mk, dLive, dAnnual, true, [mk]);
+      const dCasco = computeEffectiveCascoStats(deptName, [mk], dCfg);
+      const dRes = computeCostBreakdown(dCfg, dCasco.effectiveCascoEurYear);
+      return { totalKm: dRes.totalKmFleet, calculatedCostEur: dRes.totalMonthlyFleet };
+    };
+
+    const singleDept = activeFinDepts.length === 1 ? activeFinDepts[0] : null;
+
+    const rows = visibleMonthKeys.map((mk) => {
+      const deptBreakdown = activeFinDepts.map((deptName) => {
+        const entry = effectiveMonthlyFinancials[`${deptName}::${mk}`];
+        const rev = entry?.revenueEur;
+        const exp = entry?.expenseEur;
+        const note = entry?.note || '';
+        const hasVal = rev !== undefined || exp !== undefined;
+        const profit = (rev ?? 0) - (exp ?? 0);
+        const margin = (rev ?? 0) > 0 ? (profit / (rev ?? 0)) * 100 : (exp ?? 0) > 0 ? -100 : 0;
+        const telem = getDeptMonthTelemetryCost(deptName, mk);
+        return {
+          dept: deptName,
+          revenueEur: rev,
+          expenseEur: exp,
+          profitEur: profit,
+          marginPct: margin,
+          note,
+          hasAnyValue: hasVal,
+          totalKm: telem.totalKm,
+          calculatedFleetCostEur: telem.calculatedCostEur,
+          revenuePerKm: telem.totalKm > 0 && rev !== undefined ? rev / telem.totalKm : null,
+          expensePerKm: telem.totalKm > 0 && exp !== undefined ? exp / telem.totalKm : null,
+        };
+      });
+
+      let revenueEur: number | undefined;
+      let expenseEur: number | undefined;
+      let hasAnyRev = false;
+      let hasAnyExp = false;
+      let revSum = 0;
+      let expSum = 0;
+      let kmSum = 0;
+      let calcCostSum = 0;
+      let hasCalcCost = false;
+
+      for (const dItem of deptBreakdown) {
+        if (dItem.revenueEur !== undefined) {
+          revSum += dItem.revenueEur;
+          hasAnyRev = true;
+        }
+        if (dItem.expenseEur !== undefined) {
+          expSum += dItem.expenseEur;
+          hasAnyExp = true;
+        }
+        kmSum += dItem.totalKm;
+        if (dItem.calculatedFleetCostEur !== null) {
+          calcCostSum += dItem.calculatedFleetCostEur;
+          hasCalcCost = true;
+        }
+      }
+
+      // Preserve legacy unscoped YYYY-MM entry only when viewing TOTAL (all depts) and no dept entries exist for that month
+      const legacyGlobal = isFinAllDepts ? effectiveMonthlyFinancials[mk] : undefined;
+      if (!hasAnyRev && !hasAnyExp && legacyGlobal && (legacyGlobal.revenueEur !== undefined || legacyGlobal.expenseEur !== undefined)) {
+        revenueEur = legacyGlobal.revenueEur;
+        expenseEur = legacyGlobal.expenseEur;
+      } else {
+        revenueEur = hasAnyRev ? Math.round(revSum * 100) / 100 : undefined;
+        expenseEur = hasAnyExp ? Math.round(expSum * 100) / 100 : undefined;
+      }
+
+      const revVal = revenueEur ?? 0;
+      const expVal = expenseEur ?? 0;
+      const hasAnyValue = revenueEur !== undefined || expenseEur !== undefined;
+      const profitEur = revVal - expVal;
+      const marginPct = revVal > 0 ? (profitEur / revVal) * 100 : expVal > 0 ? -100 : 0;
+      const revenuePerKm = kmSum > 0 && revenueEur !== undefined ? revenueEur / kmSum : null;
+      const expensePerKm = kmSum > 0 && expenseEur !== undefined ? expenseEur / kmSum : null;
+      const singleItem = singleDept ? deptBreakdown[0] : null;
+
+      return {
+        monthKey: mk,
+        label: formatMonthKeyLongRo(mk),
+        shortLabel: formatMonthKeyShortRo(mk),
+        totalKm: kmSum,
+        calculatedFleetCostEur: hasCalcCost ? calcCostSum : null,
+        revenueEur,
+        expenseEur,
+        revChart: revVal,
+        expChart: expVal,
+        profitChart: hasAnyValue ? profitEur : 0,
+        profitEur,
+        marginPct,
+        revenuePerKm,
+        expensePerKm,
+        note: singleItem ? singleItem.note : legacyGlobal?.note || '',
+        hasAnyValue,
+        deptBreakdown,
+      };
+    });
+
+    const deptSummaries = activeFinDepts.map((deptName) => {
+      let dRev = 0;
+      let dExp = 0;
+      let dKm = 0;
+      let monthsCompleted = 0;
+      for (const r of rows) {
+        const match = r.deptBreakdown.find((d) => d.dept === deptName);
+        if (!match) continue;
+        if (match.revenueEur !== undefined) dRev += match.revenueEur;
+        if (match.expenseEur !== undefined) dExp += match.expenseEur;
+        dKm += match.totalKm;
+        if (match.hasAnyValue) monthsCompleted += 1;
+      }
+      const dProfit = dRev - dExp;
+      const dMargin = dRev > 0 ? (dProfit / dRev) * 100 : dExp > 0 ? -100 : 0;
+      return {
+        dept: deptName,
+        revenueEur: Math.round(dRev * 100) / 100,
+        expenseEur: Math.round(dExp * 100) / 100,
+        profitEur: Math.round(dProfit * 100) / 100,
+        marginPct: dMargin,
+        totalKm: dKm,
+        monthsCompleted,
+      };
+    });
+
+    const enteredRows = rows.filter((r) => r.hasAnyValue);
+    const totalRevenueEur = rows.reduce((acc, r) => acc + (r.revenueEur ?? 0), 0);
+    const totalExpenseEur = rows.reduce((acc, r) => acc + (r.expenseEur ?? 0), 0);
+    const totalProfitEur = totalRevenueEur - totalExpenseEur;
+    const avgMarginPct = totalRevenueEur > 0 ? (totalProfitEur / totalRevenueEur) * 100 : 0;
+
+    return {
+      availableFinMonthChips,
+      rows,
+      deptSummaries,
+      enteredCount: enteredRows.length,
+      totalRevenueEur,
+      totalExpenseEur,
+      totalProfitEur,
+      avgMarginPct,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    monthlyBreakdown.availableChips,
+    customAddedMonths,
+    effectiveMonthlyFinancials,
+    isFinAllMonths,
+    selectedFinMonths,
+    isFinAllDepts,
+    activeFinDepts,
+    allMonthsTrendByScope,
+    annualLiveByScope,
+    analizaRows,
+    savedConfigs,
+    effectiveMonthlyFuelPrices,
+    manualFleetMap,
+    manualLeasingMap,
+    kmMode,
+  ]);
+
   const handleToggleMonthCheck = (monthKey: string) => {
     onChangeMonths(toggleMonthSelection(selectedMonths, monthKey));
   };
@@ -2576,8 +3036,8 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
     try {
       await exportSingleElementToPdf({
         element: captureRef.current,
-        title: `Calculator Costuri & Tarif Minim / KM — ${scope === 'ALL' ? 'Toata Flota Volvo' : scope}`,
-        subtitle: `Perioada: ${periodLabel} · ${result.activeTrucks} camioane Volvo · ${fmtRo(result.leasingPct, 0)}% leasing · ${result.kmPerTruck.toLocaleString('ro-RO')} km/cam/luna`,
+        title: `Calculator Costuri & Tarif Minim / KM — ${scope === 'ALL' ? 'Toata Flota' : scope}`,
+        subtitle: `Perioada: ${periodLabel} · ${result.activeTrucks} camioane · ${fmtRo(result.leasingPct, 0)}% leasing · ${result.kmPerTruck.toLocaleString('ro-RO')} km/cam/luna`,
         filename: `Calculator_Costuri_KM_${scope}_${selectedPeriodKey}_${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } finally {
@@ -2594,7 +3054,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
             Costuri &amp; Tarif / KM
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Rulaj: <span className="font-semibold text-slate-700">{kmMode === 'live' ? 'Media din Volvo' : '8k INTERN / 10k EXTERN'}</span> ·{' '}
+            Rulaj: <span className="font-semibold text-slate-700">{kmMode === 'live' ? 'Media din Telematică' : '8k INTERN / 10k EXTERN'}</span> ·{' '}
             <span className="font-semibold text-slate-700">{periodLabel}</span>
           </p>
         </div>
@@ -2653,14 +3113,14 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
             <button
               type="button"
               onClick={() => setKmMode('live')}
-              title="Calculează automat media de km din rapoartele Volvo"
+              title="Calculează automat media de km din rapoartele de Telematică"
               className={`rounded-lg px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                 kmMode === 'live'
                   ? 'bg-white text-slate-900 shadow-2xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              KM Volvo
+              KM Telematică
             </button>
             <button
               type="button"
@@ -2941,7 +3401,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Cap Tractor (€)</th>
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Diurnă Șofer (€)</th>
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">TESA (€/lună)</th>
-                        <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Service Volvo (€)</th>
+                        <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Service Camioane (€)</th>
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Motorină (€/L)</th>
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">Taxe (€/km)</th>
                         <th className="px-2 py-2.5 font-semibold text-right whitespace-nowrap">KM Goi %</th>
@@ -3010,7 +3470,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                               />
                               {live.hasLiveFleetData && (
                                 <div className="text-[10px] font-mono-num text-slate-400">
-                                  {live.hasVolvoKmData ? 'volvo' : 'real'}: {live.avgKmPerTruckMonth.toLocaleString('ro-RO')}
+                                  {live.hasVolvoKmData ? 'telematică' : 'real'}: {live.avgKmPerTruckMonth.toLocaleString('ro-RO')}
                                 </div>
                               )}
                             </td>
@@ -3076,7 +3536,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                             </td>
                             <td className="px-2 py-2.5 text-right whitespace-nowrap">
                               <CompactTableInput
-                                ariaLabel={`Service Volvo ${dept}`}
+                                ariaLabel={`Service Camioane ${dept}`}
                                 value={dCfg.volvoServiceEurMonth}
                                 step={20}
                                 widthClass="w-15"
@@ -3238,7 +3698,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                             min={100}
                             hint={
                               currentLive.hasLiveFleetData
-                                ? `${currentLive.hasVolvoKmData ? 'Volvo' : 'Real'}: ${currentLive.avgKmPerTruckMonth.toLocaleString('ro-RO')}`
+                                ? `${currentLive.hasVolvoKmData ? 'Telematică' : 'Real'}: ${currentLive.avgKmPerTruckMonth.toLocaleString('ro-RO')}`
                                 : undefined
                             }
                           />
@@ -3530,7 +3990,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <NumberInputField
-                            label="Service Volvo"
+                            label="Service Camioane"
                             value={cfg.volvoServiceEurMonth}
                             onChange={(v) => updateCfg({ volvoServiceEurMonth: v })}
                             unit="€/lună"
@@ -4034,7 +4494,7 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                                   <span className="text-right font-semibold text-slate-800">
                                     {row.kmPerTruck.toLocaleString('ro-RO')} km
                                   </span>
-                                  <span className="text-slate-500 font-sans">Consum Volvo:</span>
+                                  <span className="text-slate-500 font-sans">Consum Telematică:</span>
                                   <span className="text-right font-semibold text-slate-800">
                                     {fmtRo(row.consumptionL100, 1)} L/100
                                   </span>
@@ -4286,6 +4746,793 @@ export const CostCalculatorView: React.FC<CostCalculatorViewProps> = ({
                 </div>
               </section>
             )}
+
+            {/* Monthly Revenues & Expenses Tracker (Venituri & Cheltuieli Lunare) */}
+            <section
+              data-pdf-block="true"
+              className="rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] overflow-hidden"
+            >
+              <div className="border-b border-slate-100 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Wallet className="h-4 w-4 text-emerald-700" />
+                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900">
+                      Venit / Cheltuială pe Departamente &amp; Luni (€) —{' '}
+                      {isFinAllDepts
+                        ? 'TOTAL'
+                        : activeFinDepts.join(' + ')}
+                    </h3>
+                    <span className="rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      {monthlyFinancialOverview.enteredCount > 0
+                        ? `${monthlyFinancialOverview.enteredCount} luni completate · salvat în backup`
+                        : 'Salvat automat în backup'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Selectează unul sau mai multe departamente (EXTERN, COMUNITATE, INTERN, CASA DE EXPEDITIE INTERN, CASA DE EXPEDITIE EXTERN, TOTAL) și lunile dorite.
+                  </p>
+                </div>
+
+                <div data-pdf-hide="true" className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+                    <input
+                      type="month"
+                      aria-label="Alege lună nouă pentru venituri și cheltuieli"
+                      value={newFinancialMonthKey}
+                      onChange={(e) => setNewFinancialMonthKey(e.target.value)}
+                      className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddFinancialMonth}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>Adaugă lună</span>
+                    </button>
+                  </div>
+
+                  {onExportBackup && (
+                    <button
+                      type="button"
+                      onClick={() => void onExportBackup()}
+                      title="Exportă backup criptat cu veniturile și cheltuielile lunare incluse"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>Export Backup</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Department Multi-Select + Month Multi-Select Filters */}
+              <div
+                data-pdf-hide="true"
+                className="border-b border-slate-100 bg-slate-50/50 px-4 py-3 space-y-2.5"
+              >
+                {/* Department Multi-Select Strip */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 pr-1 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                    <Layers className="h-3.5 w-3.5 text-slate-400" />
+                    Departamente:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFinDept('ALL')}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      isFinAllDepts
+                        ? 'bg-slate-900 text-white font-semibold shadow-2xs'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    TOTAL ({financialDepartments.length})
+                  </button>
+                  {financialDepartments.map((deptName) => {
+                    const checked = !isFinAllDepts && activeFinDepts.includes(deptName);
+                    return (
+                      <button
+                        key={deptName}
+                        type="button"
+                        onClick={() => handleToggleFinDept(deptName)}
+                        title={
+                          isFinAllDepts
+                            ? `Selectează doar ${deptName}`
+                            : checked
+                              ? `Debifează ${deptName}`
+                              : `Adaugă ${deptName} la selecție`
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                          checked
+                            ? 'bg-emerald-700 text-white font-semibold shadow-2xs'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span
+                          className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border ${
+                            checked
+                              ? 'border-emerald-200 bg-emerald-600 text-white'
+                              : 'border-slate-300 bg-white text-transparent'
+                          }`}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                        <span>{deptName}</span>
+                      </button>
+                    );
+                  })}
+
+                  {activeFinDepts.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFinDeptBreakdown((prev) => !prev)}
+                      className={`ml-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        showFinDeptBreakdown
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {showFinDeptBreakdown ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {showFinDeptBreakdown
+                          ? 'Ascunde editare pe departamente'
+                          : 'Editează defalcat pe departamente'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Month Multi-Select Strip */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 pr-1 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                    Luni (selecție multiplă):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFinMonth('ALL')}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      isFinAllMonths
+                        ? 'bg-slate-900 text-white font-semibold shadow-2xs'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Toate lunile ({monthlyFinancialOverview.availableFinMonthChips.length})
+                  </button>
+                  {monthlyFinancialOverview.availableFinMonthChips.map((m) => {
+                    const checked = !isFinAllMonths && selectedFinMonths.includes(m.monthKey);
+                    return (
+                      <button
+                        key={m.monthKey}
+                        type="button"
+                        onClick={() => handleToggleFinMonth(m.monthKey)}
+                        title={
+                          checked
+                            ? `Debifează ${m.label}`
+                            : `Include ${m.label} în selecție`
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap tabular-nums ${
+                          checked
+                            ? 'bg-emerald-700 text-white font-semibold shadow-2xs'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span
+                          className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border ${
+                            checked
+                              ? 'border-emerald-200 bg-emerald-600 text-white'
+                              : 'border-slate-300 bg-white text-transparent'
+                          }`}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                        <span>{m.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Financial KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 border-b border-slate-100 bg-slate-50/40">
+                <div className="p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Total Venituri ({isFinAllDepts ? 'TOTAL' : activeFinDepts.join(' + ')})
+                  </div>
+                  <div className="mt-1 font-mono-num text-lg font-bold text-emerald-700 tabular-nums">
+                    {Math.round(monthlyFinancialOverview.totalRevenueEur).toLocaleString('ro-RO')} €
+                  </div>
+                </div>
+                <div className="p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Total Cheltuieli ({isFinAllMonths ? 'Toate lunile' : `${monthlyFinancialOverview.rows.length} luni`})
+                  </div>
+                  <div className="mt-1 font-mono-num text-lg font-bold text-rose-700 tabular-nums">
+                    {Math.round(monthlyFinancialOverview.totalExpenseEur).toLocaleString('ro-RO')} €
+                  </div>
+                </div>
+                <div className="p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Profit / Pierdere Netă</div>
+                  <div
+                    className={`mt-1 font-mono-num text-lg font-bold tabular-nums ${
+                      monthlyFinancialOverview.totalProfitEur >= 0
+                        ? 'text-slate-900'
+                        : 'text-red-700'
+                    }`}
+                  >
+                    {monthlyFinancialOverview.totalProfitEur >= 0 ? '+' : ''}
+                    {Math.round(monthlyFinancialOverview.totalProfitEur).toLocaleString('ro-RO')} €
+                  </div>
+                </div>
+                <div className="p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Marjă Netă Medie</div>
+                  <div
+                    className={`mt-1 font-mono-num text-lg font-bold tabular-nums ${
+                      monthlyFinancialOverview.avgMarginPct >= 0
+                        ? 'text-emerald-700'
+                        : 'text-red-700'
+                    }`}
+                  >
+                    {fmtRo(monthlyFinancialOverview.avgMarginPct, 1)}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Selected Departments Summary Strip (when >1 department selected) */}
+              {activeFinDepts.length > 1 && (
+                <div className="border-b border-slate-100 px-4 py-3 bg-white">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                      Sumar pe Departamente Selectate ({isFinAllMonths ? 'Toate lunile' : `${monthlyFinancialOverview.rows.length} luni`})
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Click pe un departament pentru editare directă
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
+                    {monthlyFinancialOverview.deptSummaries.map((ds) => (
+                      <button
+                        key={ds.dept}
+                        type="button"
+                        onClick={() => setSelectedFinDepts([ds.dept])}
+                        className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-2.5 text-left hover:border-emerald-300 hover:bg-emerald-50/30 transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900 truncate">{ds.dept}</span>
+                          <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-slate-600">
+                            {ds.monthsCompleted} L
+                          </span>
+                        </div>
+                        <div className="mt-1.5 grid grid-cols-3 gap-1 font-mono-num text-[11px] tabular-nums">
+                          <div>
+                            <div className="text-[9px] font-sans text-slate-400">Venit</div>
+                            <div className="font-semibold text-emerald-700">
+                              {Math.round(ds.revenueEur).toLocaleString('ro-RO')}€
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-sans text-slate-400">Chelt.</div>
+                            <div className="font-semibold text-rose-700">
+                              {Math.round(ds.expenseEur).toLocaleString('ro-RO')}€
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-sans text-slate-400">Profit</div>
+                            <div
+                              className={`font-bold ${
+                                ds.profitEur >= 0 ? 'text-slate-900' : 'text-red-700'
+                              }`}
+                            >
+                              {ds.profitEur >= 0 ? '+' : ''}
+                              {Math.round(ds.profitEur).toLocaleString('ro-RO')}€
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Revenue vs Expense Chart when data exists */}
+              {monthlyFinancialOverview.enteredCount > 0 && (
+                <div className="p-4 border-b border-slate-100">
+                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <TrendingUp className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>
+                      Grafic Venit vs. Cheltuială &amp; Profit Lunar (€) —{' '}
+                      {isFinAllDepts ? 'TOTAL' : activeFinDepts.join(' + ')}
+                    </span>
+                  </div>
+                  <div className="h-60 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={monthlyFinancialOverview.rows.filter((r) => r.hasAnyValue)}
+                        margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                        <XAxis
+                          dataKey="shortLabel"
+                          tick={{ fontSize: 11, fill: '#475569' }}
+                          axisLine={{ stroke: '#cbd5e1' }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 11, fill: '#475569' }}
+                          tickFormatter={(v: number) => `${Math.round(v / 1000).toLocaleString('ro-RO')}k €`}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          formatter={(value: unknown, name: unknown) => {
+                            const num = typeof value === 'number' ? value : Number(value);
+                            return [
+                              Number.isFinite(num)
+                                ? `${Math.round(num).toLocaleString('ro-RO')} €`
+                                : '—',
+                              String(name || ''),
+                            ];
+                          }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
+                        <Bar
+                          dataKey="revChart"
+                          name="Venit (€)"
+                          fill="#059669"
+                          radius={[4, 4, 0, 0]}
+                          barSize={22}
+                          isAnimationActive={false}
+                        />
+                        <Bar
+                          dataKey="expChart"
+                          name="Cheltuială (€)"
+                          fill="#e11d48"
+                          radius={[4, 4, 0, 0]}
+                          barSize={22}
+                          isAnimationActive={false}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="profitChart"
+                          name="Profit Net (€)"
+                          stroke="#0f172a"
+                          strokeWidth={2.5}
+                          dot={{ r: 4, fill: '#0f172a', strokeWidth: 1.5, stroke: '#ffffff' }}
+                          isAnimationActive={false}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              {/* Editable Monthly Financial Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">Lună / Dept.</th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">Cost Calc. Flotă</th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap text-emerald-800">
+                        Venit (€)
+                      </th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap text-rose-800">
+                        Cheltuială (€)
+                      </th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">
+                        Profit / Pierdere (€)
+                      </th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">Marjă %</th>
+                      <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">Venit / Chelt. KM</th>
+                      <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Notă</th>
+                      <th data-pdf-hide="true" className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                        Acțiuni
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {monthlyFinancialOverview.rows.map((row) => {
+                      const singleDeptTarget = activeFinDepts.length === 1 ? activeFinDepts[0] : null;
+                      const isRowExpanded =
+                        activeFinDepts.length > 1 &&
+                        (showFinDeptBreakdown || Boolean(expandedFinMonths[row.monthKey]));
+
+                      return (
+                        <React.Fragment key={row.monthKey}>
+                          <tr
+                            className={`transition-colors ${
+                              activeFinDepts.length > 1
+                                ? 'bg-slate-50/40 hover:bg-slate-100/60'
+                                : 'hover:bg-slate-50/70'
+                            }`}
+                          >
+                            <td className="px-3.5 py-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                {activeFinDepts.length > 1 && (
+                                  <button
+                                    type="button"
+                                    data-pdf-hide="true"
+                                    onClick={() =>
+                                      setExpandedFinMonths((prev) => ({
+                                        ...prev,
+                                        [row.monthKey]: !(showFinDeptBreakdown || prev[row.monthKey]),
+                                      }))
+                                    }
+                                    title="Arată / ascunde editarea pe fiecare departament"
+                                    className="rounded p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                                  >
+                                    {isRowExpanded ? (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                                <div>
+                                  <div className="font-semibold text-slate-900">{row.label}</div>
+                                  <div className="text-[10px] text-slate-400 font-mono-num">
+                                    {row.totalKm > 0
+                                      ? `${row.totalKm.toLocaleString('ro-RO')} km`
+                                      : row.monthKey}
+                                    {activeFinDepts.length > 1 && (
+                                      <span className="ml-1.5 font-sans text-slate-500">
+                                        · {isFinAllDepts ? 'TOTAL' : activeFinDepts.join(' + ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2.5 text-right whitespace-nowrap font-mono-num tabular-nums">
+                              {row.calculatedFleetCostEur != null ? (
+                                <div className="flex flex-col items-end gap-0.5">
+                                  <span className="text-slate-700">
+                                    {Math.round(row.calculatedFleetCostEur).toLocaleString('ro-RO')} €
+                                  </span>
+                                  {singleDeptTarget && (
+                                    <button
+                                      type="button"
+                                      data-pdf-hide="true"
+                                      onClick={() =>
+                                        updateMonthlyFinancialEntry(
+                                          row.monthKey,
+                                          { expenseEur: Math.round(row.calculatedFleetCostEur || 0) },
+                                          singleDeptTarget
+                                        )
+                                      }
+                                      title={`Copiază cheltuiala calculată (${singleDeptTarget}) în Cheltuială Lunară`}
+                                      className="text-[10px] font-sans font-semibold text-indigo-700 hover:underline"
+                                    >
+                                      Preia cost
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2.5 text-right whitespace-nowrap font-mono-num tabular-nums">
+                              {singleDeptTarget ? (
+                                <OptionalEuroInput
+                                  ariaLabel={`Venit lunar ${singleDeptTarget} ${row.label}`}
+                                  value={row.revenueEur}
+                                  accentClass="focus:border-emerald-700"
+                                  onChange={(v) =>
+                                    updateMonthlyFinancialEntry(
+                                      row.monthKey,
+                                      { revenueEur: v },
+                                      singleDeptTarget
+                                    )
+                                  }
+                                />
+                              ) : (
+                                <span className="font-bold text-emerald-700">
+                                  {row.revenueEur !== undefined
+                                    ? `${Math.round(row.revenueEur).toLocaleString('ro-RO')} €`
+                                    : '—'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2.5 text-right whitespace-nowrap font-mono-num tabular-nums">
+                              {singleDeptTarget ? (
+                                <OptionalEuroInput
+                                  ariaLabel={`Cheltuială lunară ${singleDeptTarget} ${row.label}`}
+                                  value={row.expenseEur}
+                                  accentClass="focus:border-rose-600"
+                                  onChange={(v) =>
+                                    updateMonthlyFinancialEntry(
+                                      row.monthKey,
+                                      { expenseEur: v },
+                                      singleDeptTarget
+                                    )
+                                  }
+                                />
+                              ) : (
+                                <span className="font-bold text-rose-700">
+                                  {row.expenseEur !== undefined
+                                    ? `${Math.round(row.expenseEur).toLocaleString('ro-RO')} €`
+                                    : '—'}
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2.5 text-right font-mono-num font-bold whitespace-nowrap tabular-nums ${
+                                !row.hasAnyValue
+                                  ? 'text-slate-300'
+                                  : row.profitEur >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }`}
+                            >
+                              {row.hasAnyValue
+                                ? `${row.profitEur >= 0 ? '+' : ''}${Math.round(row.profitEur).toLocaleString('ro-RO')} €`
+                                : '—'}
+                            </td>
+                            <td
+                              className={`px-2.5 py-2.5 text-right font-mono-num font-semibold whitespace-nowrap tabular-nums ${
+                                !row.hasAnyValue
+                                  ? 'text-slate-300'
+                                  : row.marginPct >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }`}
+                            >
+                              {row.hasAnyValue ? `${fmtRo(row.marginPct, 1)}%` : '—'}
+                            </td>
+                            <td className="px-2.5 py-2.5 text-right font-mono-num text-[11px] text-slate-600 whitespace-nowrap tabular-nums">
+                              {row.revenuePerKm !== null || row.expensePerKm !== null ? (
+                                <div>
+                                  <span className="text-emerald-700 font-semibold">
+                                    {row.revenuePerKm !== null ? `${fmtRo(row.revenuePerKm, 2)}€` : '—'}
+                                  </span>
+                                  <span className="text-slate-300 mx-1">/</span>
+                                  <span className="text-rose-700 font-semibold">
+                                    {row.expensePerKm !== null ? `${fmtRo(row.expensePerKm, 2)}€` : '—'}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2.5 whitespace-nowrap">
+                              {singleDeptTarget ? (
+                                <input
+                                  type="text"
+                                  aria-label={`Notă financiară ${singleDeptTarget} ${row.label}`}
+                                  value={row.note}
+                                  placeholder="Observații..."
+                                  onChange={(e) =>
+                                    updateMonthlyFinancialEntry(
+                                      row.monthKey,
+                                      { note: e.target.value },
+                                      singleDeptTarget
+                                    )
+                                  }
+                                  className="w-36 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] text-slate-800 placeholder:text-slate-300 focus:border-slate-500 focus:bg-white focus:outline-none"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-pdf-hide="true"
+                                  onClick={() =>
+                                    setExpandedFinMonths((prev) => ({
+                                      ...prev,
+                                      [row.monthKey]: !isRowExpanded,
+                                    }))
+                                  }
+                                  className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                                >
+                                  {isRowExpanded ? 'Restrânge dept.' : `Editează (${activeFinDepts.length} dept.)`}
+                                </button>
+                              )}
+                            </td>
+                            <td data-pdf-hide="true" className="px-3 py-2.5 text-right whitespace-nowrap">
+                              {singleDeptTarget && (row.hasAnyValue || row.note) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => resetMonthlyFinancialEntry(row.monthKey, singleDeptTarget)}
+                                  title={`Șterge venitul și cheltuiala (${singleDeptTarget}) pentru ${row.label}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Șterge</span>
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-slate-300">—</span>
+                              )}
+                            </td>
+                          </tr>
+
+                          {/* Expanded Per-Department Editable Sub-Rows */}
+                          {isRowExpanded &&
+                            row.deptBreakdown.map((dItem) => (
+                              <tr
+                                key={`${row.monthKey}::${dItem.dept}`}
+                                className="bg-white hover:bg-emerald-50/20 border-l-2 border-l-indigo-300"
+                              >
+                                <td className="pl-9 pr-3.5 py-2 whitespace-nowrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-semibold text-slate-800">{dItem.dept}</span>
+                                    {dItem.totalKm > 0 && (
+                                      <span className="text-[10px] font-mono-num text-slate-400">
+                                        ({dItem.totalKm.toLocaleString('ro-RO')} km)
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-2.5 py-2 text-right whitespace-nowrap font-mono-num tabular-nums">
+                                  {dItem.calculatedFleetCostEur != null ? (
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <span className="text-[11px] text-slate-500">
+                                        {Math.round(dItem.calculatedFleetCostEur).toLocaleString('ro-RO')} €
+                                      </span>
+                                      <button
+                                        type="button"
+                                        data-pdf-hide="true"
+                                        onClick={() =>
+                                          updateMonthlyFinancialEntry(
+                                            row.monthKey,
+                                            { expenseEur: Math.round(dItem.calculatedFleetCostEur || 0) },
+                                            dItem.dept
+                                          )
+                                        }
+                                        className="text-[10px] font-sans font-semibold text-indigo-700 hover:underline"
+                                      >
+                                        Preia
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 text-right whitespace-nowrap">
+                                  <OptionalEuroInput
+                                    ariaLabel={`Venit ${dItem.dept} ${row.label}`}
+                                    value={dItem.revenueEur}
+                                    accentClass="focus:border-emerald-700"
+                                    onChange={(v) =>
+                                      updateMonthlyFinancialEntry(
+                                        row.monthKey,
+                                        { revenueEur: v },
+                                        dItem.dept
+                                      )
+                                    }
+                                  />
+                                </td>
+                                <td className="px-2.5 py-2 text-right whitespace-nowrap">
+                                  <OptionalEuroInput
+                                    ariaLabel={`Cheltuială ${dItem.dept} ${row.label}`}
+                                    value={dItem.expenseEur}
+                                    accentClass="focus:border-rose-600"
+                                    onChange={(v) =>
+                                      updateMonthlyFinancialEntry(
+                                        row.monthKey,
+                                        { expenseEur: v },
+                                        dItem.dept
+                                      )
+                                    }
+                                  />
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right font-mono-num font-semibold whitespace-nowrap tabular-nums ${
+                                    !dItem.hasAnyValue
+                                      ? 'text-slate-300'
+                                      : dItem.profitEur >= 0
+                                        ? 'text-emerald-700'
+                                        : 'text-red-700'
+                                  }`}
+                                >
+                                  {dItem.hasAnyValue
+                                    ? `${dItem.profitEur >= 0 ? '+' : ''}${Math.round(dItem.profitEur).toLocaleString('ro-RO')} €`
+                                    : '—'}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-2 text-right font-mono-num whitespace-nowrap tabular-nums ${
+                                    !dItem.hasAnyValue
+                                      ? 'text-slate-300'
+                                      : dItem.marginPct >= 0
+                                        ? 'text-emerald-700'
+                                        : 'text-red-700'
+                                  }`}
+                                >
+                                  {dItem.hasAnyValue ? `${fmtRo(dItem.marginPct, 1)}%` : '—'}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-mono-num text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
+                                  {dItem.revenuePerKm !== null || dItem.expensePerKm !== null ? (
+                                    <div>
+                                      <span className="text-emerald-700">
+                                        {dItem.revenuePerKm !== null ? `${fmtRo(dItem.revenuePerKm, 2)}€` : '—'}
+                                      </span>
+                                      <span className="text-slate-300 mx-1">/</span>
+                                      <span className="text-rose-700">
+                                        {dItem.expensePerKm !== null ? `${fmtRo(dItem.expensePerKm, 2)}€` : '—'}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 whitespace-nowrap">
+                                  <input
+                                    type="text"
+                                    aria-label={`Notă ${dItem.dept} ${row.label}`}
+                                    value={dItem.note}
+                                    placeholder="Observații..."
+                                    onChange={(e) =>
+                                      updateMonthlyFinancialEntry(
+                                        row.monthKey,
+                                        { note: e.target.value },
+                                        dItem.dept
+                                      )
+                                    }
+                                    className="w-36 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] text-slate-800 placeholder:text-slate-300 focus:border-slate-500 focus:bg-white focus:outline-none"
+                                  />
+                                </td>
+                                <td data-pdf-hide="true" className="px-3 py-2 text-right whitespace-nowrap">
+                                  {dItem.hasAnyValue || dItem.note ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => resetMonthlyFinancialEntry(row.monthKey, dItem.dept)}
+                                      title={`Șterge ${dItem.dept} (${row.label})`}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      <span>Șterge</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-300">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-slate-900 text-white font-mono-num">
+                    <tr>
+                      <td className="px-3.5 py-2.5 font-sans font-bold whitespace-nowrap">
+                        TOTAL ({monthlyFinancialOverview.enteredCount} / {monthlyFinancialOverview.rows.length} L)
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right text-slate-300 whitespace-nowrap tabular-nums">
+                        —
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-bold text-emerald-300 whitespace-nowrap tabular-nums">
+                        {Math.round(monthlyFinancialOverview.totalRevenueEur).toLocaleString('ro-RO')} €
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right font-bold text-rose-300 whitespace-nowrap tabular-nums">
+                        {Math.round(monthlyFinancialOverview.totalExpenseEur).toLocaleString('ro-RO')} €
+                      </td>
+                      <td
+                        className={`px-2.5 py-2.5 text-right font-bold whitespace-nowrap tabular-nums ${
+                          monthlyFinancialOverview.totalProfitEur >= 0
+                            ? 'text-emerald-300'
+                            : 'text-red-300'
+                        }`}
+                      >
+                        {monthlyFinancialOverview.totalProfitEur >= 0 ? '+' : ''}
+                        {Math.round(monthlyFinancialOverview.totalProfitEur).toLocaleString('ro-RO')} €
+                      </td>
+                      <td
+                        className={`px-2.5 py-2.5 text-right font-bold whitespace-nowrap tabular-nums ${
+                          monthlyFinancialOverview.avgMarginPct >= 0
+                            ? 'text-emerald-300'
+                            : 'text-red-300'
+                        }`}
+                      >
+                        {fmtRo(monthlyFinancialOverview.avgMarginPct, 1)}%
+                      </td>
+                      <td colSpan={2} className="px-2.5 py-2.5" />
+                      <td data-pdf-hide="true" className="px-3 py-2.5" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
           </div>
     </div>
   );

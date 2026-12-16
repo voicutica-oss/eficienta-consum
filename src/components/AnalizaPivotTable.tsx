@@ -108,9 +108,9 @@ const PIVOT_COLUMNS: {
     decimals: 2,
   },
   { key: 'condusKm', label: 'Condus (km)', kind: 'range', decimals: 0 },
-  { key: 'difVolvoGits', label: 'Dif. Volvo/GITS', fullTitle: 'Diferență consum Volvo / GITS', kind: 'range', decimals: 2 },
-  { key: 'mediaPlinGits', label: 'Medie Plin GITS', fullTitle: 'Media Ponderată Plin GITS', kind: 'range', decimals: 2 },
-  { key: 'mediaVolvo', label: 'Medie Volvo', fullTitle: 'Media Ponderată Volvo', kind: 'range', decimals: 2 },
+  { key: 'difVolvoGits', label: 'Dif. Telematică/FP', fullTitle: 'Diferență consum Telematică / Foi Parcurs', kind: 'range', decimals: 2 },
+  { key: 'mediaPlinGits', label: 'Medie Plin Foi Parcurs', fullTitle: 'Media Ponderată Plin Foi Parcurs', kind: 'range', decimals: 2 },
+  { key: 'mediaVolvo', label: 'Medie Telematică', fullTitle: 'Media Ponderată Telematică', kind: 'range', decimals: 2 },
   {
     key: 'mediaSarcinaMotor',
     label: 'Sarcină motor (%)',
@@ -118,7 +118,7 @@ const PIVOT_COLUMNS: {
     kind: 'range',
     decimals: 2,
   },
-  { key: 'mediaGolGits', label: 'Medie Gol GITS', fullTitle: 'Media Ponderată Gol GITS', kind: 'range', decimals: 2 },
+  { key: 'mediaGolGits', label: 'Medie Gol Foi Parcurs', fullTitle: 'Media Ponderată Gol Foi Parcurs', kind: 'range', decimals: 2 },
   { key: 'consumNormatPonderat', label: 'Consum Normat', fullTitle: 'Consum Normat Ponderat', kind: 'range', decimals: 2 },
   { key: 'mediaRalanti', label: 'Medie Ralanti', fullTitle: 'Media Ponderată Ralanti', kind: 'range', decimals: 2 },
   { key: 'scorGeneral', label: 'Scor General', kind: 'range', decimals: 1 },
@@ -135,11 +135,11 @@ const DEFAULT_WIDTHS: Record<string, number> = {
   croazieraPct: 124,
   rulareLiberaPct: 140,
   condusKm: 130,
-  difVolvoGits: 134,
-  mediaPlinGits: 136,
-  mediaVolvo: 120,
+  difVolvoGits: 146,
+  mediaPlinGits: 164,
+  mediaVolvo: 144,
   mediaSarcinaMotor: 138,
-  mediaGolGits: 134,
+  mediaGolGits: 160,
   consumNormatPonderat: 136,
   mediaRalanti: 126,
   scorGeneral: 122,
@@ -260,7 +260,7 @@ export const AnalizaPivotTable: React.FC<AnalizaPivotTableProps> = ({
   const [expandedDrivers, setExpandedDrivers] = useState<Set<string>>(new Set());
 
   const { getWidth, startResize, resetWidth } = useResizableColumns(
-    'cf_cols_pivot_v3',
+    'cf_cols_pivot_v4',
     DEFAULT_WIDTHS,
     56
   );

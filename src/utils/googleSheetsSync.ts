@@ -107,8 +107,8 @@ async function parseGoogleError(res: Response, fallback: string): Promise<string
 
 function matchTabRole(title: string): 'gits' | 'volvo' | 'camioane' | 'soferi' | null {
   const n = norm(title);
-  if (n === 'GITS') return 'gits';
-  if (n === 'IMPORT VOLVO' || n === 'VOLVO') return 'volvo';
+  if (n === 'GITS' || n === 'FOI PARCURS' || n === 'FOI DE PARCURS') return 'gits';
+  if (n === 'IMPORT VOLVO' || n === 'VOLVO' || n === 'TELEMATICA' || n === 'TELEMATICA') return 'volvo';
   if (n === 'CAMIOANE' || n === 'MASINI') return 'camioane';
   if (n === 'SOFERI') return 'soferi';
   return null;
@@ -648,7 +648,7 @@ export async function pushAppStateToGoogleSheet(
 
   if (availableKeys.length === 0) {
     throw new Error(
-      `În „${inspection.title}” nu am găsit foile GITS, IMPORT VOLVO, CAMIOANE sau SOFERI.`
+      `În „${inspection.title}” nu am găsit foile Foi Parcurs, Telematică, CAMIOANE sau SOFERI.`
     );
   }
 

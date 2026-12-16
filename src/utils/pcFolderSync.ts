@@ -82,7 +82,7 @@ export async function pickAndCreatePcFolder(): Promise<{
     const writable = await readmeHandle.createWritable();
     await writable.write(
       `Folder creat automat de aplicația Eficienta Condus.\n` +
-        `Fișierul "${BACKUP_FILE_NAME}" conține toate datele tale reale (GITS, Volvo, Camioane, Șoferi) criptate AES-256 cu PIN-ul tău.\n` +
+        `Fișierul "${BACKUP_FILE_NAME}" conține toate datele tale reale (Foi Parcurs, Telematică, Camioane, Șoferi) criptate AES-256 cu PIN-ul tău.\n` +
         `Nu șterge acest fișier — aplicația îl actualizează automat și îl poate reîncărca instant.\n`
     );
     await writable.close();

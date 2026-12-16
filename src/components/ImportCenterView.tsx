@@ -93,7 +93,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
           Import &amp; Gestionare Date
         </h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Importă foile separat sau împreună (<span className="font-semibold text-slate-700">GITS</span>, <span className="font-semibold text-slate-700">IMPORT VOLVO</span>, <span className="font-semibold text-slate-700">CAMIOANE</span>, <span className="font-semibold text-slate-700">SOFERI</span>).
+          Importă foile separat sau împreună (<span className="font-semibold text-slate-700">Foi Parcurs</span>, <span className="font-semibold text-slate-700">Telematică</span>, <span className="font-semibold text-slate-700">CAMIOANE</span>, <span className="font-semibold text-slate-700">SOFERI</span>).
         </p>
       </div>
 
@@ -131,8 +131,8 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Selectează un singur fișier Excel care conține oricare dintre foile denumite exact{' '}
-              <span className="font-semibold text-slate-800">GITS</span>,{' '}
-              <span className="font-semibold text-slate-800">IMPORT VOLVO</span>,{' '}
+              <span className="font-semibold text-slate-800">Foi Parcurs</span>,{' '}
+              <span className="font-semibold text-slate-800">Telematică</span>,{' '}
               <span className="font-semibold text-slate-800">CAMIOANE</span> (sau <span className="font-semibold text-slate-800">MASINI</span>) și{' '}
               <span className="font-semibold text-slate-800">SOFERI</span> — le detectăm și le importăm împreună.
             </p>
@@ -155,19 +155,19 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         </label>
       </section>
 
-      {/* GITS Box */}
+      {/* Foi Parcurs Box */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">GITS</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">Foi Parcurs</h3>
           <p className="text-xs text-slate-500">
-            Acceptă fișier separat GITS sau fișier comun cu foaia GITS (+ IMPORT VOLVO). Acum:{' '}
+            Acceptă fișier Foi Parcurs separat sau fișier comun (+ Telematică). Acum:{' '}
             <span className="font-mono-num font-semibold text-slate-800">{gitsCount} curse</span>.
           </p>
         </div>
 
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
           <Upload className="h-4 w-4 text-slate-700" />
-          <span>Importă Excel / CSV GITS</span>
+          <span>Importă Excel / CSV Foi Parcurs</span>
           <input
             type="file"
             accept=".xlsx,.xls,.csv"
@@ -185,12 +185,12 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
         )}
       </section>
 
-      {/* IMPORT VOLVO Box */}
+      {/* Telematică Box */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] space-y-3">
         <div>
-          <h3 className="font-display text-base font-bold text-slate-900">IMPORT VOLVO</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">Telematică</h3>
           <p className="text-xs text-slate-500">
-            Selectează luna corespunzătoare fișierului Volvo (deoarece rapoartele Volvo nu conțin date calendaristice de început/sfârșit). Acum:{' '}
+            Selectează luna corespunzătoare fișierului de Telematică (deoarece rapoartele telemetrice nu conțin date calendaristice de început/sfârșit). Acum:{' '}
             <span className="font-mono-num font-semibold text-slate-800">{volvoCount} rânduri</span>.
           </p>
         </div>
@@ -232,7 +232,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
 
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
           <Upload className="h-4 w-4 text-slate-700" />
-          <span>Importă Excel / CSV Volvo</span>
+          <span>Importă Excel / CSV Telematică</span>
           <input
             type="file"
             accept=".xlsx,.xls,.csv"
@@ -257,7 +257,7 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Anulează ultimul import Volvo</span>
+            <span>Anulează ultimul import Telematică</span>
           </button>
 
           <button
@@ -281,8 +281,8 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
             <Trash2 className="h-3.5 w-3.5" />
             <span>
               {armClearVolvo
-                ? 'Apasă încă o dată: șterge tot Volvo'
-                : 'Șterge toate datele Volvo'}
+                ? 'Apasă încă o dată: șterge toată Telematica'
+                : 'Șterge toate datele Telematică'}
             </span>
           </button>
         </div>
@@ -359,6 +359,44 @@ export const ImportCenterView: React.FC<ImportCenterViewProps> = ({
           <Download className="h-3.5 w-3.5 text-emerald-300" />
           <span>Exportă ANALIZA + analiza 2</span>
         </button>
+      </section>
+
+      {/* Legendă Prescurtări & Termeni */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
+        <div>
+          <h3 className="font-display text-sm font-bold text-slate-950">
+            Legendă Prescurtări &amp; Termeni
+          </h3>
+          <p className="text-xs text-slate-500">
+            Ghid rapid al abrevierilor și notațiilor utilizate în rapoarte, tabele și grafice.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-slate-900">FP = Foi Parcurs</div>
+            <div className="text-[11px] text-slate-600">Date extrase din foile de parcurs (curse, km, litri plin/gol).</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-orange-700">T = Telematică</div>
+            <div className="text-[11px] text-slate-600">Date telemetrice (kilometri și consum efectiv pe camioane).</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-emerald-700">N / Normat = Normă</div>
+            <div className="text-[11px] text-slate-600">Consumul normat stabilit pe camion și tonaj pentru calculul abaterilor.</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-sky-700">W = Consum Gol</div>
+            <div className="text-[11px] text-slate-600">Consumul la mers gol corectat cu coeficientul de tonaj.</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-slate-800">P = Consum Plin</div>
+            <div className="text-[11px] text-slate-600">Consumul mediu în regim plin (încărcat).</div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+            <div className="font-mono font-bold text-indigo-700">KM = Kilometri</div>
+            <div className="text-[11px] text-slate-600">Distanța parcursă în curse sau pe flote (Extern, Intern, Comunitate).</div>
+          </div>
+        </div>
       </section>
 
       {/* Auto-Backup IndexedDB, Local Folder & Google Sheets */}

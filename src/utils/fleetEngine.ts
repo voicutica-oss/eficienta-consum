@@ -37,7 +37,7 @@ import {
   ValidationIssues,
   VolvoRawRow,
 } from '../types/fleet';
-import { sanitizeMonthlyFuelPrices } from './fuelPrices';
+import { sanitizeMonthlyFinancials, sanitizeMonthlyFuelPrices } from './fuelPrices';
 
 export const STORAGE_KEY = 'consumflota';
 export const LEGACY_STORAGE_KEY = 'cons';
@@ -60,6 +60,8 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
   lockEnabled: true,
   autoLockMinutes: 15,
   privacyModeActive: false,
+  codeProtectionEnabled: true,
+  codeProtectionPassword: 'DMY2026!',
 };
 
 export const DEFAULT_DEPARTMENTS = ['EXTERN', 'INTERN', 'COMUNITATE'] as const;
@@ -4970,6 +4972,7 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
     normRules: mirroredRules,
     customDepartments: [],
     monthlyFuelPrices: {},
+    monthlyFinancials: {},
   };
   try {
     const rawPrimary = localStorage.getItem(STORAGE_KEY);
@@ -5023,6 +5026,7 @@ export function loadStorageState(): { state: AppStorageState; hadStoredKey: bool
           normRules: syncedRules,
           customDepartments: syncedCustom,
           monthlyFuelPrices: sanitizeMonthlyFuelPrices(parsed.monthlyFuelPrices),
+          monthlyFinancials: sanitizeMonthlyFinancials(parsed.monthlyFinancials),
         },
         hadStoredKey: true,
       };
@@ -5459,9 +5463,12 @@ export async function detectWorkbookSheets(file: File): Promise<DetectedWorkbook
 
   for (const name of wb.SheetNames) {
     const nName = norm(name);
-    if (!matched.gits && nName === 'GITS') {
+    if (!matched.gits && (nName === 'GITS' || nName === 'FOI PARCURS' || nName === 'FOI DE PARCURS')) {
       matched.gits = name;
-    } else if (!matched.volvo && (nName === 'IMPORT VOLVO' || nName === 'VOLVO')) {
+    } else if (
+      !matched.volvo &&
+      (nName === 'IMPORT VOLVO' || nName === 'VOLVO' || nName === 'TELEMATICA' || nName === 'TELEMATICA')
+    ) {
       matched.volvo = name;
     } else if (!matched.camioane && (nName === 'CAMIOANE' || nName === 'MASINI')) {
       matched.camioane = name;
@@ -5811,7 +5818,7 @@ function importVolvoFromRows(
     volvo: nextVolvo,
     fleet: nextFleet,
     dept: nextDept,
-    message: `IMPORT VOLVO (${sheetName}): ${
+    message: `TELEMATICĂ (${sheetName}): ${
       mode === 'rep' ? 'înlocuit cu ' : 'adăugate '
     }${add} rânduri${dup ? ` (${dup} duplicate ignorate)` : ''}.`,
   };
@@ -6452,13 +6459,17 @@ export async function inspectWorkbookImport(
 
   for (const name of wb.SheetNames) {
     const nName = norm(name);
-    if (!matched.gits && (nName === 'GITS' || nName.includes('GITS'))) {
+    if (
+      !matched.gits &&
+      (nName === 'GITS' || nName.includes('GITS') || nName.includes('FOI PARCURS'))
+    ) {
       matched.gits = name;
     } else if (
       !matched.volvo &&
       (nName === 'IMPORT VOLVO' ||
         nName === 'VOLVO' ||
         nName.includes('VOLVO') ||
+        nName.includes('TELEMATICA') ||
         findHeaderRow(toRows(name), 'VEHICUL') >= 0)
     ) {
       matched.volvo = name;
@@ -6993,15 +7004,15 @@ export async function importWorkbookMulti(
 
   if (selectedTargets.includes('gits')) {
     let sn =
-      findSheet(['GITS']) ||
-      wb.SheetNames.find((name) => norm(name).includes('GITS')) ||
+      findSheet(['FOI PARCURS', 'FOI DE PARCURS', 'GITS']) ||
+      wb.SheetNames.find((name) => norm(name).includes('GITS') || norm(name).includes('FOI PARCURS')) ||
       wb.SheetNames.find((name) => findHeaderRow(toRows(name), 'INMATRICULARE') >= 0) ||
       null;
     if (!sn && wb.SheetNames.length === 1 && wb.SheetNames[0]) {
       sn = wb.SheetNames[0];
     }
     if (!sn) {
-      errors.push('Nu am găsit foaia GITS în fișier.');
+      errors.push('Nu am găsit foaia Foi Parcurs / GITS în fișier.');
     } else {
       const res = importGitsFromRows(toRows(sn), sn, mode, workingState.gits);
       if (res.error) errors.push(res.error);
@@ -7037,13 +7048,13 @@ export async function importWorkbookMulti(
       }
     }
     if (volvoSheets.length === 0) {
-      const found = findSheet(['IMPORT VOLVO', 'VOLVO']);
+      const found = findSheet(['TELEMATICA', 'TELEMATICĂ', 'IMPORT VOLVO', 'VOLVO']);
       if (found) volvoSheets.push(found);
       else if (wb.SheetNames.length === 1) volvoSheets.push(wb.SheetNames[0]);
     }
 
     if (volvoSheets.length === 0) {
-      errors.push('Nu am găsit nicio foaie Volvo validă în fișier.');
+      errors.push('Nu am găsit nicio foaie Telematică / Volvo validă în fișier.');
     } else {
       let sheetWorkingState = { ...workingState };
       if (mode === 'rep') {

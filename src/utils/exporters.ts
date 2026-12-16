@@ -53,14 +53,14 @@ function buildAnalizaSheet(rows: AnalizaDeptRow[]): XLSX.WorkSheet {
       'Departament',
       'Camioane',
       'Șoferi',
-      'KM GITS',
-      'Litri GITS',
-      'Plin GITS',
-      'Gol GITS',
-      'CONDUS VOLVO (km)',
-      'Litri Volvo',
-      'Plin Volvo',
-      'Gol Volvo',
+      'KM Foi Parcurs',
+      'Litri Foi Parcurs',
+      'Plin Foi Parcurs',
+      'Gol Foi Parcurs',
+      'CONDUS TELEMATICĂ (km)',
+      'Litri Telematică',
+      'Plin Telematică',
+      'Gol Telematică',
       'TONAJ',
       'SCOR MEDIU',
     ],
@@ -106,8 +106,8 @@ function buildAnaliza2PairedSheet(pairs: Analiza2Pair[]): XLSX.WorkSheet {
     'nume sofer',
     'nr camion',
     'scor general',
-    'consum VOLVO',
-    'consum GITS',
+    'consum Telematică',
+    'consum Foi Parcurs',
     'consum NORMAT',
     'an fabricatie',
     'km',
@@ -199,8 +199,8 @@ function buildAnaliza2SingleTableSheet(rows: Analiza2RowItem[]): XLSX.WorkSheet 
     'nume sofer': r.numeSofer,
     'nr camion': r.nrCamion,
     'scor general': round2(r.scorGeneral),
-    'consum VOLVO': round2(r.consumVolvo),
-    'consum GITS': round2(r.consumGits),
+    'consum Telematică': round2(r.consumVolvo),
+    'consum Foi Parcurs': round2(r.consumGits),
     'consum NORMAT': round2(r.consumNormat),
     'an fabricatie': r.anFabricatie ?? '',
     km: Math.round(r.km),
@@ -235,7 +235,7 @@ export function exportAnaliza2ToExcel(pairs: Analiza2Pair[]): void {
     '2 Top Slab 1-2L OK',
     '3 Consum Bun Scor Mic',
     '4 Slabuti <2L Scor Mic',
-    '5 Scor Mare Volvo Mare',
+    '5 Scor Mare Telematica Mare',
     '6 Depasire >2L',
   ];
   const flatTables = pairs.flatMap((p) => [p.leftRows, p.rightRows]);
@@ -266,9 +266,9 @@ export function exportBothAnalysesToExcel(
 
 export function buildVolvo49Workbook(rows: ComputedVolvoRow[]): XLSX.WorkBook {
   const g1 = Array<string>(49).fill('');
-  g1[0] = 'VOLVO';
+  g1[0] = 'TELEMATICĂ';
   g1[16] = 'CALCULE';
-  g1[29] = 'GITS';
+  g1[29] = 'FOI PARCURS';
   g1[35] = 'CALCULE';
 
   const aoa: (string | number)[][] = [
@@ -294,13 +294,13 @@ export function buildVolvo49Workbook(rows: ComputedVolvoRow[]): XLSX.WorkBook {
     wch: i < 2 ? 22 : Math.max(12, Math.min(24, h.length + 2)),
   }));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'IMPORT VOLVO');
+  XLSX.utils.book_append_sheet(wb, ws, 'TELEMATICA');
   return wb;
 }
 
 export function exportVolvo49ToExcel(rows: ComputedVolvoRow[]): void {
   const wb = buildVolvo49Workbook(rows);
-  void saveExcelWorkbook(wb, `IMPORT_VOLVO_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  void saveExcelWorkbook(wb, `TELEMATICA_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 export function buildGitsWorkbook(trips: GitsRecord[]): XLSX.WorkBook {
@@ -323,13 +323,13 @@ export function buildGitsWorkbook(trips: GitsRecord[]): XLSX.WorkBook {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = GITS_HEADERS.map(() => ({ wch: 18 }));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'GITS');
+  XLSX.utils.book_append_sheet(wb, ws, 'FOI PARCURS');
   return wb;
 }
 
 export function exportGitsToExcel(trips: GitsRecord[]): void {
   const wb = buildGitsWorkbook(trips);
-  void saveExcelWorkbook(wb, `GITS_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  void saveExcelWorkbook(wb, `FOI_PARCURS_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 async function appendChartBlocksToDoc(
@@ -385,7 +385,7 @@ export async function exportAnalizaToPdf(
   const startY = drawPdfHeader(
     doc,
     'ANALIZA — Centralizator pe Departamente',
-    `Total inregistrari Volvo procesate: ${volvoRows.length}`
+    `Total inregistrari Telematica procesate: ${volvoRows.length}`
   );
 
   autoTable(doc, {
@@ -395,12 +395,12 @@ export async function exportAnalizaToPdf(
         'Dept.',
         'Cam.',
         'Sof.',
-        'KM GITS',
-        'Litri GITS',
-        'Plin/Gol GITS',
-        'KM Volvo',
-        'Litri Volvo',
-        'Plin/Gol Volvo',
+        'KM Foi Parcurs',
+        'Litri Foi Parcurs',
+        'Plin/Gol Foi Parcurs',
+        'KM Telematică',
+        'Litri Telematică',
+        'Plin/Gol Telematică',
         'Tonaj',
         'Scor',
       ],
@@ -453,7 +453,7 @@ export async function exportAnaliza2ToPdf(
 
   let currentY = drawPdfHeader(
     doc,
-    `analiza 2 — Cele 6 Tabele Clasament Soferi (${deptFilter})`
+    `analiza 2 — Top Buni & Top Depășiți (${deptFilter})`
   );
   const pageHeight = doc.internal.pageSize.getHeight();
 
@@ -475,8 +475,8 @@ export async function exportAnaliza2ToPdf(
           'nume sofer',
           'nr camion',
           'scor general',
-          'consum VOLVO',
-          'consum GITS',
+          'consum Telematică',
+          'consum Foi Parcurs',
           'consum NORMAT',
           'an fabricatie',
           'km',
@@ -536,8 +536,8 @@ export function exportAnaliza2SingleTableToPdf(
         'nume sofer',
         'nr camion',
         'scor general',
-        'consum VOLVO',
-        'consum GITS',
+        'consum Telematică',
+        'consum Foi Parcurs',
         'consum NORMAT',
         'an fabricatie',
         'km',
@@ -606,9 +606,9 @@ export function appendDashboardStatusTableToDoc(
         'Sofer',
         'Camion',
         'Dept.',
-        'KM Volvo',
-        'Gol Volvo',
-        'Gol GITS',
+        'KM Telematică',
+        'Gol Telematică',
+        'Gol Foi Parcurs',
         'Normat',
         'Diferenta',
         'Scor',
@@ -737,7 +737,7 @@ export function exportDriverEvolutionTableToPdf(
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const startY = drawPdfHeader(
     doc,
-    'Evolutie Soferi pe Luni — Tabel Comparativ Consum Gol GITS',
+    'Evolutie Soferi pe Luni — Tabel Comparativ Consum Gol Foi Parcurs',
     `Departament: ${deptFilter === 'ALL' ? 'Toti' : deptFilter} · ${drivers.length} soferi · ${months.length} luni`
   );
   appendDriverEvolutionTableToDoc(doc, startY, drivers, months, deptFilter);
@@ -798,7 +798,7 @@ export function exportVolvo49ToPdf(
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   let startY = drawPdfHeader(
     doc,
-    'IMPORT VOLVO — Raport Date & Calcule',
+    'TELEMATICĂ — Raport Date & Calcule',
     `${rows.length} randuri afisate`
   );
 
@@ -849,7 +849,7 @@ export function exportVolvo49ToPdf(
     }
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
-    doc.text(pdfSafe(`Date Volvo & Calcule (${rows.length} randuri)`), 12, startY);
+    doc.text(pdfSafe(`Date Telematica & Calcule (${rows.length} randuri)`), 12, startY);
     autoTable(doc, {
       startY: startY + 3,
       head: [
@@ -858,12 +858,12 @@ export function exportVolvo49ToPdf(
           'Camion',
           'Dept.',
           'An',
-          'KM Volvo',
-          'Plin Volvo',
-          'Gol Volvo',
-          'KM GITS',
-          'Plin GITS',
-          'Gol GITS',
+          'KM Telem.',
+          'Plin Telem.',
+          'Gol Telem.',
+          'KM FP',
+          'Plin FP',
+          'Gol FP',
           'Normat',
           'Dif.',
           'Scor',
@@ -895,14 +895,14 @@ export function exportVolvo49ToPdf(
   }
 
   addPdfFooter(doc);
-  void saveJsPdf(doc, `IMPORT_VOLVO_${new Date().toISOString().slice(0, 10)}.pdf`);
+  void saveJsPdf(doc, `TELEMATICA_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 export function exportGitsToPdf(trips: GitsRecord[]): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const startY = drawPdfHeader(
     doc,
-    'Sheet GITS — Curse Brute',
+    'Foi Parcurs — Curse Brute',
     `${trips.length} curse afisate`
   );
 
@@ -948,7 +948,7 @@ export function exportGitsToPdf(trips: GitsRecord[]): void {
   });
 
   addPdfFooter(doc);
-  void saveJsPdf(doc, `GITS_${new Date().toISOString().slice(0, 10)}.pdf`);
+  void saveJsPdf(doc, `FOI_PARCURS_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 export function exportCamioaneToPdf(
@@ -1077,11 +1077,11 @@ export function exportAnalizaPivotToPdf(
         'Croaz%',
         'Rul.%',
         'KM',
-        'Dif V/G',
-        'Plin G',
-        'Volvo',
+        'Dif T/FP',
+        'Plin FP',
+        'Telem.',
         'Sarc.',
-        'Gol G',
+        'Gol FP',
         'Norm.',
         'Ral.',
         'Scor',

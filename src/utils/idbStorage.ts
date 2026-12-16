@@ -1,5 +1,5 @@
 import { AppStorageState } from '../types/fleet';
-import { sanitizeMonthlyFuelPrices } from './fuelPrices';
+import { sanitizeMonthlyFinancials, sanitizeMonthlyFuelPrices } from './fuelPrices';
 
 const DB_NAME = 'consumflota_db_v1';
 const DB_VERSION = 2;
@@ -88,6 +88,7 @@ function sanitizeLoadedState(val: unknown): AppStorageState | null {
       ? v.customDepartments.filter((x): x is string => typeof x === 'string')
       : [],
     monthlyFuelPrices: sanitizeMonthlyFuelPrices(v.monthlyFuelPrices),
+    monthlyFinancials: sanitizeMonthlyFinancials(v.monthlyFinancials),
   };
 }
 

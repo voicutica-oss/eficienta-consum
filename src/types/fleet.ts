@@ -60,6 +60,8 @@ export interface SecuritySettings {
   lockEnabled: boolean;
   autoLockMinutes: number;
   privacyModeActive: boolean;
+  codeProtectionEnabled?: boolean;
+  codeProtectionPassword?: string;
 }
 
 export interface DriverDeptTransition {
@@ -377,6 +379,14 @@ export interface MonthlyFuelPriceEntry {
 /** Keyed by 'YYYY-MM' (fleet-wide month) or 'DEPT::YYYY-MM' (department-specific month override) */
 export type MonthlyFuelPriceMap = Record<string, MonthlyFuelPriceEntry>;
 
+export interface MonthlyFinancialEntry {
+  revenueEur?: number; // Venit lunar (EUR)
+  expenseEur?: number; // Cheltuială lunară (EUR)
+  note?: string;       // Observații opționale
+}
+/** Keyed by 'YYYY-MM' (fleet-wide month) or 'DEPT::YYYY-MM' (department-specific month override) */
+export type MonthlyFinancialMap = Record<string, MonthlyFinancialEntry>;
+
 export interface AppStorageState {
   gits: GitsRecord[];
   volvo: VolvoRawRow[];
@@ -388,6 +398,7 @@ export interface AppStorageState {
   normRules?: NormRulesConfig;
   customDepartments?: string[];
   monthlyFuelPrices?: MonthlyFuelPriceMap;
+  monthlyFinancials?: MonthlyFinancialMap;
 }
 
 export interface CompResult {

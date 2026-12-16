@@ -25,8 +25,8 @@ interface PendingImportCardProps {
 }
 
 const TARGET_INFO: { key: SheetTargetKey; label: string; hint: string }[] = [
-  { key: 'gits', label: 'GITS', hint: 'Foaia GITS' },
-  { key: 'volvo', label: 'IMPORT VOLVO', hint: 'Foaia IMPORT VOLVO / VOLVO' },
+  { key: 'gits', label: 'Foi Parcurs', hint: 'Foaia Foi Parcurs' },
+  { key: 'volvo', label: 'Telematică', hint: 'Foaia Telematică' },
   { key: 'camioane', label: 'CAMIOANE', hint: 'Foaia CAMIOANE / MASINI' },
   { key: 'soferi', label: 'SOFERI', hint: 'Foaia SOFERI' },
 ];
@@ -96,8 +96,8 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
               <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                Nu am găsit foi denumite <span className="font-semibold">GITS</span>,{' '}
-                <span className="font-semibold">IMPORT VOLVO</span>,{' '}
+                Nu am găsit foi denumite <span className="font-semibold">Foi Parcurs</span>,{' '}
+                <span className="font-semibold">Telematică</span>,{' '}
                 <span className="font-semibold">CAMIOANE</span> /{' '}
                 <span className="font-semibold">MASINI</span> sau{' '}
                 <span className="font-semibold">SOFERI</span> în acest fișier. Redenumește foile exact la fel și reîncearcă.
@@ -149,9 +149,9 @@ export const PendingImportCard: React.FC<PendingImportCardProps> = ({
           {pending.selectedTargets.includes('volvo') && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs">
               <div className="space-y-0.5">
-                <div className="font-semibold text-slate-900">Luna atribuită pentru datele Volvo:</div>
+                <div className="font-semibold text-slate-900">Luna atribuită pentru datele de Telematică:</div>
                 <div className="text-[11px] text-slate-500">
-                  Rapoartele Volvo nu conțin date calendaristice. Alege luna pentru care încarci acest fișier:
+                  Rapoartele de Telematică nu conțin date calendaristice. Alege luna pentru care încarci acest fișier:
                 </div>
               </div>
               <select

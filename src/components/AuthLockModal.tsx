@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, KeyRound, Lock, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
 import { SecuritySettings } from '../types/fleet';
 import { verifyTwoStepCode } from '../utils/security';
+import { AppFooter } from './AppFooter';
 
 interface AuthLockModalProps {
   security: SecuritySettings;
@@ -226,6 +227,8 @@ export const AuthLockModal: React.FC<AuthLockModalProps> = ({
                 : 'ℹ Nicio arhivă locală găsită încă pe această adresă/browser — după deblocare poți importa Excel-ul sau restaura un backup criptat (.cfbackup.json).'}
             </div>
           </div>
+
+          <AppFooter compact className="border-amber-900/50" />
         </div>
       </div>
     </div>

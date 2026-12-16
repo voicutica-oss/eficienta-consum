@@ -9,6 +9,7 @@ import {
   DriverDeptChangeResolution,
   FleetTruckMeta,
   GitsRecord,
+  MonthlyFinancialMap,
   MonthlyFuelPriceMap,
   NormRulesConfig,
   PendingImportState,
@@ -96,6 +97,8 @@ import { ImportCenterView } from './components/ImportCenterView';
 import { AuthLockModal } from './components/AuthLockModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
 import { DriverDeptChangeModal } from './components/DriverDeptChangeModal';
+import { AppFooter } from './components/AppFooter';
+import { CodeProtectionGuard } from './components/CodeProtectionGuard';
 import { STORAGE_KEY } from './utils/fleetEngine';
 import {
   AutoBackupMeta,
@@ -120,7 +123,7 @@ import {
   googleSheetsSignIn,
   loadSavedGoogleSheetInput,
 } from './utils/googleAuth';
-import { sanitizeMonthlyFuelPrices } from './utils/fuelPrices';
+import { sanitizeMonthlyFinancials, sanitizeMonthlyFuelPrices } from './utils/fuelPrices';
 import { exportEncryptedBackup } from './utils/security';
 import { saveTextFile } from './utils/nativeFileSave';
 
@@ -227,6 +230,14 @@ function loadSecuritySettings(): SecuritySettings {
         typeof parsed.privacyModeActive === 'boolean'
           ? parsed.privacyModeActive
           : DEFAULT_SECURITY_SETTINGS.privacyModeActive,
+      codeProtectionEnabled:
+        typeof parsed.codeProtectionEnabled === 'boolean'
+          ? parsed.codeProtectionEnabled
+          : DEFAULT_SECURITY_SETTINGS.codeProtectionEnabled ?? true,
+      codeProtectionPassword:
+        typeof parsed.codeProtectionPassword === 'string' && parsed.codeProtectionPassword.trim()
+          ? parsed.codeProtectionPassword
+          : DEFAULT_SECURITY_SETTINGS.codeProtectionPassword ?? 'DMY2026!',
     };
   } catch {
     return DEFAULT_SECURITY_SETTINGS;
@@ -423,6 +434,10 @@ export default function App() {
                 Object.keys(candidate.monthlyFuelPrices || {}).length > 0
                   ? sanitizeMonthlyFuelPrices(candidate.monthlyFuelPrices)
                   : sanitizeMonthlyFuelPrices(initialLoad.state.monthlyFuelPrices),
+              monthlyFinancials:
+                Object.keys(candidate.monthlyFinancials || {}).length > 0
+                  ? sanitizeMonthlyFinancials(candidate.monthlyFinancials)
+                  : sanitizeMonthlyFinancials(initialLoad.state.monthlyFinancials),
             };
             setState(hydrated);
             latestStateRef.current = hydrated;
@@ -587,6 +602,17 @@ export default function App() {
       updateState((prev) => ({
         ...prev,
         monthlyFuelPrices: sanitizeMonthlyFuelPrices(updater(prev.monthlyFuelPrices || {})),
+      }));
+    },
+    [isEffectiveDemo, updateState]
+  );
+
+  const handleUpdateMonthlyFinancials = useCallback(
+    (updater: (prev: MonthlyFinancialMap) => MonthlyFinancialMap) => {
+      if (isEffectiveDemo) return;
+      updateState((prev) => ({
+        ...prev,
+        monthlyFinancials: sanitizeMonthlyFinancials(updater(prev.monthlyFinancials || {})),
       }));
     },
     [isEffectiveDemo, updateState]
@@ -915,9 +941,9 @@ export default function App() {
         const blocks = collectPdfBlocks(container);
         await exportDomSectionsToPdf({
           blocks,
-          title: 'Calculator Costuri & Tarif Minim / KM — Flotă Volvo',
+          title: 'Calculator Costuri & Tarif Minim / KM — Flotă',
           subtitle: `Perioada de referință: ${periodSubtitle}`,
-          filename: `Calculator_Costuri_Volvo_${dateStr}.pdf`,
+          filename: `Calculator_Costuri_Flota_${dateStr}.pdf`,
         });
       } else if (activeTab === 'volvo') {
         const monthlyRows = computeMonthlyTruckBreakdown(
@@ -1341,7 +1367,7 @@ export default function App() {
     const nextVolvo = state.volvo.filter((r) => r.z !== maxBatch);
     const removed = prevCount - nextVolvo.length;
     updateState((prev) => ({ ...prev, volvo: nextVolvo }));
-    const msg = `Eliminate ${removed} rânduri din ultimul import Volvo.`;
+    const msg = `Eliminate ${removed} rânduri din ultimul import Telematică.`;
     setMessages((m) => ({ ...m, v: msg }));
     notify(msg);
   };
@@ -1349,7 +1375,7 @@ export default function App() {
   const handleClearAllVolvo = () => {
     if (!guardRealDataMutation()) return;
     updateState((prev) => ({ ...prev, volvo: [] }));
-    const msg = 'Datele Volvo au fost șterse.';
+    const msg = 'Datele de Telematică au fost șterse.';
     setMessages((m) => ({ ...m, v: msg }));
     notify(msg);
   };
@@ -1948,7 +1974,7 @@ export default function App() {
       if (oldKey !== targetKey) {
         notify(
           `„${oldKey}” → „${targetKey}” (${metaSuffix}) salvat în ȘOFERI${
-            updatedTripsCount > 0 ? ` și actualizat pe ${updatedTripsCount} curse GITS` : ''
+            updatedTripsCount > 0 ? ` și actualizat pe ${updatedTripsCount} curse Foi Parcurs` : ''
           }.`
         );
       } else {
@@ -1975,7 +2001,7 @@ export default function App() {
       if (savedCount > 0) {
         notify(
           `${savedCount} șoferi salvați în lista ȘOFERI${
-            updatedTripsCount > 0 ? ` (${updatedTripsCount} curse GITS actualizate)` : ''
+            updatedTripsCount > 0 ? ` (${updatedTripsCount} curse Foi Parcurs actualizate)` : ''
           }.`
         );
       }
@@ -2390,7 +2416,7 @@ export default function App() {
       const platesLabel = Array.from(platesSet).join(', ') || firstTrip.a;
 
       if (scope === 'trip_only') {
-        notify(`Modificarea pe ${cleanDept} a rămas doar pentru ${tripLabel} (foaie GITS).`);
+        notify(`Modificarea pe ${cleanDept} a rămas doar pentru ${tripLabel} (foaie Foi Parcurs).`);
       } else if (scope === 'move_truck') {
         notify(
           `S-au aplicat ${tripLabel} și ${platesSet.size > 1 ? 'camioanele' : 'camionul'} ${platesLabel} pe departamentul ${cleanDept}.`
@@ -2464,6 +2490,7 @@ export default function App() {
       normRules: DEFAULT_NORM_RULES,
       customDepartments: [],
       monthlyFuelPrices: {},
+      monthlyFinancials: {},
     };
     latestStateRef.current = emptyState;
     setState(emptyState);
@@ -2474,6 +2501,7 @@ export default function App() {
   if (isLocked) {
     return (
       <div className="min-h-screen bg-slate-950 text-white">
+        <CodeProtectionGuard security={security} onNotify={notify} />
         <OfflineIndicator />
         <AuthLockModal
           security={security}
@@ -2508,6 +2536,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-[#f3f5f8] text-slate-900">
+      <CodeProtectionGuard security={security} onNotify={notify} />
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -2773,6 +2802,8 @@ export default function App() {
                     departments={allDepartments}
                     monthlyFuelPrices={activeState.monthlyFuelPrices || {}}
                     onUpdateMonthlyFuelPrices={handleUpdateMonthlyFuelPrices}
+                    monthlyFinancials={activeState.monthlyFinancials || {}}
+                    onUpdateMonthlyFinancials={handleUpdateMonthlyFinancials}
                     onExportBackup={handleExportEncryptedBackupNow}
                     isDemoMode={isEffectiveDemo}
                     backupRestoreVersion={backupRestoreVersion}
@@ -2983,6 +3014,7 @@ export default function App() {
                           customDepartments: syncedCustom,
                           deptHistory: restored.deptHistory || {},
                           monthlyFuelPrices: sanitizeMonthlyFuelPrices(restored.monthlyFuelPrices),
+                          monthlyFinancials: sanitizeMonthlyFinancials(restored.monthlyFinancials),
                         };
                         dirtySaveRef.current = false;
                         latestStateRef.current = normalized;
@@ -2999,6 +3031,7 @@ export default function App() {
                     />
                   )
                 )}
+            <AppFooter />
           </div>
         </main>
       </div>
@@ -3038,6 +3071,7 @@ export default function App() {
             customDepartments: syncedCustom,
             deptHistory: restored.deptHistory || {},
             monthlyFuelPrices: sanitizeMonthlyFuelPrices(restored.monthlyFuelPrices),
+            monthlyFinancials: sanitizeMonthlyFinancials(restored.monthlyFinancials),
           };
           dirtySaveRef.current = false;
           latestStateRef.current = normalized;

@@ -141,8 +141,8 @@ export const UnregisteredDriversSuggestionCard: React.FC<
             </h3>
             <p className="text-[11px] text-amber-900/80">
               {contextLabel === 'top'
-                ? 'Poți edita numele (se actualizează și pe cursele din GITS), departamentul sau bifa Lichidat / Exclus din calcul, apoi apasă Salvează.'
-                : 'Poți edita numele (se schimbă și pe cursele din sheet GITS), departamentul sau bifa Lichidat / Exclus din calcul, apoi Salvează.'}
+                ? 'Poți edita numele (se actualizează și pe cursele din Foi Parcurs), departamentul sau bifa Lichidat / Exclus din calcul, apoi apasă Salvează.'
+                : 'Poți edita numele (se schimbă și pe cursele din foaia Foi Parcurs), departamentul sau bifa Lichidat / Exclus din calcul, apoi Salvează.'}
             </p>
           </div>
         </div>
@@ -229,8 +229,8 @@ export const UnregisteredDriversSuggestionCard: React.FC<
                 {isRenamed && (
                   <div className="text-[10px] font-medium text-emerald-700 truncate">
                     {matchesExisting
-                      ? `Va înlocui „${d.driverKey}” în GITS cu șoferul existent „${normalizedEdited}”`
-                      : `Va actualiza cursele GITS: „${d.driverKey}” → „${normalizedEdited}”`}
+                      ? `Va înlocui „${d.driverKey}” în Foi Parcurs cu șoferul existent „${normalizedEdited}”`
+                      : `Va actualiza cursele Foi Parcurs: „${d.driverKey}” → „${normalizedEdited}”`}
                   </div>
                 )}
               </div>

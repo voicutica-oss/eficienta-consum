@@ -77,14 +77,14 @@ const SUMMARY_COLS = [
   { key: 'dept', label: 'Departament', align: 'left' },
   { key: 'trucks', label: 'Camioane', align: 'right' },
   { key: 'drivers', label: 'Șoferi', align: 'right' },
-  { key: 'kmGits', label: 'KM GITS', align: 'right' },
-  { key: 'litriGits', label: 'Litri GITS', align: 'right' },
-  { key: 'plin', label: 'Plin GITS', align: 'right' },
-  { key: 'gol', label: 'Gol GITS', align: 'right' },
-  { key: 'km', label: 'KM Volvo', align: 'right' },
-  { key: 'litriVolvo', label: 'Litri Volvo', align: 'right' },
-  { key: 'plinVolvo', label: 'Plin Volvo', align: 'right' },
-  { key: 'golVolvo', label: 'Gol Volvo', align: 'right' },
+  { key: 'kmGits', label: 'KM Foi Parcurs', align: 'right' },
+  { key: 'litriGits', label: 'Litri Foi Parcurs', align: 'right' },
+  { key: 'plin', label: 'Plin Foi Parcurs', align: 'right' },
+  { key: 'gol', label: 'Gol Foi Parcurs', align: 'right' },
+  { key: 'km', label: 'KM Telematică', align: 'right' },
+  { key: 'litriVolvo', label: 'Litri Telematică', align: 'right' },
+  { key: 'plinVolvo', label: 'Plin Telematică', align: 'right' },
+  { key: 'golVolvo', label: 'Gol Telematică', align: 'right' },
   { key: 'tonaj', label: 'Tonaj', align: 'right' },
   { key: 'scor', label: 'Scor', align: 'right' },
 ] as const;
@@ -613,10 +613,10 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Compact KPI Strip: GITS & Volvo Connect */}
+          {/* Compact KPI Strip: Foi Parcurs & Telematică */}
           <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.035)] lg:grid-cols-4">
             <div className="min-w-0 p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri GITS</div>
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri Foi Parcurs</div>
               <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {totals.kmGitsTotal.toLocaleString('ro-RO')} km
               </div>
@@ -626,7 +626,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               </div>
             </div>
             <div className="min-w-0 p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri Volvo</div>
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">KM &amp; Litri Telematică</div>
               <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {totals.kmTotal.toLocaleString('ro-RO')} km
               </div>
@@ -635,7 +635,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               </div>
             </div>
             <div className="min-w-0 p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol GITS</div>
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol Foi Parcurs</div>
               <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {fmtRo(totals.avgPlinGits, 1)} / {fmtRo(totals.avgGolGits, 1)}{' '}
                 <span className="text-xs font-normal text-slate-500">L/100</span>
@@ -645,7 +645,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
               </div>
             </div>
             <div className="min-w-0 p-3.5 sm:p-4">
-              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol Volvo</div>
+              <div className="text-xs font-medium text-slate-500 whitespace-nowrap truncate">Plin / Gol Telematică</div>
               <div className="mt-1 font-mono-num text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                 {fmtRo(totals.avgPlinVolvo, 1)} / {fmtRo(totals.avgGolVolvo, 1)}{' '}
                 <span className="text-xs font-normal text-slate-500">L/100</span>
@@ -908,8 +908,8 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                       </h3>
                       <p className="text-[11px] text-slate-500">
                         {chartConsRows.some((r) => r.consumPlinVolvo > 0 || r.consumGolVolvo > 0)
-                          ? 'GITS: Plin (închis) / Gol (albastru) · Volvo: Plin (maro) / Gol (portocaliu) · L/100 km'
-                          : 'Închis = Plin GITS · Albastru = Gol GITS (L/100 km)'}
+                          ? 'Foi Parcurs: Plin (închis) / Gol (albastru) · Telematică: Plin (maro) / Gol (portocaliu) · L/100 km'
+                          : 'Închis = Plin Foi Parcurs · Albastru = Gol Foi Parcurs (L/100 km)'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1044,7 +1044,7 @@ export const AnalizaSummaryView: React.FC<AnalizaSummaryViewProps> = ({
                       </h3>
                       <p className="text-[11px] text-slate-500">
                         {chartKmRows.some((r) => r.condusVolvoKm > 0)
-                          ? 'KM GITS (gri) vs. Volvo (portocaliu) pe departamente și top șoferi'
+                          ? 'KM Foi Parcurs (gri) vs. Telematică (portocaliu) pe departamente și top șoferi'
                           : 'KM pe departamente și top șoferi activi'}
                       </p>
                     </div>

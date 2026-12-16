@@ -78,14 +78,14 @@ const CumulativeTooltip: React.FC<{
         {pt.label} (Cumulativ An)
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">KM cumulați GITS:</span>
+        <span className="text-slate-600">KM cumulați Foi Parcurs:</span>
         <span className="font-mono-num font-bold text-slate-900">
           {pt.cumKmTotal.toLocaleString('ro-RO')} km
         </span>
       </div>
       {hasVolvo && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-orange-700">KM cumulați Volvo:</span>
+          <span className="text-orange-700">KM cumulați Telematică:</span>
           <span className="font-mono-num font-bold text-orange-700">
             {(pt.cumVolvoKmTotal ?? 0).toLocaleString('ro-RO')} km
           </span>
@@ -100,34 +100,34 @@ const CumulativeTooltip: React.FC<{
             <span className={style.text}>{d} cumulat:</span>
             <span className="font-mono-num font-semibold text-slate-900">
               {kmVal.toLocaleString('ro-RO')}
-              {vKmVal > 0 ? ` · V ${vKmVal.toLocaleString('ro-RO')}` : ''} km
+              {vKmVal > 0 ? ` · T ${vKmVal.toLocaleString('ro-RO')}` : ''} km
             </span>
           </div>
         );
       })}
       <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
-        <span className="text-slate-600">Litri cumulați GITS:</span>
+        <span className="text-slate-600">Litri cumulați Foi Parcurs:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.cumLitriTotal.toLocaleString('ro-RO')} L
         </span>
       </div>
       {hasVolvo && (pt.cumVolvoLitriTotal ?? 0) > 0 && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-orange-700">Litri cumulați Volvo:</span>
+          <span className="text-orange-700">Litri cumulați Telematică:</span>
           <span className="font-mono-num font-semibold text-orange-700">
             {(pt.cumVolvoLitriTotal ?? 0).toLocaleString('ro-RO')} L
           </span>
         </div>
       )}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Medie Gol GITS:</span>
+        <span className="text-slate-600">Medie Gol Foi Parcurs:</span>
         <span className="font-mono-num font-bold text-slate-900">
           {pt.cumAvgGolTotal != null ? `${fmtRo(pt.cumAvgGolTotal, 2)} L/100` : '—'}
         </span>
       </div>
       {hasVolvo && pt.cumVolvoAvgGolTotal != null && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-orange-700">Medie Gol Volvo:</span>
+          <span className="text-orange-700">Medie Gol Telematică:</span>
           <span className="font-mono-num font-bold text-orange-700">
             {fmtRo(pt.cumVolvoAvgGolTotal, 2)} L/100
           </span>
@@ -360,7 +360,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
       await exportSingleElementToPdf({
         element: el,
         title,
-        subtitle: `Anul ${report.year} · ${report.months.length} luni · ${report.totalTrips.toLocaleString('ro-RO')} curse GITS`,
+        subtitle: `Anul ${report.year} · ${report.months.length} luni · ${report.totalTrips.toLocaleString('ro-RO')} curse Foi Parcurs`,
         filename,
       });
     } finally {
@@ -388,7 +388,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             </h3>
             <p className="text-[11px] text-slate-500">
               {report.months.length}{' '}
-              {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse GITS · Comunitate &gt; {comunitateMinDays} zile
+              {report.months.length === 1 ? 'lună' : 'luni'} · {report.totalTrips.toLocaleString('ro-RO')} curse Foi Parcurs · Comunitate &gt; {comunitateMinDays} zile
             </p>
           </div>
         </div>
@@ -549,12 +549,12 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
             {report.driverCount} șof
           </div>
           <div className="text-[11px] font-mono-num text-slate-700 whitespace-nowrap truncate tabular-nums">
-            GITS Plin {fmtRo(report.avgPlin, 2)} / Gol{' '}
+            Foi Parcurs Plin {fmtRo(report.avgPlin, 2)} / Gol{' '}
             <span className="font-bold text-slate-900">{fmtRo(report.avgGol, 2)}</span>
           </div>
           {hasVolvoMonthlyAnnual && (
             <div className="text-[11px] font-mono-num text-orange-700 whitespace-nowrap truncate tabular-nums">
-              Volvo {(report.volvoTotalKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
+              Telematică {(report.volvoTotalKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
               <span className="font-bold">{fmtRo(report.volvoAvgGol, 2)}</span>
             </div>
           )}
@@ -585,7 +585,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                 {data.driverCount} șof
               </div>
               <div className="text-[11px] font-mono-num text-slate-700 whitespace-nowrap truncate tabular-nums">
-                GITS Gol <span className="font-bold text-slate-900">{fmtRo(data.avgGol, 2)}</span> · Plin{' '}
+                Foi Parcurs Gol <span className="font-bold text-slate-900">{fmtRo(data.avgGol, 2)}</span> · Plin{' '}
                 {fmtRo(data.avgPlin, 2)}
                 {data.diffFromNorm != null && (
                   <span
@@ -599,7 +599,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
               </div>
               {hasVolvoMonthlyAnnual && (data.volvoKm ?? 0) > 0 && (
                 <div className="text-[11px] font-mono-num text-orange-700 whitespace-nowrap truncate tabular-nums">
-                  Volvo {(data.volvoKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
+                  Telematică {(data.volvoKm ?? 0).toLocaleString('ro-RO')} km · Gol{' '}
                   <span className="font-bold">{fmtRo(data.volvoAvgGol, 2)}</span>
                 </div>
               )}
@@ -718,8 +718,8 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                   }
                   name={
                     deptFilter !== 'ALL' && visibleDepartments.length === 1
-                      ? `Gol Cumulat GITS ${visibleDepartments[0]} (L/100)`
-                      : 'Gol Cumulat GITS (L/100)'
+                      ? `Gol Cumulat Foi Parcurs ${visibleDepartments[0]} (L/100)`
+                      : 'Gol Cumulat Foi Parcurs (L/100)'
                   }
                   stroke="#0f172a"
                   strokeWidth={2.5}
@@ -738,8 +738,8 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     }
                     name={
                       deptFilter !== 'ALL' && visibleDepartments.length === 1
-                        ? `Gol Cumulat Volvo ${visibleDepartments[0]} (L/100)`
-                        : 'Gol Cumulat Volvo (L/100)'
+                        ? `Gol Cumulat Telematică ${visibleDepartments[0]} (L/100)`
+                        : 'Gol Cumulat Telematică (L/100)'
                     }
                     stroke="#ea580c"
                     strokeWidth={2.5}
@@ -824,7 +824,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       key={`${d}-gits`}
                       type="monotone"
                       dataKey={`cumAvgGolByDept.${d}`}
-                      name={`${d} GITS (Gol)`}
+                      name={`${d} Foi Parcurs (Gol)`}
                       stroke={style.stroke}
                       strokeWidth={d === 'COMUNITATE' ? 2 : 2.5}
                       strokeDasharray={d === 'COMUNITATE' ? '6 3' : undefined}
@@ -839,7 +839,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         key={`${d}-volvo`}
                         type="monotone"
                         dataKey={`cumVolvoAvgGolByDept.${d}`}
-                        name={`${d} Volvo (Gol)`}
+                        name={`${d} Telematică (Gol)`}
                         stroke={style.stroke}
                         strokeOpacity={0.7}
                         strokeWidth={2}
@@ -958,7 +958,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         key={`${d}-gits`}
                         type="monotone"
                         dataKey={`avgGolByDept.${d}`}
-                        name={`${d} GITS (Gol)`}
+                        name={`${d} Foi Parcurs (Gol)`}
                         stroke={style.stroke}
                         strokeWidth={2.5}
                         dot={{ r: visibleReportMonths.length === 1 ? 6 : 3.5, fill: style.stroke }}
@@ -972,7 +972,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                           key={`${d}-volvo`}
                           type="monotone"
                           dataKey={`volvoAvgGolByDept.${d}`}
-                          name={`${d} Volvo (Gol)`}
+                          name={`${d} Telematică (Gol)`}
                           stroke={style.stroke}
                           strokeOpacity={0.72}
                           strokeWidth={2}
@@ -1024,7 +1024,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       <Bar
                         key={`${d}-gits`}
                         dataKey={`kmByDept.${d}`}
-                        name={`KM ${d} GITS`}
+                        name={`KM ${d} Foi Parcurs`}
                         fill={style.stroke}
                         radius={[4, 4, 0, 0]}
                         isAnimationActive={false}
@@ -1035,7 +1035,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                         <Bar
                           key={`${d}-volvo`}
                           dataKey={`volvoKmByDept.${d}`}
-                          name={`KM ${d} Volvo`}
+                          name={`KM ${d} Telematică`}
                           fill={style.stroke}
                           fillOpacity={0.45}
                           stroke={style.stroke}
@@ -1169,7 +1169,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                     <Bar
                       key={`${d}-gits`}
                       dataKey={annualMetric === 'gol' ? `golByDept.${d}` : `kmByDept.${d}`}
-                      name={annualMetric === 'gol' ? `${d} GITS (Gol)` : `KM ${d} GITS`}
+                      name={annualMetric === 'gol' ? `${d} Foi Parcurs (Gol)` : `KM ${d} Foi Parcurs`}
                       fill={style.stroke}
                       radius={[4, 4, 0, 0]}
                       isAnimationActive={false}
@@ -1180,7 +1180,7 @@ export const AnnualReportSection: React.FC<AnnualReportSectionProps> = ({
                       <Bar
                         key={`${d}-volvo`}
                         dataKey={annualMetric === 'gol' ? `volvoGolByDept.${d}` : `volvoKmByDept.${d}`}
-                        name={annualMetric === 'gol' ? `${d} Volvo (Gol)` : `KM ${d} Volvo`}
+                        name={annualMetric === 'gol' ? `${d} Telematică (Gol)` : `KM ${d} Telematică`}
                         fill={style.stroke}
                         fillOpacity={0.45}
                         stroke={style.stroke}

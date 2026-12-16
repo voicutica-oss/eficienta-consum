@@ -100,9 +100,9 @@ const TABLE_COLS = [
   { key: 'sofer', label: 'Șofer', align: 'left' },
   { key: 'camion', label: 'Camion', align: 'left' },
   { key: 'dept', label: 'Dept.', align: 'left' },
-  { key: 'km', label: 'KM Volvo', align: 'right' },
-  { key: 'w', label: 'Consum Gol Volvo (W)', align: 'right' },
-  { key: 'golGits', label: 'Consum Gol GITS', align: 'right' },
+  { key: 'km', label: 'KM Telematică', align: 'right' },
+  { key: 'w', label: 'Consum Gol Telematică (W)', align: 'right' },
+  { key: 'golGits', label: 'Consum Gol Foi Parcurs', align: 'right' },
   { key: 'normat', label: 'Normat', align: 'right' },
   { key: 'dif', label: 'Diferență', align: 'right' },
   { key: 'scor', label: 'Scor General', align: 'right' },
@@ -717,7 +717,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             Dashboard
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Date GITS &amp; Volvo Connect · Comunitate &gt; {settings.comunitateMinDays} zile
+            Date Foi Parcurs &amp; Telematică · Comunitate &gt; {settings.comunitateMinDays} zile
           </p>
         </div>
 
@@ -989,7 +989,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800"
               >
                 <Upload className="h-3.5 w-3.5 text-emerald-300" />
-                <span>Importă Excel Volvo &amp; GITS</span>
+                <span>Importă Excel Telematică &amp; Foi Parcurs</span>
               </button>
             </div>
             <AnnualReportSection
@@ -1021,14 +1021,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="mt-2 space-y-1">
                 <div className="flex items-baseline justify-between gap-2 font-mono-num">
-                  <span className="text-[11px] font-sans font-semibold text-slate-500">GITS</span>
+                  <span className="text-[11px] font-sans font-semibold text-slate-500">Foi Parcurs</span>
                   <span className="text-base xl:text-lg font-bold text-slate-900 whitespace-nowrap tabular-nums">
                     {Math.round(kpis.totalLitriGits).toLocaleString('ro-RO')}{' '}
                     <span className="text-xs font-normal text-slate-500">L</span>
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 font-mono-num">
-                  <span className="text-[11px] font-sans font-semibold text-slate-500">Volvo</span>
+                  <span className="text-[11px] font-sans font-semibold text-slate-500">Telematică</span>
                   <span className="text-base xl:text-lg font-bold text-slate-700 whitespace-nowrap tabular-nums">
                     {Math.round(kpis.totalLitriVolvoEst).toLocaleString('ro-RO')}{' '}
                     <span className="text-xs font-normal text-slate-500">L</span>
@@ -1037,13 +1037,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <span className="font-sans text-slate-500">GITS:</span>
+                  <span className="font-sans text-slate-500">Foi Parcurs:</span>
                   <span>
                     Plin {fmtRo(kpis.avgPlinGits, 1)} · Gol {fmtRo(kpis.avgGolGits, 1)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <span className="font-sans text-slate-500">Volvo:</span>
+                  <span className="font-sans text-slate-500">Telematică:</span>
                   <span>
                     Plin {fmtRo(kpis.avgPlinVolvo, 1)} · Gol {fmtRo(kpis.avgGolVolvo, 1)}
                   </span>
@@ -1089,13 +1089,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="mt-2.5 border-t border-slate-100 pt-2 space-y-0.5 text-[11px] text-slate-600 font-mono-num">
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <span className="font-sans text-slate-500">Volvo ({kpis.truckCountVolvo} cam.):</span>
+                  <span className="font-sans text-slate-500">Telematică ({kpis.truckCountVolvo} cam.):</span>
                   <span className="font-semibold text-slate-800 tabular-nums">
                     {Math.round(kpis.totalKmVolvo).toLocaleString('ro-RO')} km
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                  <span className="font-sans text-slate-500">GITS ({kpis.truckCountGits} cam.):</span>
+                  <span className="font-sans text-slate-500">Foi Parcurs ({kpis.truckCountGits} cam.):</span>
                   <span className="font-semibold text-slate-800 tabular-nums">
                     {Math.round(kpis.totalKmGits).toLocaleString('ro-RO')} km
                   </span>
@@ -1327,20 +1327,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="space-y-1 text-[11px] text-slate-600 font-mono-num tabular-nums">
                       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                        <span className="font-sans text-slate-500">Volvo:</span>
+                        <span className="font-sans text-slate-500">Telematică:</span>
                         <span className="truncate font-medium text-slate-700">
                           {dept.condusVolvoKm.toLocaleString('ro-RO')} km · {dept.litriVolvo.toLocaleString('ro-RO')} L
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-                        <span className="font-sans text-slate-500">GITS:</span>
+                        <span className="font-sans text-slate-500">Foi Parcurs:</span>
                         <span className="truncate font-medium text-slate-700">
                           {dept.kmGits.toLocaleString('ro-RO')} km · {dept.litriGits.toLocaleString('ro-RO')} L
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 pt-0.5 text-[10.5px] whitespace-nowrap">
                         <span>
-                          V Plin/Gol: {fmtRo(dept.consumPlinVolvo, 1)} / {fmtRo(dept.consumGolVolvo, 1)}
+                          T Plin/Gol: {fmtRo(dept.consumPlinVolvo, 1)} / {fmtRo(dept.consumGolVolvo, 1)}
                         </span>
                         <span>
                           G Plin/Gol: {fmtRo(dept.condusPlinGits, 1)} / {fmtRo(dept.condusGolGits, 1)}

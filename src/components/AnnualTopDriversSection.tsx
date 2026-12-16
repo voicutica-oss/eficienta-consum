@@ -380,15 +380,15 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
           <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-num">
             {result.hasVolvoTelemetry ? (
               <>
-                <span>40% Eficiență vs. Normat (GITS + Volvo Gol)</span>
+                <span>40% Eficiență vs. Normat (Foi Parcurs + Telematică Gol)</span>
                 <span>20% Volum KM &amp; Litri economisiți (cu ajustare tonaj)</span>
                 <span>15% Constanță lunară (luni în normă &amp; stabilitate)</span>
-                <span>15% Telemetrie Volvo (Scor, Eco, Croazieră, Ralanti)</span>
+                <span>15% Telematică (Scor, Eco, Croazieră, Ralanti)</span>
                 <span>10% Tendință evoluție anuală</span>
               </>
             ) : (
               <>
-                <span>46% Eficiență vs. Normat GITS</span>
+                <span>46% Eficiență vs. Normat Foi Parcurs</span>
                 <span>24% Volum KM &amp; Litri economisiți (cu ajustare tonaj)</span>
                 <span>18% Constanță lunară (luni în normă &amp; stabilitate)</span>
                 <span>12% Tendință evoluție anuală</span>
@@ -396,14 +396,14 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
             )}
           </div>
           <div className="text-slate-500">
-            Referința (Normat, Gol GITS, Economie reală și Telemetrie Volvo) este calculată ponderat pe kilometri pe toate mașinile pe care a circulat șoferul în anul selectat. Șoferii lichidați și șoferii/camioanele bifate „Exclus din calcul” sunt excluși automat.
+            Referința (Normat, Gol Foi Parcurs, Economie reală și Telematică) este calculată ponderat pe kilometri pe toate mașinile pe care a circulat șoferul în anul selectat. Șoferii lichidați și șoferii/camioanele bifate „Exclus din calcul” sunt excluși automat.
           </div>
         </div>
       )}
 
       {result.top3.length === 0 ? (
         <div className="p-8 text-center text-xs text-slate-500">
-          Nu există șoferi salvați în ȘOFERI cu activitate GITS/Volvo în anul{' '}
+          Nu există șoferi salvați în ȘOFERI cu activitate Foi Parcurs/Telematică în anul{' '}
           <span className="font-semibold text-slate-700">{result.year}</span>
           {deptFilter !== 'ALL' ? ` pentru departamentul ${deptFilter}` : ''}.
         </div>
@@ -418,7 +418,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                 { label: 'KM & Economie', val: driver.breakdown.volumeScore },
                 { label: 'Constanță', val: driver.breakdown.consistencyScore },
                 ...(driver.breakdown.telemetryScore != null
-                  ? [{ label: 'Volvo', val: driver.breakdown.telemetryScore }]
+                  ? [{ label: 'Telematică', val: driver.breakdown.telemetryScore }]
                   : []),
                 { label: 'Tendință', val: driver.breakdown.trendScore },
               ];
@@ -562,7 +562,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
 
                   {driver.volvoScore != null && (
                     <div className="flex items-center justify-between py-1.5">
-                      <span className="text-slate-600">Telemetrie Volvo:</span>
+                      <span className="text-slate-600">Telematică:</span>
                       <span className="font-mono-num font-semibold text-slate-800">
                         Scor {fmtRo(driver.volvoScore, 1)}
                         {driver.ecoPct != null ? ` · Eco ${fmtRo(driver.ecoPct, 0)}%` : ''}
@@ -680,7 +680,7 @@ export const AnnualTopDriversSection: React.FC<AnnualTopDriversSectionProps> = (
                         {driver.totalKm.toLocaleString('ro-RO')} km · {driver.activeMonths}/
                         {driver.totalYearMonths} luni
                         {driver.volvoScore != null
-                          ? ` · Volvo ${fmtRo(driver.volvoScore, 1)}`
+                          ? ` · Telematică ${fmtRo(driver.volvoScore, 1)}`
                           : ''}
                       </span>
                     </div>

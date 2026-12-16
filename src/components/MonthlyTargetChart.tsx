@@ -88,28 +88,28 @@ const CustomTooltip: React.FC<{
         {pt.label}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Gol GITS:</span>
+        <span className="text-slate-600">Gol Foi Parcurs:</span>
         <span className="font-mono-num font-bold text-sky-700">
           {pt.avgGol != null ? `${fmtRo(pt.avgGol, 2)} L/100` : '—'}
         </span>
       </div>
       {pt.volvoAvgGol != null && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-600">Gol Volvo:</span>
+          <span className="text-slate-600">Gol Telematică:</span>
           <span className="font-mono-num font-bold text-orange-600">
             {fmtRo(pt.volvoAvgGol, 2)} L/100
           </span>
         </div>
       )}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Plin GITS:</span>
+        <span className="text-slate-600">Plin Foi Parcurs:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.avgPlin != null ? `${fmtRo(pt.avgPlin, 2)} L/100` : '—'}
         </span>
       </div>
       {pt.volvoAvgPlin != null && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-600">Plin Volvo:</span>
+          <span className="text-slate-600">Plin Telematică:</span>
           <span className="font-mono-num font-semibold text-amber-800">
             {fmtRo(pt.volvoAvgPlin, 2)} L/100
           </span>
@@ -125,7 +125,7 @@ const CustomTooltip: React.FC<{
         <div className="border-t border-slate-100 pt-1 space-y-1">
           {diffGits != null && (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-600">GITS vs. obiectiv:</span>
+              <span className="text-slate-600">Foi Parcurs vs. obiectiv:</span>
               <span
                 className={`font-mono-num font-bold ${
                   diffGits <= 0 ? 'text-emerald-700' : 'text-red-700'
@@ -137,7 +137,7 @@ const CustomTooltip: React.FC<{
           )}
           {diffVolvo != null && (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-600">Volvo vs. obiectiv:</span>
+              <span className="text-slate-600">Telematică vs. obiectiv:</span>
               <span
                 className={`font-mono-num font-bold ${
                   diffVolvo <= 0 ? 'text-emerald-700' : 'text-red-700'
@@ -149,7 +149,7 @@ const CustomTooltip: React.FC<{
           )}
           {volvoVsGits != null && (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Diferență Volvo − GITS:</span>
+              <span className="text-slate-500">Diferență Telematică − Foi Parcurs:</span>
               <span className="font-mono-num font-semibold text-slate-700">
                 {volvoVsGits > 0 ? `+${fmtRo(volvoVsGits, 2)}` : fmtRo(volvoVsGits, 2)} L/100
               </span>
@@ -159,10 +159,10 @@ const CustomTooltip: React.FC<{
       )}
       <div className="text-[10px] text-slate-400 font-mono-num pt-0.5 space-y-0.5">
         <div>
-          GITS: {pt.tripsCount} curse · {Math.round(pt.totalKm).toLocaleString('ro-RO')} km
+          Foi Parcurs: {pt.tripsCount} curse · {Math.round(pt.totalKm).toLocaleString('ro-RO')} km
         </div>
         {pt.volvoKm > 0 && (
-          <div>Volvo: {Math.round(pt.volvoKm).toLocaleString('ro-RO')} km</div>
+          <div>Telematică: {Math.round(pt.volvoKm).toLocaleString('ro-RO')} km</div>
         )}
       </div>
     </div>
@@ -258,7 +258,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
       await exportSingleElementToPdf({
         element: sectionRef.current,
         title: hasVolvoSeries
-          ? 'Evolutie Consum Lunar vs. Obiectiv (GITS & Volvo)'
+          ? 'Evolutie Consum Lunar vs. Obiectiv (Foi Parcurs & Telematică)'
           : 'Evolutie Consum Lunar vs. Obiectiv',
         subtitle: `Obiectiv Gol: ${fmtRo(activeTarget, 2)} L/100 · Min ${minKmCtrl.value.toLocaleString('ro-RO')} km (${minKmCtrl.monthCount} luni) · ${chartData.length} luni afișate`,
         filename: `Evolutie_Consum_Obiectiv_${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -281,7 +281,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
               <Target className="h-3.5 w-3.5" />
             </span>
             <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-              Consum Lunar vs. Obiectiv{hasVolvoSeries ? ' (GITS / Volvo)' : ''}
+              Consum Lunar vs. Obiectiv{hasVolvoSeries ? ' (Foi Parcurs / Telematică)' : ''}
               {selectedLabel}
             </h3>
           </div>
@@ -445,7 +445,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                   <>
                     <Bar
                       dataKey="avgGol"
-                      name="Gol GITS (L/100)"
+                      name="Gol Foi Parcurs (L/100)"
                       fill="#0284c7"
                       barSize={36}
                       radius={[6, 6, 0, 0]}
@@ -454,7 +454,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     {hasVolvoSeries && (
                       <Bar
                         dataKey="volvoAvgGol"
-                        name="Gol Volvo (L/100)"
+                        name="Gol Telematică (L/100)"
                         fill="#ea580c"
                         barSize={36}
                         radius={[6, 6, 0, 0]}
@@ -463,7 +463,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     )}
                     <Bar
                       dataKey="avgPlin"
-                      name="Plin GITS (L/100)"
+                      name="Plin Foi Parcurs (L/100)"
                       fill="#334155"
                       barSize={36}
                       radius={[6, 6, 0, 0]}
@@ -472,7 +472,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     {hasVolvoSeries && (
                       <Bar
                         dataKey="volvoAvgPlin"
-                        name="Plin Volvo (L/100)"
+                        name="Plin Telematică (L/100)"
                         fill="#9a3412"
                         barSize={36}
                         radius={[6, 6, 0, 0]}
@@ -485,7 +485,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     <Area
                       type="monotone"
                       dataKey="avgGol"
-                      name="Gol GITS (L/100)"
+                      name="Gol Foi Parcurs (L/100)"
                       stroke="#0284c7"
                       strokeWidth={2.5}
                       fill="url(#golAreaGrad)"
@@ -498,7 +498,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       <Line
                         type="monotone"
                         dataKey="volvoAvgGol"
-                        name="Gol Volvo (L/100)"
+                        name="Gol Telematică (L/100)"
                         stroke="#ea580c"
                         strokeWidth={2.5}
                         dot={{ r: 3.5, fill: '#ea580c', strokeWidth: 1.5, stroke: '#ffffff' }}
@@ -510,7 +510,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                     <Line
                       type="monotone"
                       dataKey="avgPlin"
-                      name="Plin GITS (L/100)"
+                      name="Plin Foi Parcurs (L/100)"
                       stroke="#334155"
                       strokeWidth={2}
                       dot={{ r: 3, fill: '#334155' }}
@@ -522,7 +522,7 @@ export const MonthlyTargetChart: React.FC<MonthlyTargetChartProps> = ({
                       <Line
                         type="monotone"
                         dataKey="volvoAvgPlin"
-                        name="Plin Volvo (L/100)"
+                        name="Plin Telematică (L/100)"
                         stroke="#c2410c"
                         strokeWidth={1.8}
                         strokeDasharray="4 3"

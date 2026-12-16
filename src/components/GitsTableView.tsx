@@ -415,7 +415,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
-            GITS ({gits.length})
+            Foi Parcurs ({gits.length})
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
             {filtered.length} curse afișate · coloane redimensionabile
@@ -608,7 +608,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
       {gits.length === 0 ? (
         <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
           <p className="text-sm text-slate-600">
-            Foaia <span className="font-semibold">GITS</span> este goală. Importă fișierul sau restaurează un backup din tabul <span className="font-semibold">⚙ Import</span>.
+            Foaia <span className="font-semibold">Foi Parcurs</span> este goală. Importă fișierul sau restaurează un backup din tabul <span className="font-semibold">⚙ Import</span>.
           </p>
           <button
             type="button"
@@ -616,7 +616,7 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
             className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors"
           >
             <Upload className="h-3.5 w-3.5 text-emerald-300" />
-            <span>Importă Excel GITS</span>
+            <span>Importă Excel Foi Parcurs</span>
           </button>
         </div>
       ) : viewMode === 'grouped' ? (
@@ -1526,8 +1526,8 @@ export const GitsTableView: React.FC<GitsTableViewProps> = ({
                     <Fuel className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                     <span>
                       {pendingScope.indices.length === 1
-                        ? 'Doar pe această cursă (foaie GITS)'
-                        : `Doar pe aceste ${pendingScope.indices.length} curse (foaie GITS)`}
+                        ? 'Doar pe această cursă (foaie Foi Parcurs)'
+                        : `Doar pe aceste ${pendingScope.indices.length} curse (foaie Foi Parcurs)`}
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-emerald-900/80">

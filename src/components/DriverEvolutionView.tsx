@@ -75,13 +75,13 @@ const SERIES_COLORS = [
 ];
 
 const METRIC_LABELS: Record<CompareMetric, string> = {
-  avgGol: 'Consum Gol GITS (L/100)',
-  volvoAvgGol: 'Consum Gol Volvo (L/100)',
-  avgPlin: 'Consum Plin GITS (L/100)',
-  volvoAvgPlin: 'Consum Plin Volvo (L/100)',
+  avgGol: 'Consum Gol Foi Parcurs (L/100)',
+  volvoAvgGol: 'Consum Gol Telematică (L/100)',
+  avgPlin: 'Consum Plin Foi Parcurs (L/100)',
+  volvoAvgPlin: 'Consum Plin Telematică (L/100)',
   diffFromNorm: 'Abatere vs. Normat (L/100)',
-  totalKm: 'Kilometri GITS (km)',
-  volvoKm: 'Kilometri Volvo (km)',
+  totalKm: 'Kilometri Foi Parcurs (km)',
+  volvoKm: 'Kilometri Telematică (km)',
 };
 
 interface SelectedChartPoint {
@@ -117,13 +117,13 @@ const SelectedDriverTooltip: React.FC<{
         {pt.label}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Gol GITS:</span>
+        <span className="text-slate-600">Consum Gol Foi Parcurs:</span>
         <span className="font-mono-num font-bold text-sky-700">
           {pt.avgGol != null ? `${fmtRo(pt.avgGol, 2)} L/100` : '—'}
         </span>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-slate-600">Consum Plin GITS:</span>
+        <span className="text-slate-600">Consum Plin Foi Parcurs:</span>
         <span className="font-mono-num font-semibold text-slate-800">
           {pt.avgPlin != null ? `${fmtRo(pt.avgPlin, 2)} L/100` : '—'}
         </span>
@@ -131,13 +131,13 @@ const SelectedDriverTooltip: React.FC<{
       {hasVolvo && (
         <>
           <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-1">
-            <span className="text-orange-700">Consum Gol Volvo:</span>
+            <span className="text-orange-700">Consum Gol Telematică:</span>
             <span className="font-mono-num font-bold text-orange-600">
               {pt.volvoAvgGol != null ? `${fmtRo(pt.volvoAvgGol, 2)} L/100` : '—'}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-amber-900">Consum Plin Volvo:</span>
+            <span className="text-amber-900">Consum Plin Telematică:</span>
             <span className="font-mono-num font-semibold text-amber-800">
               {pt.volvoAvgPlin != null ? `${fmtRo(pt.volvoAvgPlin, 2)} L/100` : '—'}
             </span>
@@ -179,8 +179,8 @@ const SelectedDriverTooltip: React.FC<{
         </div>
       )}
       <div className="text-[10px] text-slate-400 font-mono-num pt-0.5">
-        {pt.tripsCount} curse · G: {pt.totalKm.toLocaleString('ro-RO')} km
-        {pt.volvoKm > 0 ? ` · V: ${Math.round(pt.volvoKm).toLocaleString('ro-RO')} km` : ''}
+        {pt.tripsCount} curse · FP: {pt.totalKm.toLocaleString('ro-RO')} km
+        {pt.volvoKm > 0 ? ` · T: ${Math.round(pt.volvoKm).toLocaleString('ro-RO')} km` : ''}
         {pt.avgTon != null ? ` · ${fmtRo(pt.avgTon, 1)} t` : ''}
       </div>
     </div>
@@ -420,7 +420,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
 
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
           <p className="text-sm text-slate-600">
-            Nu există suficiente curse GITS cu date calendaristice pentru perioada selectată.
+            Nu există suficiente curse Foi Parcurs cu date calendaristice pentru perioada selectată.
           </p>
           <button
             type="button"
@@ -428,7 +428,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-slate-600 to-slate-700 px-4 py-2 text-xs font-semibold text-white hover:from-slate-700 hover:to-slate-800"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>Importă date GITS</span>
+            <span>Importă Foi Parcurs</span>
           </button>
         </div>
       </div>
@@ -654,7 +654,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
             {/* Selected Driver KPI Strip */}
             <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40 lg:grid-cols-4">
               <div className="px-4 py-3 min-w-0">
-                <div className="text-[11px] font-medium text-slate-500">Consum Gol Mediu (GITS)</div>
+                <div className="text-[11px] font-medium text-slate-500">Consum Gol Mediu (Foi Parcurs)</div>
                 <div className="mt-0.5 font-mono-num text-lg font-bold text-sky-700 whitespace-nowrap">
                   {selectedDriver.overallAvgGol != null
                     ? `${fmtRo(selectedDriver.overallAvgGol, 2)}`
@@ -662,12 +662,12 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                   <span className="text-xs font-normal text-slate-500">L/100</span>
                 </div>
                 <div className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate">
-                  Plin GITS: {fmtRo(selectedDriver.overallAvgPlin, 2)} L/100
+                  Plin Foi Parcurs: {fmtRo(selectedDriver.overallAvgPlin, 2)} L/100
                 </div>
                 {(selectedDriver.overallVolvoAvgGol != null ||
                   selectedDriver.overallVolvoAvgPlin != null) && (
                   <div className="text-[11px] font-mono-num font-semibold text-orange-700 whitespace-nowrap truncate">
-                    Volvo Gol: {fmtRo(selectedDriver.overallVolvoAvgGol, 2)} · Plin:{' '}
+                    Telematică Gol: {fmtRo(selectedDriver.overallVolvoAvgGol, 2)} · Plin:{' '}
                     {fmtRo(selectedDriver.overallVolvoAvgPlin, 2)}
                   </div>
                 )}
@@ -735,15 +735,15 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
               </div>
 
               <div className="px-4 py-3 min-w-0">
-                <div className="text-[11px] font-medium text-slate-500">Activitate Totală (GITS / Volvo)</div>
+                <div className="text-[11px] font-medium text-slate-500">Activitate Totală (Foi Parcurs / Telematică)</div>
                 <div className="mt-0.5 font-mono-num text-lg font-bold text-slate-900 whitespace-nowrap">
                   {selectedDriver.totalKm.toLocaleString('ro-RO')}{' '}
-                  <span className="text-xs font-normal text-slate-500">km GITS</span>
+                  <span className="text-xs font-normal text-slate-500">km Foi Parcurs</span>
                 </div>
                 <div className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap truncate">
                   {selectedDriver.totalTrips} curse · {selectedDriver.dept}
                   {(selectedDriver.overallVolvoKm ?? 0) > 0
-                    ? ` · Volvo: ${Math.round(selectedDriver.overallVolvoKm!).toLocaleString('ro-RO')} km`
+                    ? ` · Telematică: ${Math.round(selectedDriver.overallVolvoKm!).toLocaleString('ro-RO')} km`
                     : ''}
                 </div>
               </div>
@@ -784,7 +784,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     <Area
                       type="monotone"
                       dataKey="avgGol"
-                      name="Consum Gol GITS (L/100)"
+                      name="Consum Gol Foi Parcurs (L/100)"
                       stroke="#0284c7"
                       strokeWidth={2.5}
                       fill="url(#driverGolGrad)"
@@ -796,7 +796,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                     <Line
                       type="monotone"
                       dataKey="avgPlin"
-                      name="Consum Plin GITS (L/100)"
+                      name="Consum Plin Foi Parcurs (L/100)"
                       stroke="#334155"
                       strokeWidth={2}
                       dot={{ r: months.length === 1 ? 5 : 3, fill: '#334155' }}
@@ -808,7 +808,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                         <Line
                           type="monotone"
                           dataKey="volvoAvgGol"
-                          name="Consum Gol Volvo (L/100)"
+                          name="Consum Gol Telematică (L/100)"
                           stroke="#ea580c"
                           strokeWidth={2.5}
                           dot={{ r: months.length === 1 ? 5 : 3.5, fill: '#ea580c' }}
@@ -819,7 +819,7 @@ export const DriverEvolutionView: React.FC<DriverEvolutionViewProps> = ({
                         <Line
                           type="monotone"
                           dataKey="volvoAvgPlin"
-                          name="Consum Plin Volvo (L/100)"
+                          name="Consum Plin Telematică (L/100)"
                           stroke="#9a3412"
                           strokeWidth={2}
                           strokeDasharray="4 3"

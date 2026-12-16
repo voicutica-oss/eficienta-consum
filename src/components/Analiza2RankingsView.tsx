@@ -55,8 +55,8 @@ const COLUMNS = [
   { key: 'numeSofer', label: 'nume sofer', align: 'left' },
   { key: 'nrCamion', label: 'nr camion', align: 'left' },
   { key: 'scorGeneral', label: 'scor general', align: 'right' },
-  { key: 'consumVolvo', label: 'consum VOLVO', align: 'right' },
-  { key: 'consumGits', label: 'consum GITS', align: 'right' },
+  { key: 'consumVolvo', label: 'consum Telematică', align: 'right' },
+  { key: 'consumGits', label: 'consum Foi Parcurs', align: 'right' },
   { key: 'consumNormat', label: 'consum NORMAT', align: 'right' },
   { key: 'anFabricatie', label: 'an fabricatie', align: 'right' },
   { key: 'km', label: 'km', align: 'right' },
@@ -146,6 +146,32 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
       rightRows: filterList(p.rightRows),
     }));
   }, [pairs, search]);
+
+  const topBestTableRows = useMemo(() => {
+    return filteredPairs[0]?.leftRows || [];
+  }, [filteredPairs]);
+
+  const topOverTableRows = useMemo(() => {
+    const p3Right = filteredPairs[2]?.rightRows || [];
+    const p1Right = filteredPairs[0]?.rightRows || [];
+    const p2Right = filteredPairs[1]?.rightRows || [];
+    const seen = new Set<string>();
+    const list: Analiza2RowItem[] = [];
+    const allCandidates = [...p3Right, ...p1Right, ...p2Right];
+    for (const r of allCandidates) {
+      const key = `${r.numeSofer}|${r.nrCamion}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(r);
+      }
+    }
+    list.sort((a, b) => {
+      const diffA = (a.consumGits ?? 0) - (a.consumNormat ?? 0);
+      const diffB = (b.consumGits ?? 0) - (b.consumNormat ?? 0);
+      return diffB - diffA;
+    });
+    return list.map((r, i) => ({ ...r, nrCrt: i + 1 }));
+  }, [filteredPairs]);
 
   const topBestChart = useMemo(() => pairs[0]?.leftRows.slice(0, 8) || [], [pairs]);
   const hasBestVolvo = useMemo(
@@ -421,7 +447,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
             {!isAllMonths ? `${monthLabel} · ` : ''}
-            Clasamente pe grupe de ani
+            Top buni &amp; top depășiți cu grafice și tabele aferente
           </p>
         </div>
 
@@ -551,7 +577,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
       {!hasVolvoData ? (
         <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.035)]">
           <p className="text-sm text-slate-600">
-            Importă datele Volvo și GITS din tabul <span className="font-semibold">⚙ Import</span> pentru a genera cele 6 tabele și graficele aferente.
+            Importă datele Foi Parcurs și Telematică din tabul <span className="font-semibold">⚙ Import</span> pentru a genera graficele și tabelele Top Buni &amp; Top Depășiți.
           </p>
           <button
             type="button"
@@ -580,12 +606,12 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-                      {hasBestVolvo ? 'Top Buni (GITS / Volvo / Normat)' : 'Top Buni (GITS / Normat)'}
+                      {hasBestVolvo ? 'Top Buni (Foi Parcurs / Telematică / Normat)' : 'Top Buni (Foi Parcurs / Normat)'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {hasBestVolvo
-                        ? 'Verde = Gol GITS · Portocaliu = Gol Volvo · Gri = Normat'
-                        : 'Verde = Gol GITS · Gri = Normat'}
+                        ? 'Verde = Gol Foi Parcurs · Portocaliu = Gol Telematică · Gri = Normat'
+                        : 'Verde = Gol Foi Parcurs · Gri = Normat'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -648,9 +674,9 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                               className="h-full bg-emerald-600"
                               style={{
                                 width: `${Math.min(
-                                  100,
-                                  ((r.consumGits ?? 0) / maxConsBest) * 100
-                                )}%`,
+                                   100,
+                                   ((r.consumGits ?? 0) / maxConsBest) * 100
+                                 )}%`,
                               }}
                             />
                           </div>
@@ -680,14 +706,14 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                           </div>
                         </div>
                         <div className="text-right font-mono-num tabular-nums whitespace-nowrap text-[11px] text-slate-700 shrink-0">
-                          <span className="text-slate-400">G </span>
+                          <span className="text-slate-400">FP </span>
                           <span className="font-semibold text-emerald-700">
                             {fmtRo(r.consumGits, 1)}
                           </span>
                           {r.consumVolvo != null && (
                             <>
                               {' / '}
-                              <span className="text-orange-500">V </span>
+                              <span className="text-orange-500">T </span>
                               <span className="font-semibold text-orange-600">
                                 {fmtRo(r.consumVolvo, 1)}
                               </span>
@@ -705,7 +731,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 </div>
               </section>
 
-              {/* Chart B: Top Depășiri consum gol GITS vs Volvo vs Normat */}
+              {/* Chart B: Top Depășiri consum gol Foi Parcurs vs Telematică vs Normat */}
               <section
                 ref={chartOverRef}
                 data-pdf-block="true"
@@ -714,12 +740,12 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                 <div className="border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap">
-                      {hasOverVolvo ? 'Top Depășiri (GITS / Volvo)' : 'Top Depășiri vs. Normat'}
+                      {hasOverVolvo ? 'Top Depășiri (Foi Parcurs / Telematică)' : 'Top Depășiri vs. Normat'}
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {hasOverVolvo
-                        ? 'Diferență vs. Normat: Roșu/Chihlimbar = GITS · Portocaliu/Turcoaz = Volvo (L/100)'
-                        : 'Diferență Gol GITS − Normat (L/100 și litri)'}
+                        ? 'Diferență vs. Normat: Roșu/Chihlimbar = Foi Parcurs · Portocaliu/Turcoaz = Telematică (L/100)'
+                        : 'Diferență Gol Foi Parcurs − Normat (L/100 și litri)'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -816,7 +842,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                                 diff >= 2 ? 'text-red-700' : 'text-amber-700'
                               }`}
                             >
-                              G {diff > 0 ? `+${fmtRo(diff, 2)}` : fmtRo(diff, 2)} L/100
+                              FP {diff > 0 ? `+${fmtRo(diff, 2)}` : fmtRo(diff, 2)} L/100
                               {liters != null ? ` (+${Math.round(liters).toLocaleString('ro-RO')} L)` : ''}
                             </div>
                             {volvoDiff != null && (
@@ -825,7 +851,7 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
                                   volvoDiff <= 0 ? 'text-teal-700' : 'text-orange-600'
                                 }`}
                               >
-                                V {volvoDiff > 0 ? `+${fmtRo(volvoDiff, 2)}` : fmtRo(volvoDiff, 2)} L/100
+                                T {volvoDiff > 0 ? `+${fmtRo(volvoDiff, 2)}` : fmtRo(volvoDiff, 2)} L/100
                               </div>
                             )}
                           </div>
@@ -838,14 +864,18 @@ export const Analiza2RankingsView: React.FC<Analiza2RankingsViewProps> = ({
             </div>
           )}
 
-          {/* The 3 Comparison Pairs (6 Exact Ranking Tables) */}
-          <div className="space-y-6">
-            {filteredPairs.map((pair) => (
-              <div key={pair.id} className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                {renderRankingCard(pair.leftTitle, pair.leftRows, 'good')}
-                {renderRankingCard(pair.rightTitle, pair.rightRows, 'warn')}
-              </div>
-            ))}
+          {/* Tabelele aferente: Top Buni & Top Depășiți */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            {renderRankingCard(
+              'Top Buni — Punctaj și Consum',
+              topBestTableRows,
+              'good'
+            )}
+            {renderRankingCard(
+              'Top Depășiți — Depășire vs. Normat',
+              topOverTableRows,
+              'warn'
+            )}
           </div>
         </>
       )}

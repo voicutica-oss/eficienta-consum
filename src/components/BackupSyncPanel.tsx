@@ -247,7 +247,7 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
         summary.push(`${info.matched.soferi.title} (${Object.keys(realState.dept).length} șoferi)`);
       }
       if (summary.length === 0) {
-        onNotify(`În „${info.title}” nu s-au găsit foile GITS, IMPORT VOLVO, CAMIOANE sau SOFERI.`);
+        onNotify(`În „${info.title}” nu s-au găsit foile Foi Parcurs, Telematică, CAMIOANE sau SOFERI.`);
         return;
       }
       setConfirmAction({
@@ -683,8 +683,8 @@ export const BackupSyncPanel: React.FC<BackupSyncPanelProps> = ({
             <span>
               Ultimul backup:{' '}
               <span className="font-semibold text-slate-900">{fmtDate(localIdbMeta.savedAt)}</span>{' '}
-              ({TRIGGER_LABELS[localIdbMeta.trigger]}) · {localIdbMeta.gitsCount} GITS,{' '}
-              {localIdbMeta.volvoCount} Volvo
+              ({TRIGGER_LABELS[localIdbMeta.trigger]}) · {localIdbMeta.gitsCount} Foi Parcurs,{' '}
+              {localIdbMeta.volvoCount} Telematică
               {(localIdbMeta.fuelMonthsCount || 0) > 0
                 ? `, ${localIdbMeta.fuelMonthsCount} prețuri lunare comb.`
                 : ''}
